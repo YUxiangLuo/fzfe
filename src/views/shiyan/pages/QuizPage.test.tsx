@@ -4,7 +4,7 @@
 import { resolve } from "path";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { act, render, waitFor, type RenderResult } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter } from "react-router";
 
 mock.restore();
 

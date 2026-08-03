@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router";
 import { useExperiment } from "../contexts/ExperimentContext.zustand";
 import { apiClient } from "../../../utils/apiClient";
 import {
@@ -155,16 +155,18 @@ const Profile: React.FC = () => {
   const PrimaryIcon = isExperimentOngoing ? ArrowLeft : ArrowRight;
 
   return (
-    <div className="h-screen bg-gradient-to-br from-blue-50 via-white to-indigo-50">
-      <button
-        onClick={handleExit}
-        className="absolute top-6 right-6 p-2 text-gray-600 hover:text-gray-900 hover:bg-white hover:shadow-md rounded-lg transition-all z-10"
-      >
-        <X className="w-6 h-6" />
-      </button>
-
+    <main className="h-screen bg-gradient-to-br from-blue-50 via-white to-indigo-50">
       <div className="h-full flex flex-col overflow-y-auto">
-        <div className="bg-white border-b border-gray-200 px-8 pt-10 pb-6">
+        <div className="relative bg-white border-b border-gray-200 px-8 pt-10 pb-6">
+          <button
+            type="button"
+            onClick={handleExit}
+            aria-label={primaryActionLabel}
+            title={primaryActionLabel}
+            className="absolute top-4 right-4 sm:top-6 sm:right-6 p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-50 hover:shadow-md rounded-lg transition-all z-10"
+          >
+            <X className="w-6 h-6" />
+          </button>
           <div className="max-w-6xl mx-auto text-center">
             <h1 className="text-3xl md:text-4xl font-bold text-gray-900">
               个人信息
@@ -370,10 +372,14 @@ const Profile: React.FC = () => {
                     <form onSubmit={handlePasswordSubmit} className="space-y-4">
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                         <div>
-                          <label className="block text-sm font-medium text-gray-700 mb-1">
+                          <label
+                            htmlFor="profile-current-password"
+                            className="block text-sm font-medium text-gray-700 mb-1"
+                          >
                             当前密码
                           </label>
                           <input
+                            id="profile-current-password"
                             type="password"
                             name="currentPassword"
                             value={passwordData.currentPassword}
@@ -383,10 +389,14 @@ const Profile: React.FC = () => {
                           />
                         </div>
                         <div>
-                          <label className="block text-sm font-medium text-gray-700 mb-1">
+                          <label
+                            htmlFor="profile-new-password"
+                            className="block text-sm font-medium text-gray-700 mb-1"
+                          >
                             新密码
                           </label>
                           <input
+                            id="profile-new-password"
                             type="password"
                             name="newPassword"
                             value={passwordData.newPassword}
@@ -397,10 +407,14 @@ const Profile: React.FC = () => {
                           />
                         </div>
                         <div>
-                          <label className="block text-sm font-medium text-gray-700 mb-1">
+                          <label
+                            htmlFor="profile-confirm-password"
+                            className="block text-sm font-medium text-gray-700 mb-1"
+                          >
                             确认新密码
                           </label>
                           <input
+                            id="profile-confirm-password"
                             type="password"
                             name="confirmPassword"
                             value={passwordData.confirmPassword}
@@ -412,10 +426,14 @@ const Profile: React.FC = () => {
                         </div>
                       </div>
                       {passwordError && (
-                        <p className="text-sm text-red-600">{passwordError}</p>
+                        <p className="text-sm text-red-600" role="alert">
+                          {passwordError}
+                        </p>
                       )}
                       {passwordSuccess && (
-                        <p className="text-sm text-green-600">{passwordSuccess}</p>
+                        <p className="text-sm text-green-600" role="status" aria-live="polite">
+                          {passwordSuccess}
+                        </p>
                       )}
                       <div className="flex justify-end pt-2">
                         <button
@@ -447,7 +465,7 @@ const Profile: React.FC = () => {
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 };
 

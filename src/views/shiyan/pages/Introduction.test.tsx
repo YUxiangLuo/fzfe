@@ -5,7 +5,7 @@ import { resolve } from "path";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import type { RenderResult } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 
 mock.restore();
 
@@ -26,6 +26,7 @@ const apiGet = mock(async (endpoint: string): Promise<any> => {
 
 const createNewExperiment = mock(async () => {});
 const setIsSubmitting = mock((_value: boolean) => {});
+const initialize = mock(async (_options?: { throwOnError?: boolean }): Promise<any> => null);
 const confirmMock = mock(async () => false);
 const useAuthObjectUrlMock = mock((value?: string | null) => (value ? "about:blank" : null));
 
@@ -41,7 +42,9 @@ let experimentValue = {
   },
   ui: {
     isSubmitting: false,
+    loading: false,
   },
+  initialize,
   createNewExperiment,
   setIsSubmitting,
 };
@@ -132,6 +135,7 @@ describe("Introduction", () => {
     createNewExperiment.mockReset();
     createNewExperiment.mockResolvedValue(undefined);
     setIsSubmitting.mockReset();
+    initialize.mockReset();
     confirmMock.mockReset();
     confirmMock.mockResolvedValue(false);
     useAuthObjectUrlMock.mockReset();
@@ -149,10 +153,13 @@ describe("Introduction", () => {
       },
       ui: {
         isSubmitting: false,
+        loading: false,
       },
+      initialize,
       createNewExperiment,
       setIsSubmitting,
     };
+    initialize.mockImplementation(async () => experimentValue.state);
   });
 
   afterEach(async () => {
@@ -161,6 +168,26 @@ describe("Introduction", () => {
       view = null;
     }
     mock.clearAllMocks();
+  });
+
+  it("keeps one main landmark and a level-one page title across the introduction steps", async () => {
+    view = await renderIntroduction("/introduction");
+
+    expect(view.getByRole("main")).toBeDefined();
+    expect(view.getByRole("heading", { level: 1, name: "实验介绍" })).toBeDefined();
+    const overviewTitle = view.getByRole("heading", {
+      level: 2,
+      name: /面向企业的需求预测与.*生产计划决策虚拟仿真系统/,
+    });
+    expect(overviewTitle).toBeDefined();
+    expect(overviewTitle.className).toContain("text-3xl");
+
+    await act(async () => {
+      fireEvent.click(view!.getByRole("button", { name: "下一步" }));
+    });
+
+    expect(view.getByRole("heading", { level: 2, name: "实验流程概览" })).toBeDefined();
+    expect(view.getByText("实验概述").className).toContain("text-green-700");
   });
 
   it("starts a new experiment from the final introduction step when no active experiment exists", async () => {
@@ -192,7 +219,7 @@ describe("Introduction", () => {
     expect(setIsSubmitting).toHaveBeenLastCalledWith(false);
   });
 
-  it("warns before starting when the latest experiment is already completed and respects cancellation", async () => {
+  it("does not create another official experiment when a completed record exists", async () => {
     latestExperimentRuns = [
       {
         experiment_id: 88,
@@ -215,9 +242,9 @@ describe("Introduction", () => {
     });
 
     expect(confirmMock).toHaveBeenCalledWith(expect.objectContaining({
-      title: "检测到最近一次实验已完成",
-      confirmText: "确认开始新实验",
-      cancelText: "暂不开始",
+      title: "已有实验记录",
+      confirmText: "查看报告状态",
+      cancelText: "留在当前页",
       variant: "warning",
     }));
     expect(createNewExperiment).not.toHaveBeenCalled();
@@ -226,7 +253,7 @@ describe("Introduction", () => {
     expect(setIsSubmitting).toHaveBeenLastCalledWith(false);
   });
 
-  it("starts a new experiment after the completed-latest warning is confirmed", async () => {
+  it("returns to report status after acknowledging a completed experiment", async () => {
     latestExperimentRuns = [
       {
         experiment_id: 89,
@@ -249,10 +276,114 @@ describe("Introduction", () => {
     });
 
     await waitFor(() => {
-      expect(view!.getByTestId("location-display").textContent).toBe("/industry");
+      expect(view!.getByTestId("location-display").textContent).toBe("/");
     });
     expect(confirmMock).toHaveBeenCalledTimes(1);
-    expect(createNewExperiment).toHaveBeenCalledTimes(1);
+    expect(createNewExperiment).not.toHaveBeenCalled();
+  });
+
+  it("routes an existing active attempt from a strict authoritative refresh instead of stale local state", async () => {
+    latestExperimentRuns = [
+      {
+        experiment_id: 90,
+        status: "In Progress",
+        start_time: "2026-03-02T10:00:00Z",
+      },
+    ];
+    confirmMock.mockResolvedValueOnce(true);
+    initialize.mockResolvedValueOnce({
+      ...experimentValue.state,
+      experiment_id: 90,
+      start_time: "2026-03-02T10:00:00Z",
+      status: "In Progress",
+      current_step: 6,
+      highest_completed_step: 5,
+    });
+
+    view = await renderIntroduction("/introduction");
+
+    await act(async () => {
+      fireEvent.click(view!.getByRole("button", { name: "下一步" }));
+    });
+    await act(async () => {
+      fireEvent.click(view!.getByRole("button", { name: "下一步" }));
+    });
+    await act(async () => {
+      fireEvent.click(view!.getByRole("button", { name: "开始实验" }));
+    });
+
+    await waitFor(() => {
+      expect(view!.getByTestId("location-display").textContent).toBe("/evaluation");
+    });
+    expect(initialize).toHaveBeenCalledWith({ throwOnError: true });
+    expect(createNewExperiment).not.toHaveBeenCalled();
+  });
+
+  it("shows a safe visible error when the strict authoritative refresh fails", async () => {
+    latestExperimentRuns = [
+      {
+        experiment_id: 91,
+        status: "In Progress",
+        start_time: "2026-03-02T10:00:00Z",
+      },
+    ];
+    confirmMock.mockResolvedValueOnce(true);
+    initialize.mockRejectedValueOnce(new Error("internal backend detail"));
+
+    view = await renderIntroduction("/introduction");
+
+    await act(async () => {
+      fireEvent.click(view!.getByRole("button", { name: "下一步" }));
+    });
+    await act(async () => {
+      fireEvent.click(view!.getByRole("button", { name: "下一步" }));
+    });
+    await act(async () => {
+      fireEvent.click(view!.getByRole("button", { name: "开始实验" }));
+    });
+
+    const alert = await view.findByRole("alert");
+    expect(alert.textContent).toBe("无法开始或恢复实验，请检查网络后重试。");
+    expect(view.queryByText("internal backend detail")).toBeNull();
+    expect(view.getByTestId("location-display").textContent).toBe("/introduction");
+    expect(initialize).toHaveBeenCalledWith({ throwOnError: true });
+    expect(createNewExperiment).not.toHaveBeenCalled();
+    expect(setIsSubmitting).toHaveBeenLastCalledWith(false);
+  });
+
+  it("returns to status when the authoritative refresh finds no active attempt", async () => {
+    latestExperimentRuns = [
+      {
+        experiment_id: 92,
+        status: "In Progress",
+        start_time: "2026-03-02T10:00:00Z",
+      },
+    ];
+    confirmMock.mockResolvedValueOnce(true);
+    initialize.mockResolvedValueOnce({
+      ...experimentValue.state,
+      experiment_id: null,
+      start_time: null,
+      status: "Not Started",
+    });
+
+    view = await renderIntroduction("/introduction");
+
+    await act(async () => {
+      fireEvent.click(view!.getByRole("button", { name: "下一步" }));
+    });
+    await act(async () => {
+      fireEvent.click(view!.getByRole("button", { name: "下一步" }));
+    });
+    await act(async () => {
+      fireEvent.click(view!.getByRole("button", { name: "开始实验" }));
+    });
+
+    await waitFor(() => {
+      expect(view!.getByTestId("location-display").textContent).toBe("/");
+    });
+    expect(initialize).toHaveBeenCalledWith({ throwOnError: true });
+    expect(createNewExperiment).not.toHaveBeenCalled();
   });
 
   it("shows the resume dialog and continues the existing experiment from the saved step", async () => {
@@ -283,11 +414,22 @@ describe("Introduction", () => {
       fireEvent.click(view!.getByRole("button", { name: "开始实验" }));
     });
 
+    expect(
+      view.getByRole("dialog", { name: "检测到未完成的实验" })
+        .getAttribute("aria-modal"),
+    ).toBe("true");
     expect(view.getByText("检测到未完成的实验")).toBeDefined();
     expect(view.getByText("步骤 6 / 7")).toBeDefined();
 
+    const continueButton = view.getByRole("button", { name: "继续未完成的实验" });
+    expect(document.activeElement).toBe(continueButton);
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(view.getByRole("button", { name: "退出系统" }));
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(continueButton);
+
     await act(async () => {
-      fireEvent.click(view!.getByRole("button", { name: "继续未完成的实验" }));
+      fireEvent.click(continueButton);
     });
 
     await waitFor(() => {
@@ -409,6 +551,7 @@ describe("Introduction", () => {
     });
 
     expect(view.getByText("暂无实验手册")).toBeDefined();
+    expect(view.getByRole("heading", { level: 2, name: "暂无实验手册" })).toBeDefined();
     expect(
       view.getByText("当前还没有激活的实验手册。您仍可继续体验实验流程，若需要手册内容，请联系老师或管理员补充。"),
     ).toBeDefined();

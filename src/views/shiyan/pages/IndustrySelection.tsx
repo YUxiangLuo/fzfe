@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { useExperiment } from '../contexts/ExperimentContext.zustand';
 import { toastEventBus } from '../utils/toastEventBus';
 import {
@@ -57,6 +57,7 @@ const IndustrySelection: React.FC = () => {
     const [industries, setIndustries] = useState<string[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [loadAttempt, setLoadAttempt] = useState(0);
     const [localIndustry, setLocalIndustry] = useState<string | null>(state.selected_industry);
     const { confirm } = useConfirm();
     useStepStartRecorder(1, state.highest_completed_step, recordStepEvent);
@@ -92,7 +93,7 @@ const IndustrySelection: React.FC = () => {
         return () => {
             isActive = false;
         };
-    }, []);
+    }, [loadAttempt]);
 
     const handleSelectIndustry = (industryId: string) => {
         // Only update the local state on selection.
@@ -152,8 +153,18 @@ const IndustrySelection: React.FC = () => {
                     )}
 
                     {!isLoading && error && (
-                        <div className="col-span-full bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
-                            {error}
+                        <div
+                            role="alert"
+                            className="col-span-full bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg"
+                        >
+                            <p>{error}</p>
+                            <button
+                                type="button"
+                                onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+                                className="mt-3 font-medium text-blue-800 underline hover:text-blue-950"
+                            >
+                                重试加载行业列表
+                            </button>
                         </div>
                     )}
 
@@ -167,10 +178,13 @@ const IndustrySelection: React.FC = () => {
                         const isSelected = localIndustry === industryName;
                         const Icon = getIndustryIcon(industryName);
                         return (
-                            <div
+                            <button
+                                type="button"
                                 key={industryName}
                                 onClick={() => handleSelectIndustry(industryName)}
-                                className={`p-6 rounded-xl border-2 cursor-pointer transition-all duration-200 ${
+                                aria-pressed={isSelected}
+                                aria-label={`选择行业：${industryName}`}
+                                className={`w-full p-6 rounded-xl border-2 cursor-pointer text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 ${
                                     isSelected
                                         ? 'border-blue-500 bg-blue-50 shadow-lg'
                                         : 'border-gray-200 bg-white hover:border-blue-400 hover:shadow-md'
@@ -181,11 +195,11 @@ const IndustrySelection: React.FC = () => {
                                         <Icon className={`w-6 h-6 text-blue-500`} />
                                     </div>
                                     <div>
-                                        <h3 className="text-lg font-semibold text-gray-900">{industryName}</h3>
+                                        <span className="block text-lg font-semibold text-gray-900">{industryName}</span>
                                         <p className="text-sm text-gray-500">点击选择该行业</p>
                                     </div>
                                 </div>
-                            </div>
+                            </button>
                         );
                     })}
                 </div>

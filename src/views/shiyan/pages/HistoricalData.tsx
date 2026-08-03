@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { useExperiment } from '../contexts/ExperimentContext.zustand';
 import { Info, ArrowRight, Loader2 } from 'lucide-react';
 import { useToast } from '../shared/hooks/useToast';

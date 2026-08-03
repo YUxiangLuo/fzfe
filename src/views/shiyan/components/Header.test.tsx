@@ -4,7 +4,7 @@
 import { resolve } from "path";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter } from "react-router";
 
 mock.restore();
 
@@ -114,6 +114,41 @@ describe("Header", () => {
     expect(view.getByText("请尽快修改初始密码").textContent).toBe("请尽快修改初始密码");
   });
 
+  it("shows an actionable retry when user information cannot be loaded", async () => {
+    apiGet.mockRejectedValueOnce(new Error("网络连接失败，请检查网络连接后重试"));
+    const view = await renderHeader();
+
+    const retryButton = await view.findByRole("button", { name: "重试加载用户信息" });
+    expect(view.getByText("用户信息暂不可用")).toBeDefined();
+    expect(view.getByText("网络连接失败，请检查网络连接后重试")).toBeDefined();
+
+    fireEvent.click(retryButton);
+
+    await waitFor(() => {
+      expect(apiGet).toHaveBeenCalledTimes(2);
+      expect(view.getByText("alice")).toBeDefined();
+    });
+  });
+
+  it("keeps a visible retry action in the compact mobile header", async () => {
+    apiGet.mockRejectedValueOnce(new Error("网络连接失败，请检查网络连接后重试"));
+    const view = await renderHeader();
+
+    const mobileRetry = await view.findByRole("button", {
+      name: "重试加载用户信息（移动端）",
+    });
+    const alert = view.getByRole("alert");
+    expect(alert.textContent).toContain("用户信息加载失败");
+    expect(alert.textContent).toContain("网络连接失败");
+
+    fireEvent.click(mobileRetry);
+
+    await waitFor(() => {
+      expect(apiGet).toHaveBeenCalledTimes(2);
+      expect(view.getByText("alice")).toBeDefined();
+    });
+  });
+
   it("prevents navigation and logout while training is locked", async () => {
     experimentValue = {
       ui: {
@@ -128,7 +163,7 @@ describe("Header", () => {
     });
 
     const introLink = view.getByRole("link", { name: "实验介绍" });
-    const logoutButton = view.getByRole("button");
+    const logoutButton = view.getByRole("button", { name: "退出登录" });
 
     expect(introLink.getAttribute("aria-disabled")).toBe("true");
     expect(introLink.getAttribute("title")).toContain("模型训练进行中");
@@ -146,7 +181,7 @@ describe("Header", () => {
       expect(apiGet).toHaveBeenCalledWith("/users/me");
     });
 
-    const logoutButton = view.getByRole("button");
+    const logoutButton = view.getByRole("button", { name: "退出登录" });
 
     fireEvent.click(logoutButton);
 

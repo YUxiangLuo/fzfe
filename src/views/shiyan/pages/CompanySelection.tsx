@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { useExperiment } from '../contexts/ExperimentContext.zustand';
 import { toastEventBus } from '../utils/toastEventBus';
 import { Building, ArrowRight } from 'lucide-react';
@@ -14,6 +14,7 @@ const CompanySelection: React.FC = () => {
   const [companies, setCompanies] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [localCompany, setLocalCompany] = useState<string | null>(state.selected_company);
   const { confirm } = useConfirm();
   useStepStartRecorder(2, state.highest_completed_step, recordStepEvent);
@@ -56,7 +57,7 @@ const CompanySelection: React.FC = () => {
     return () => {
       isActive = false;
     };
-  }, [state.selected_industry]);
+  }, [state.selected_industry, loadAttempt]);
 
   const handleSelectCompany = (companyId: string) => {
     setLocalCompany(companyId);
@@ -117,8 +118,18 @@ const CompanySelection: React.FC = () => {
             )}
 
             {!isLoading && error && (
-              <div className="col-span-full bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
-                {error}
+              <div
+                role="alert"
+                className="col-span-full bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg"
+              >
+                <p>{error}</p>
+                <button
+                  type="button"
+                  onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+                  className="mt-3 font-medium text-blue-800 underline hover:text-blue-950"
+                >
+                  重试加载企业列表
+                </button>
               </div>
             )}
 
@@ -131,10 +142,13 @@ const CompanySelection: React.FC = () => {
             {!isLoading && !error && companies.map((companyName) => {
               const isSelected = localCompany === companyName;
               return (
-                <div
+                <button
+                  type="button"
                   key={companyName}
                   onClick={() => handleSelectCompany(companyName)}
-                  className={`p-6 rounded-xl border-2 cursor-pointer transition-all hover:shadow-lg ${
+                  aria-pressed={isSelected}
+                  aria-label={`选择企业：${companyName}`}
+                  className={`w-full p-6 rounded-xl border-2 cursor-pointer text-left transition-all hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 ${
                     isSelected
                       ? 'border-blue-500 bg-blue-50 shadow-md'
                       : 'border-gray-200 bg-white hover:border-gray-300'
@@ -145,11 +159,11 @@ const CompanySelection: React.FC = () => {
                       <Building className={`w-6 h-6 ${isSelected ? 'text-blue-600' : 'text-gray-600'}`} />
                     </div>
                     <div>
-                      <h3 className="text-xl font-semibold text-gray-900">{companyName}</h3>
+                      <span className="block text-xl font-semibold text-gray-900">{companyName}</span>
                       <p className="text-sm text-gray-600 mt-1">点击选择该企业</p>
                     </div>
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>

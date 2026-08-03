@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router";
 import { useExperiment } from "../contexts/ExperimentContext.zustand";
 import { apiClient } from "../../../utils/apiClient";
 import { useAuthObjectUrl } from "../../../hooks/useAuthObjectUrl";
@@ -25,6 +25,8 @@ import Button from '../shared/components/common/Button';
 import { useConfirm } from "../shared/contexts/ConfirmContext";
 import { clearSessionAndRedirect } from "../../../utils/session";
 import { getExperimentResumePath } from "../utils/routeGuards";
+import { useModalFocusTrap } from "../shared/hooks/useModalFocusTrap";
+import RejectedRetryNotice from "../components/RejectedRetryNotice";
 
 interface Manual {
   file_name: string;
@@ -39,6 +41,7 @@ interface ExperimentRunSummary {
 }
 
 type ManualLoadState = "loading" | "ready" | "empty" | "error";
+const EXPERIMENT_START_ERROR = "无法开始或恢复实验，请检查网络后重试。";
 
 const isMissingActiveManualError = (error: unknown): boolean => {
   return (
@@ -70,11 +73,22 @@ const EXPERIMENT_STEPS = [
 const Introduction: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { state: experimentState, ui, createNewExperiment, setIsSubmitting } = useExperiment();
+  const {
+    state: experimentState,
+    ui,
+    initialize,
+    createNewExperiment,
+    setIsSubmitting,
+  } = useExperiment();
   const [currentStep, setCurrentStep] = useState(0);
   const [manual, setManual] = useState<Manual | null>(null);
   const [manualLoadState, setManualLoadState] = useState<ManualLoadState>("loading");
   const [showResumeDialog, setShowResumeDialog] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
+  const resumeDialogRef = useModalFocusTrap({
+    enabled: showResumeDialog,
+    onEscape: () => setShowResumeDialog(false),
+  });
   const manualPdfUrl = useAuthObjectUrl(manual?.file_path);
   const { confirm } = useConfirm();
 
@@ -142,34 +156,53 @@ const Introduction: React.FC = () => {
     return Array.isArray(experiments) && experiments.length > 0 ? experiments[0] ?? null : null;
   };
 
-  const confirmStartAfterCompletedExperiment = async () => {
+  const canCreateFirstExperiment = async () => {
     const latestExperiment = await getLatestExperimentRun();
-    if (latestExperiment?.status !== "Completed") {
+    if (!latestExperiment) {
       return true;
     }
 
-    return await confirm({
-      title: "检测到最近一次实验已完成",
+    const shouldViewStatus = await confirm({
+      title: "已有实验记录",
       message:
-        "后台统计和教师端报告列表会按照最新一次实验记录计算。若现在开始新的实验，教师端将优先展示新实验的进度和报告状态。确定要开始新的实验吗？",
-      confirmText: "确认开始新实验",
-      cancelText: "暂不开始",
+        latestExperiment.status === "Completed"
+          ? "正式实验不能自行重复创建。若报告被驳回，请从报告状态页按要求开始重做。"
+          : "您已有一份进行中的正式实验，请继续现有实验。",
+      confirmText: latestExperiment.status === "Completed" ? "查看报告状态" : "继续现有实验",
+      cancelText: "留在当前页",
       variant: "warning",
     });
+    if (shouldViewStatus) {
+      if (latestExperiment.status === "Completed") {
+        navigate("/");
+      } else {
+        // The list response only establishes that an official attempt exists;
+        // hydrate the full authoritative state before choosing its resume route.
+        // This avoids routing from an initial/stale store during slow startup or
+        // after another tab has advanced the experiment.
+        const authoritativeExperiment = await initialize({ throwOnError: true });
+        navigate(
+          authoritativeExperiment.experiment_id
+            ? getExperimentResumePath(authoritativeExperiment)
+            : "/",
+        );
+      }
+    }
+    return false;
   };
 
   // 开始新实验
-  const startNewExperiment = async (options: { skipLatestCheck?: boolean } = {}) => {
+  const startNewExperiment = async () => {
     try {
+      setStartError(null);
       setIsSubmitting(true);
-      if (!options.skipLatestCheck) {
-        const canStart = await confirmStartAfterCompletedExperiment();
-        if (!canStart) return;
-      }
+      const canStart = await canCreateFirstExperiment();
+      if (!canStart) return;
       await createNewExperiment();
       navigate("/industry");
     } catch (error) {
       console.error("Failed to create experiment:", error);
+      setStartError(EXPERIMENT_START_ERROR);
     } finally {
       setIsSubmitting(false);
     }
@@ -220,11 +253,11 @@ const Introduction: React.FC = () => {
       case 0:
         return (
           <div className="text-center animate-fade-in">
-            <h1 className="text-4xl md:text-5xl font-bold text-gray-900 mb-6">
+            <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold text-gray-900 mb-6">
               面向企业的需求预测与
               <br />
               <span className="text-blue-600">生产计划决策虚拟仿真系统</span>
-            </h1>
+            </h2>
             <p className="text-xl text-gray-600 max-w-3xl mx-auto">
               通过7个循序渐进的实验步骤，学习企业需求预测的核心理论与实践方法，掌握多种预测算法的应用场景与效果评估。
             </p>
@@ -294,7 +327,7 @@ const Introduction: React.FC = () => {
             <div className="flex h-full items-center justify-center">
               <div className="max-w-xl rounded-2xl border border-amber-200 bg-amber-50 px-8 py-10 text-center shadow-sm">
                 <FileText className="mx-auto mb-4 h-10 w-10 text-amber-500" />
-                <h3 className="mb-3 text-2xl font-semibold text-gray-900">暂无实验手册</h3>
+                <h2 className="mb-3 text-2xl font-semibold text-gray-900">暂无实验手册</h2>
                 <p className="text-base leading-7 text-gray-600">
                   当前还没有激活的实验手册。您仍可继续体验实验流程，若需要手册内容，请联系老师或管理员补充。
                 </p>
@@ -308,7 +341,7 @@ const Introduction: React.FC = () => {
             <div className="flex h-full items-center justify-center">
               <div className="max-w-xl rounded-2xl border border-red-200 bg-red-50 px-8 py-10 text-center shadow-sm">
                 <FileText className="mx-auto mb-4 h-10 w-10 text-red-500" />
-                <h3 className="mb-3 text-2xl font-semibold text-gray-900">实验手册加载失败</h3>
+                <h2 className="mb-3 text-2xl font-semibold text-gray-900">实验手册加载失败</h2>
                 <p className="text-base leading-7 text-gray-600">
                   当前无法加载实验手册。您仍可继续体验实验流程，建议稍后重试，或联系老师和管理员检查服务状态。
                 </p>
@@ -328,9 +361,14 @@ const Introduction: React.FC = () => {
   };
 
   return (
-    <div className="h-screen bg-gradient-to-br from-blue-50 via-white to-indigo-50">
+    <main className="h-screen bg-gradient-to-br from-blue-50 via-white to-indigo-50">
+      <h1 className="sr-only">实验介绍</h1>
       <div className="h-full flex flex-col">
-        <div className="relative bg-white border-b border-gray-200 px-8 pt-12 pb-4"> {/* Added relative to parent for absolute positioning */}
+        <RejectedRetryNotice retryOfExperimentId={experimentState.retry_of_experiment_id} />
+        <nav
+          className="relative bg-white border-b border-gray-200 px-8 pt-12 pb-4"
+          aria-label="实验介绍进度"
+        >
           <div className="max-w-4xl mx-auto">
             <div className="flex items-center justify-between mb-4">
               {NAVIGATION_STEPS.map((step, index) => {
@@ -350,7 +388,7 @@ const Introduction: React.FC = () => {
                         )}
                       </div>
                       <span
-                        className={`mt-2 text-sm font-medium ${isActive ? "text-blue-600" : isCompleted ? "text-green-600" : "text-gray-500"}`}
+                        className={`mt-2 text-sm font-medium ${isActive ? "text-blue-600" : isCompleted ? "text-green-700" : "text-gray-500"}`}
                       >
                         {step.title}
                       </span>
@@ -373,7 +411,7 @@ const Introduction: React.FC = () => {
           >
             <LogOut className="w-5 h-5" />
           </button>
-        </div>
+        </nav>
         <div
           className={`flex-1 ${currentStep === 2 ? "" : "flex items-center justify-center p-8"}`}
         >
@@ -386,22 +424,31 @@ const Introduction: React.FC = () => {
           )}
         </div>
         <div className="bg-white border-t border-gray-200 px-8 py-6">
-          <div className="max-w-6xl mx-auto flex justify-between items-center">
-            <button
-              onClick={handlePrev}
-              disabled={currentStep === 0}
-              className={`flex items-center space-x-2 px-6 py-3 rounded-lg font-medium transition-all ${currentStep === 0 ? "bg-gray-100 text-gray-400 cursor-not-allowed" : "bg-gray-200 text-gray-700 hover:bg-gray-300"}`}
-            >
-              <ArrowLeft className="w-5 h-5" />
-              <span>上一步</span>
-            </button>
-            <span className="text-sm text-gray-500">
-              {currentStep + 1} / {NAVIGATION_STEPS.length}
-            </span>
-            <Button
-                  onClick={handleNext}
-                  isLoading={ui.isSubmitting}
-                  size="lg"
+          <div className="max-w-6xl mx-auto">
+            {startError && (
+              <div
+                role="alert"
+                className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+              >
+                {startError}
+              </div>
+            )}
+            <div className="flex justify-between items-center">
+              <button
+                onClick={handlePrev}
+                disabled={currentStep === 0}
+                className={`flex items-center space-x-2 px-6 py-3 rounded-lg font-medium transition-all ${currentStep === 0 ? "bg-gray-100 text-gray-400 cursor-not-allowed" : "bg-gray-200 text-gray-700 hover:bg-gray-300"}`}
+              >
+                <ArrowLeft className="w-5 h-5" />
+                <span>上一步</span>
+              </button>
+              <span className="text-sm text-gray-500">
+                {currentStep + 1} / {NAVIGATION_STEPS.length}
+              </span>
+              <Button
+                onClick={handleNext}
+                isLoading={ui.isSubmitting || ui.loading}
+                size="lg"
               >
                 <span>{getButtonLabel()}</span>
                 {currentStep === NAVIGATION_STEPS.length - 1 ? (
@@ -409,23 +456,31 @@ const Introduction: React.FC = () => {
                 ) : (
                   <ArrowRight className="w-5 h-5" />
                 )}
-            </Button>
+              </Button>
+            </div>
           </div>
         </div>
       </div>
 
       {/* 继续实验/开始新实验弹窗 */}
       {showResumeDialog && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+        <div
+          ref={resumeDialogRef}
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="resume-experiment-title"
+          tabIndex={-1}
+        >
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full mx-4 overflow-hidden">
             <div className="bg-gradient-to-r from-blue-500 to-indigo-600 px-6 py-5">
-              <h3 className="text-2xl font-bold text-white">
+              <h2 id="resume-experiment-title" className="text-2xl font-bold text-white">
                 检测到未完成的实验
-              </h3>
+              </h2>
             </div>
             <div className="p-6">
               <p className="text-gray-600 mb-4">
-                我们检测到您有一个未完成的实验。您想继续之前的实验，还是开始一个新的实验？
+                我们检测到您有一个未完成的正式实验，请继续之前的实验。
               </p>
 
               {/* 实验信息 */}
@@ -474,6 +529,7 @@ const Introduction: React.FC = () => {
 
               <div className="flex flex-col gap-3">
                 <button
+                  data-modal-initial-focus
                   onClick={() => {
                     setShowResumeDialog(false);
                     continueExperiment();
@@ -481,15 +537,6 @@ const Introduction: React.FC = () => {
                   className="w-full px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition-colors"
                 >
                   继续未完成的实验
-                </button>
-                <button
-                  onClick={() => {
-                    setShowResumeDialog(false);
-                    startNewExperiment({ skipLatestCheck: true });
-                  }}
-                  className="w-full px-6 py-3 bg-white text-gray-700 border-2 border-gray-300 rounded-lg hover:bg-gray-50 font-medium transition-colors"
-                >
-                  开始新的实验
                 </button>
                 {/* Logout button in the resume dialog */}
                 <button
@@ -503,7 +550,7 @@ const Introduction: React.FC = () => {
           </div>
         </div>
       )}
-    </div>
+    </main>
   );
 };
 

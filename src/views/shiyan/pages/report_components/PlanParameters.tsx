@@ -3,6 +3,7 @@ import { Calculator, TriangleAlert } from 'lucide-react';
 import { ReportCard } from './ReportCard';
 import type { ExperimentState } from '../../contexts/ExperimentContext.zustand';
 import { summarizeFallbackUncertainty } from '../production/utils/predictionValidator';
+import { hasPredictionInterval } from '../../utils/predictionInterval';
 
 interface PlanParametersProps {
   state: ExperimentState;
@@ -31,9 +32,9 @@ const formatCapacityMode = (state: ExperimentState) => {
   if (state.production_capacity_mode === 'custom') return '自定义产能';
   if (state.production_capacity_mode === 'auto') return '自动计算';
   if (state.production_capacity_scenario) {
-    return CAPACITY_SCENARIO_LABELS[state.production_capacity_scenario] ?? state.production_capacity_scenario;
+    return CAPACITY_SCENARIO_LABELS[state.production_capacity_scenario] ?? '未识别产能方案';
   }
-  return 'N/A';
+  return '未设置';
 };
 
 export const PlanParameters: React.FC<PlanParametersProps> = ({
@@ -45,6 +46,20 @@ export const PlanParameters: React.FC<PlanParametersProps> = ({
   const period1 = state.production_mps_table.length > 0 ? state.production_mps_table[0] : null;
   const period2 = state.production_mps_table.length > 1 ? state.production_mps_table[1] : null;
   const fallbackSummary = summarizeFallbackUncertainty(state.production_forecast_results);
+  const legacyPredictionCount = (state.production_forecast_results ?? [])
+    .filter((point) => !hasPredictionInterval(point))
+    .length;
+  const legacyPredictionNotice = legacyPredictionCount > 0 ? (
+    <div className="flex items-start gap-3 rounded-lg border border-slate-300 bg-slate-50 p-4 text-sm text-slate-800" role="note">
+      <TriangleAlert className="mt-0.5 h-5 w-5 flex-shrink-0 text-slate-600" />
+      <div className="space-y-1">
+        <p className="font-semibold">历史预测记录的区间信息不可用</p>
+        <p>
+          {legacyPredictionCount} 期历史预测记录未保存预测区间字段；已有点预测和误差标准差仍可用于当前安全库存与主生产计划计算，但不能据此展示预测区间。重新训练后可获得完整预测区间说明。
+        </p>
+      </div>
+    </div>
+  ) : null;
   const fallbackAudit = fallbackSummary.fallbackCount > 0 ? (
     <div className="flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" role="alert">
       <TriangleAlert className="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-600" />
@@ -63,6 +78,7 @@ export const PlanParameters: React.FC<PlanParametersProps> = ({
       return (
         <div className="space-y-4">
           <p className="text-sm text-gray-500">生产计划数据不完整，无法展示参数计算结果。</p>
+          {legacyPredictionNotice}
           {fallbackAudit}
         </div>
       );
@@ -73,22 +89,23 @@ export const PlanParameters: React.FC<PlanParametersProps> = ({
         <div>
           <h3 className="text-base font-semibold text-gray-800 mb-3">规划参数</h3>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <ValueCard label="目标服务水平" value={state.production_target_service_level == null ? 'N/A' : `${state.production_target_service_level * 100}%`} />
-            <ValueCard label="安全库存 Z 值" value={state.production_safety_stock_z_score ?? 'N/A'} />
+            <ValueCard label="目标服务水平" value={state.production_target_service_level == null ? '未设置' : `${state.production_target_service_level * 100}%`} />
+            <ValueCard label="安全库存 Z 值" value={state.production_safety_stock_z_score ?? '未设置'} />
             <ValueCard label="产能模式" value={formatCapacityMode(state)} />
             <ValueCard
               label="产能上限/期"
-              value={state.production_capacity == null ? 'N/A' : state.production_capacity.toLocaleString()}
+              value={state.production_capacity == null ? '未设置' : state.production_capacity.toLocaleString()}
               unit={state.production_capacity == null ? undefined : '件'}
             />
           </div>
-          <p className="mt-3 text-xs text-gray-500">安全库存 = max(0, round(Z × 预测误差标准差 × √提前期))；本实验提前期为 1 个月。</p>
+          <p className="mt-3 text-xs text-gray-500">本实验提前期固定为 1 个月，安全库存 = max(0, round(Z × 预测误差标准差))。</p>
         </div>
 
+        {legacyPredictionNotice}
         {fallbackAudit}
 
         <div>
-          <h3 className="text-base font-semibold text-gray-800 mb-3">期1 vs 期2 数据对比</h3>
+          <h3 className="text-base font-semibold text-gray-800 mb-3">第1期与第2期数据对比</h3>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-gray-100">
@@ -111,8 +128,8 @@ export const PlanParameters: React.FC<PlanParametersProps> = ({
 
                 <tr className="bg-gray-50"><td colSpan={3} className="px-3 py-1 font-medium text-gray-500">结果与评估</td></tr>
                 <tr className="border-b"><td className="py-2 px-3">期末库存</td><td className="py-2 px-3 text-right font-mono">{period1.ending_inventory?.toLocaleString()}</td><td className="py-2 px-3 text-right font-mono">{period2.ending_inventory?.toLocaleString()}</td></tr>
-                <tr className="border-b"><td className="py-2 px-3">缺货量</td><td className="py-2 px-3 text-right font-mono text-red-600">{period1.stockout?.toLocaleString()}</td><td className="py-2 px-3 text-right font-mono text-red-600">{period2.stockout?.toLocaleString()}</td></tr>
-                <tr><td className="py-2 px-3">服务水平</td><td className="py-2 px-3 text-right font-mono">{`${((period1.service_level ?? 0) * 100).toFixed(1)}%`}</td><td className="py-2 px-3 text-right font-mono">{`${((period2.service_level ?? 0) * 100).toFixed(1)}%`}</td></tr>
+                <tr className="border-b"><td className="py-2 px-3">计划内模拟缺货量</td><td className="py-2 px-3 text-right font-mono text-red-600">{period1.stockout?.toLocaleString()}</td><td className="py-2 px-3 text-right font-mono text-red-600">{period2.stockout?.toLocaleString()}</td></tr>
+                <tr><td className="py-2 px-3">计划内模拟服务水平</td><td className="py-2 px-3 text-right font-mono">{`${((period1.service_level ?? 0) * 100).toFixed(1)}%`}</td><td className="py-2 px-3 text-right font-mono">{`${((period2.service_level ?? 0) * 100).toFixed(1)}%`}</td></tr>
               </tbody>
             </table>
           </div>

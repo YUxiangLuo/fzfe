@@ -79,7 +79,7 @@ export function HistoricalDataCsvTable({
             className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-colors ${
               visibleColumns.size === 0
                 ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                : 'bg-green-600 text-white hover:bg-green-700'
+                : 'bg-green-700 text-white hover:bg-green-800'
             }`}
           >
             <Download className="w-4 h-4" />
@@ -89,7 +89,12 @@ export function HistoricalDataCsvTable({
       </div>
 
       {visibleColumns.size > 0 ? (
-        <div className="overflow-x-auto">
+        <div
+          className="overflow-x-auto"
+          role="region"
+          tabIndex={0}
+          aria-label="历史原始数据表横向滚动区域"
+        >
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="bg-gradient-to-r from-green-50 to-blue-50">

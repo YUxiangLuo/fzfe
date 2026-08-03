@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { useExperiment } from '../contexts/ExperimentContext.zustand';
 import { toastEventBus } from '../utils/toastEventBus';
 import { Package, ArrowRight } from 'lucide-react';
@@ -14,6 +14,7 @@ const ProductSelection: React.FC = () => {
   const [products, setProducts] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [localProduct, setLocalProduct] = useState<string | null>(state.selected_product);
   const { confirm } = useConfirm();
   useStepStartRecorder(3, state.highest_completed_step, recordStepEvent);
@@ -56,7 +57,7 @@ const ProductSelection: React.FC = () => {
     return () => {
       isActive = false;
     };
-  }, [state.selected_industry, state.selected_company]);
+  }, [state.selected_industry, state.selected_company, loadAttempt]);
 
   const handleSelectProduct = (productId: string) => {
     setLocalProduct(productId);
@@ -117,8 +118,18 @@ const ProductSelection: React.FC = () => {
             )}
 
             {!isLoading && error && (
-              <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
-                {error}
+              <div
+                role="alert"
+                className="bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg"
+              >
+                <p>{error}</p>
+                <button
+                  type="button"
+                  onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+                  className="mt-3 font-medium text-blue-800 underline hover:text-blue-950"
+                >
+                  重试加载产品列表
+                </button>
               </div>
             )}
 
@@ -133,10 +144,13 @@ const ProductSelection: React.FC = () => {
             {!isLoading && !error && products.map((productName) => {
               const isSelected = localProduct === productName;
               return (
-                <div
+                <button
+                  type="button"
                   key={productName}
                   onClick={() => handleSelectProduct(productName)}
-                  className={`p-6 rounded-xl border-2 cursor-pointer transition-all hover:shadow-lg ${
+                  aria-pressed={isSelected}
+                  aria-label={`选择产品：${productName}`}
+                  className={`w-full p-6 rounded-xl border-2 cursor-pointer text-left transition-all hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 ${
                     isSelected
                       ? 'border-blue-500 bg-blue-50 shadow-md'
                       : 'border-gray-200 bg-white hover:border-gray-300'
@@ -148,13 +162,13 @@ const ProductSelection: React.FC = () => {
                         <Package className={`w-6 h-6 ${isSelected ? 'text-blue-600' : 'text-gray-600'}`} />
                       </div>
                       <div>
-                        <h3 className="text-xl font-semibold text-gray-900">{productName}</h3>
+                        <span className="block text-xl font-semibold text-gray-900">{productName}</span>
                         <p className="text-sm text-gray-600 mt-1">点击选择该产品</p>
                       </div>
                     </div>
                     {isSelected && <ArrowRight className="w-5 h-5 text-blue-600" />}
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>

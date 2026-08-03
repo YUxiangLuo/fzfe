@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { AlertTriangle, BookOpenCheck, CheckCircle2, ChevronRight, Loader2, XCircle } from 'lucide-react';
 import { apiClient } from '../../../utils/apiClient';
 import { useExperiment } from '../contexts/ExperimentContext.zustand';
@@ -200,7 +200,7 @@ const QuizResultView: React.FC<{
 
                   <div className="mt-4 grid md:grid-cols-2 gap-3 text-sm">
                     <div className="rounded-md bg-white/80 border border-gray-200 p-3">
-                      <div className="font-medium text-gray-600 mb-1">你的答案</div>
+                      <div className="font-medium text-gray-600 mb-1">您的答案</div>
                       <div className="text-gray-900">{formatAnswerList(result.submitted_answer, result.options)}</div>
                     </div>
                     <div className="rounded-md bg-white/80 border border-gray-200 p-3">
