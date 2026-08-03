@@ -99,12 +99,13 @@ export interface StudentGradeOverview {
     username: string;
     full_name: string;
     experiment_id: number | null;
+    retry_of_experiment_id?: number | null;
     exp_flow_score: number | null;
     model_quality: number | null;
     knowledge_test: number | null;
     report_quality: number | null;
     final_score: number | null;
-    report_status?: 'submitted' | 'graded' | 'rejected' | null;
+    report_status?: 'submitted' | 'graded' | 'rejected' | 'redo_in_progress' | null;
     report_feedback?: string | null;
     exp_flow_breakdown?: GradeBreakdownEntry[] | null;
     final_score_breakdown?: FinalScoreBreakdown | null;
@@ -130,13 +131,15 @@ export interface ExperimentReport {
     full_name: string;
     report_id: number | null;
     experiment_id: number | null;
-    status?: 'submitted' | 'graded' | 'rejected';
+    status?: 'submitted' | 'graded' | 'rejected' | 'redo_in_progress';
+    retry_of_experiment_id?: number | null;
     submitted_at: string | null;
     pdf_file_path: string | null;
     pdf_file_available?: boolean;
     grade: number | null;
     feedback: string | null;
     grader_name: string | null;
+    review_revision: string | null;
     experiment_grade?: {
         model_quality?: number | null;
         exp_flow_demand_data_preparation?: number | null;
@@ -148,6 +151,16 @@ export interface ExperimentReport {
         exp_flow_production_variable_calc?: number | null;
         exp_flow_production_plan_creation?: number | null;
     };
+    rejected_report?: {
+        report_id: number;
+        experiment_id: number;
+        status: 'rejected';
+        feedback: string | null;
+        grader_name: string | null;
+        submitted_at: string | null;
+        pdf_file_path: string | null;
+        pdf_file_available: boolean;
+    } | null;
 }
 
 // Experiment progress types

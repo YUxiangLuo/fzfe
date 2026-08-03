@@ -2,6 +2,14 @@ import type { StudentGradeOverview } from '../types';
 
 export type ProgressStatus = 'not-started' | 'in-progress' | 'waiting-evaluation' | 'rejected' | 'completed';
 
+export const REPORT_STATUS_COLORS = {
+    submitted: '#0958d9',
+    graded: '#237804',
+    rejected: '#a8071a',
+    redoInProgress: '#874d00',
+    notSubmitted: '#595959',
+} as const;
+
 /**
  * Determines the progress status of a student's experiment based on scores and explicit status.
  */
@@ -20,6 +28,9 @@ export const getProgressStatus = (grade: StudentGradeOverview): ProgressStatus =
     if (grade.report_status === 'rejected') {
         return 'rejected';
     }
+    if (grade.report_status === 'redo_in_progress') {
+        return 'in-progress';
+    }
 
     // If experiment_id exists but no specific report status, consider it in progress
     return 'in-progress';
@@ -31,11 +42,13 @@ export const getProgressStatus = (grade: StudentGradeOverview): ProgressStatus =
 export const getEvaluationBadge = (grade: StudentGradeOverview) => {
     switch (grade.report_status) {
         case 'submitted':
-            return { text: '待评分', color: 'processing' };
+            return { text: '待评分', color: REPORT_STATUS_COLORS.submitted };
         case 'graded':
-            return { text: '已评分', color: 'success' };
+            return { text: '已评分', color: REPORT_STATUS_COLORS.graded };
         case 'rejected':
-            return { text: '已驳回', color: 'error' };
+            return { text: '已驳回', color: REPORT_STATUS_COLORS.rejected };
+        case 'redo_in_progress':
+            return { text: '重做中', color: REPORT_STATUS_COLORS.redoInProgress };
         default:
             return { text: '未提交', color: 'default' };
     }
@@ -64,7 +77,18 @@ export const getStatusVariant = (status: ProgressStatus): StatusVariant => {
 /**
  * Returns score level for coloring
  */
-export const getScoreLevel = (score: number | null): 'excellent' | 'good' | 'average' | 'pass' | 'fail' | 'none' => {
+export type ScoreLevel = 'excellent' | 'good' | 'average' | 'pass' | 'fail' | 'none';
+export type GradedScoreLevel = Exclude<ScoreLevel, 'none'>;
+
+export const GRADED_SCORE_LEVELS = [
+    'excellent',
+    'good',
+    'average',
+    'pass',
+    'fail',
+] as const satisfies readonly GradedScoreLevel[];
+
+export const getScoreLevel = (score: number | null): ScoreLevel => {
     if (score === null) return 'none';
     if (score >= 90) return 'excellent';
     if (score >= 80) return 'good';
@@ -76,11 +100,11 @@ export const getScoreLevel = (score: number | null): 'excellent' | 'good' | 'ave
 /**
  * Score colors mapping
  */
-export const SCORE_COLORS: Record<string, { color: string; label: string }> = {
-    excellent: { color: 'success', label: '优秀' },
-    good: { color: 'blue', label: '良好' },
-    average: { color: 'cyan', label: '中等' },
-    pass: { color: 'warning', label: '及格' },
-    fail: { color: 'error', label: '不及格' },
+export const SCORE_COLORS: Record<ScoreLevel, { color: string; label: string }> = {
+    excellent: { color: '#237804', label: '优秀' },
+    good: { color: '#0958d9', label: '良好' },
+    average: { color: '#006d75', label: '中等' },
+    pass: { color: '#874d00', label: '及格' },
+    fail: { color: '#a8071a', label: '不及格' },
     none: { color: 'default', label: '—' },
 };

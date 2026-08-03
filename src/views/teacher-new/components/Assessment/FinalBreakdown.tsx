@@ -1,5 +1,5 @@
 import React from 'react';
-import { Table, Tag } from 'antd';
+import { Table } from 'antd';
 import type { StudentGradeOverview, FinalScoreBreakdownNode } from '../../types';
 import { getProgressStatus } from '../../utils/gradeStatus';
 
@@ -119,14 +119,16 @@ const FinalBreakdown: React.FC<FinalBreakdownProps> = ({ grade }) => {
     ];
 
     if (!hasTopLevelData && !hasExpFlowDetails) {
-        return <p style={{ color: '#999' }}>暂无成绩构成数据。</p>;
+        return <p style={{ color: '#595959' }}>暂无成绩构成数据。</p>;
     }
 
     return (
         <div style={{ padding: '16px 0' }}>
             {hasTopLevelData && (
                 <div style={{ marginBottom: 24 }}>
-                    <h4 style={{ marginBottom: 12, fontWeight: 600 }}>最终得分构成</h4>
+                    <h3 style={{ margin: '0 0 12px', fontSize: 16, lineHeight: '24px', fontWeight: 600 }}>
+                        最终得分构成
+                    </h3>
                     <Table
                         dataSource={entries}
                         columns={topLevelColumns}
@@ -140,7 +142,9 @@ const FinalBreakdown: React.FC<FinalBreakdownProps> = ({ grade }) => {
 
             {hasExpFlowDetails && (
                 <div>
-                    <h4 style={{ marginBottom: 12, fontWeight: 600 }}>实验流程细分</h4>
+                    <h3 style={{ margin: '0 0 12px', fontSize: 16, lineHeight: '24px', fontWeight: 600 }}>
+                        实验流程细分
+                    </h3>
                     <Table
                         dataSource={expFlowDetails}
                         columns={expFlowColumns}

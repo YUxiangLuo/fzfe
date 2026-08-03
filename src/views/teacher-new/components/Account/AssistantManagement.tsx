@@ -12,7 +12,6 @@ import {
     Spin,
     Alert,
     Typography,
-    Tooltip
 } from 'antd';
 import {
     PlusOutlined,
@@ -189,7 +188,8 @@ const AssistantManagement: React.FC = () => {
 
         setIsSaving(true);
         try {
-            const teacherId = getSessionUserOrThrow().sub;
+            // Guards the mutation: throws when the session has expired.
+            getSessionUserOrThrow();
             const currentClasses = classAssignments[assistantToReassign.user_id] || [];
             const newClasses = values.class_ids || [];
 
@@ -303,9 +303,9 @@ const AssistantManagement: React.FC = () => {
 
     return (
         <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                <Title level={3} style={{ marginBottom: 0 }}>助教管理</Title>
-                <Space>
+            <div className="teacher-page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                <Title level={2} style={{ marginBottom: 0, fontSize: 24 }}>助教管理</Title>
+                <Space wrap>
                     <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateModalOpen(true)}>
                         创建助教
                     </Button>
@@ -406,6 +406,7 @@ const AssistantManagement: React.FC = () => {
                         rules={[{ required: true, message: '请选择至少一个班级' }]}
                     >
                         <Select
+                            aria-label="创建助教并分配到班级"
                             mode="multiple"
                             placeholder="选择要分配的班级"
                             options={managedClasses.map(c => ({ value: c.class_id, label: c.class_name }))}
@@ -434,6 +435,7 @@ const AssistantManagement: React.FC = () => {
                         rules={[{ required: true, message: '请选择助教' }]}
                     >
                         <Select
+                            aria-label="选择助教"
                             placeholder="选择一个助教"
                             showSearch
                             optionFilterProp="label"
@@ -448,6 +450,7 @@ const AssistantManagement: React.FC = () => {
                         rules={[{ required: true, message: '请选择至少一个班级' }]}
                     >
                         <Select
+                            aria-label="将已有助教分配到班级"
                             mode="multiple"
                             placeholder="选择要分配的班级"
                             options={managedClasses.map(c => ({ value: c.class_id, label: c.class_name }))}
@@ -473,6 +476,7 @@ const AssistantManagement: React.FC = () => {
                 <Form form={reassignForm} layout="vertical" onFinish={handleReassignAssistant}>
                     <Form.Item label="分配到班级" name="class_ids">
                         <Select
+                            aria-label="重新分配助教班级"
                             mode="multiple"
                             placeholder="选择要分配的班级（留空则解绑）"
                             options={managedClasses.map(c => ({ value: c.class_id, label: c.class_name }))}

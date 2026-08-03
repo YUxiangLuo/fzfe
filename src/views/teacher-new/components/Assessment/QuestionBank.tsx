@@ -60,9 +60,9 @@ const KNOWLEDGE_POINT_GROUPS: Record<string, string[]> = {
 const SEARCH_DEBOUNCE_MS = 250;
 
 const QUESTION_TYPE_CONFIG: Record<QuestionTypeApi, { label: string; color: string }> = {
-    'Single Choice': { label: '单选题', color: 'blue' },
-    'Multiple Choice': { label: '多选题', color: 'purple' },
-    'True/False': { label: '判断题', color: 'green' },
+    'Single Choice': { label: '单选题', color: '#0958d9' },
+    'Multiple Choice': { label: '多选题', color: '#531dab' },
+    'True/False': { label: '判断题', color: '#237804' },
 };
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -459,7 +459,7 @@ const QuestionBank: React.FC = () => {
             width: 100,
             render: (type: QuestionTypeApi) => {
                 const cfg = QUESTION_TYPE_CONFIG[type];
-                return <Tag color={cfg?.color ?? 'default'}>{cfg?.label ?? type}</Tag>;
+                return <Tag color={cfg?.color ?? 'default'} variant={cfg ? 'solid' : 'filled'}>{cfg?.label ?? type}</Tag>;
             },
         },
         {
@@ -528,9 +528,9 @@ const QuestionBank: React.FC = () => {
     return (
         <div>
             {/* Header */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                <Title level={3} style={{ marginBottom: 0 }}>题库管理</Title>
-                <Space>
+            <div className="teacher-page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                <Title level={2} style={{ marginBottom: 0, fontSize: 24 }}>题库管理</Title>
+                <Space wrap>
                     <Button icon={<ReloadOutlined />} onClick={fetchQuestions}>刷新</Button>
                     <Button type="primary" icon={<PlusOutlined />} onClick={() => openEditor(null)}>
                         新增题目
@@ -555,6 +555,7 @@ const QuestionBank: React.FC = () => {
                     <div>
                         <Text strong style={{ marginRight: 8 }}>题目类型</Text>
                         <Select
+                            aria-label="筛选题目类型"
                             value={typeFilter}
                             onChange={setTypeFilter}
                             style={{ width: 120 }}
@@ -569,6 +570,7 @@ const QuestionBank: React.FC = () => {
                     <div>
                         <Text strong style={{ marginRight: 8 }}>一级知识点</Text>
                         <Select
+                            aria-label="筛选一级知识点"
                             value={groupFilter ?? undefined}
                             onChange={(val) => {
                                 setGroupFilter(val ?? null);
@@ -586,6 +588,7 @@ const QuestionBank: React.FC = () => {
                     <div>
                         <Text strong style={{ marginRight: 8 }}>二级知识点</Text>
                         <Select
+                            aria-label="筛选二级知识点"
                             value={detailFilter ?? undefined}
                             onChange={(val) => setDetailFilter(val ?? null)}
                             style={{ width: 180 }}
@@ -624,7 +627,7 @@ const QuestionBank: React.FC = () => {
                 {previewQuestion && (
                     <div>
                         <Paragraph>
-                            <Tag color={QUESTION_TYPE_CONFIG[previewQuestion.question_type]?.color}>
+                            <Tag color={QUESTION_TYPE_CONFIG[previewQuestion.question_type]?.color} variant="solid">
                                 {QUESTION_TYPE_CONFIG[previewQuestion.question_type]?.label ?? previewQuestion.question_type}
                             </Tag>
                             {previewQuestion.knowledge_point && (
@@ -710,6 +713,7 @@ const QuestionBank: React.FC = () => {
                         rules={[{ required: true, message: '请选择题目类型' }]}
                     >
                         <Select
+                            aria-label="题目类型"
                             placeholder="请选择"
                             onChange={() => form.setFieldsValue({ options: [], correct_answers: undefined })}
                         >
@@ -725,6 +729,7 @@ const QuestionBank: React.FC = () => {
                         rules={[{ required: true, message: '请选择一级知识点' }]}
                     >
                         <Select
+                            aria-label="一级知识点"
                             placeholder="请选择一级知识点"
                             onChange={() => form.setFieldValue('knowledge_point_detail', undefined)}
                         >
@@ -748,7 +753,7 @@ const QuestionBank: React.FC = () => {
                                     name="knowledge_point_detail"
                                     rules={[{ required: true, message: '请选择二级知识点' }]}
                                 >
-                                    <Select placeholder="请选择二级知识点" disabled={!group}>
+                                    <Select aria-label="二级知识点" placeholder="请选择二级知识点" disabled={!group}>
                                         {detailOptions.map((point) => (
                                             <Option key={point} value={point}>{point}</Option>
                                         ))}
@@ -779,7 +784,7 @@ const QuestionBank: React.FC = () => {
                                         },
                                     }]}
                                 >
-                                    <Select mode="tags" placeholder="输入选项内容后回车添加" />
+                                    <Select aria-label="题目选项" mode="tags" placeholder="输入选项内容后回车添加" />
                                 </Form.Item>
                             );
                         }}
@@ -803,7 +808,7 @@ const QuestionBank: React.FC = () => {
                                         name="correct_answers"
                                         rules={[{ required: true, message: '请选择正确答案' }]}
                                     >
-                                        <Select placeholder="请选择正确答案">
+                                        <Select aria-label="正确答案" placeholder="请选择正确答案">
                                             <Option value="正确">正确</Option>
                                             <Option value="错误">错误</Option>
                                         </Select>
@@ -819,6 +824,7 @@ const QuestionBank: React.FC = () => {
                                     rules={[{ required: true, message: '请选择正确答案' }]}
                                 >
                                     <Select
+                                        aria-label="正确答案"
                                         mode={type === 'Multiple Choice' ? 'multiple' : undefined}
                                         placeholder={options.length === 0 ? '请先添加选项' : '请从选项中选择'}
                                         disabled={options.length === 0}

@@ -1,7 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     Card,
-    Form,
     InputNumber,
     Button,
     Space,
@@ -13,7 +12,6 @@ import {
     Progress,
     Row,
     Col,
-    Divider,
     Tooltip
 } from 'antd';
 import {
@@ -66,10 +64,10 @@ const FLOW_ITEMS: FlowItem[] = [
 ];
 
 const TOP_LEVEL_ITEMS: TopLevelItem[] = [
-    { key: 'exp_flow_weight', label: '实验流程', color: '#1890ff' },
-    { key: 'knowledge_test_weight', label: '知识点测试', color: '#52c41a' },
-    { key: 'model_quality_weight', label: '模型选择', color: '#faad14' },
-    { key: 'report_quality_weight', label: '实验报告', color: '#eb2f96' },
+    { key: 'exp_flow_weight', label: '实验流程', color: '#0958d9' },
+    { key: 'knowledge_test_weight', label: '知识点测试', color: '#237804' },
+    { key: 'model_quality_weight', label: '模型选择', color: '#ad6800' },
+    { key: 'report_quality_weight', label: '实验报告', color: '#c41d7f' },
 ];
 
 const DEFAULT_WEIGHTS: GradeWeightsApi = {
@@ -99,39 +97,73 @@ const GradeWeights: React.FC = () => {
         error: classLoadError,
     } = useTermManagedClasses();
     const [selectedClassId, setSelectedClassId] = useState<string>('');
-    const [weights, setWeights] = useState<GradeWeightsApi>(DEFAULT_WEIGHTS);
+    const [weights, setWeights] = useState<GradeWeightsApi | null>(null);
+    const [loadedClassId, setLoadedClassId] = useState<string | null>(null);
     const [isLoadingWeights, setIsLoadingWeights] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const loadRequestIdRef = useRef(0);
+
+    const invalidateLoadedPolicy = useCallback(() => {
+        loadRequestIdRef.current += 1;
+        setWeights(null);
+        setLoadedClassId(null);
+        setError(null);
+    }, []);
 
     useEffect(() => {
         const firstClass = classes[0];
-        setSelectedClassId(firstClass ? String(firstClass.class_id) : '');
-        if (!firstClass) {
-            setWeights(DEFAULT_WEIGHTS);
-        }
-    }, [classes]);
+        const nextClassId = firstClass ? String(firstClass.class_id) : '';
+        invalidateLoadedPolicy();
+        setSelectedClassId(nextClassId);
+    }, [classes, invalidateLoadedPolicy]);
+
+    const handleTermChange = useCallback((termId: number) => {
+        if (termId === selectedTermId) return;
+        invalidateLoadedPolicy();
+        setSelectedTermId(termId);
+    }, [invalidateLoadedPolicy, selectedTermId, setSelectedTermId]);
+
+    const handleClassChange = useCallback((classId: string) => {
+        if (classId === selectedClassId) return;
+        invalidateLoadedPolicy();
+        setSelectedClassId(classId);
+    }, [invalidateLoadedPolicy, selectedClassId]);
 
     // Fetch weights
     useEffect(() => {
-        if (!selectedClassId) return;
+        if (!selectedClassId) {
+            invalidateLoadedPolicy();
+            setIsLoadingWeights(false);
+            return;
+        }
 
         const controller = new AbortController();
+        const requestId = ++loadRequestIdRef.current;
 
         const fetchWeights = async () => {
             setIsLoadingWeights(true);
+            setWeights(null);
+            setLoadedClassId(null);
             setError(null);
             try {
-                const data = await apiClient.get(`/classes/${selectedClassId}/grading-policy`, { signal: controller.signal });
-                if (controller.signal.aborted) return;
-                setWeights(data || DEFAULT_WEIGHTS);
+                const data = await apiClient.get<GradeWeightsApi>(
+                    `/classes/${selectedClassId}/grading-policy`,
+                    { signal: controller.signal },
+                );
+                if (controller.signal.aborted || requestId !== loadRequestIdRef.current) return;
+                if (!data) throw new Error('服务器未返回成绩权重');
+                setWeights(data);
+                setLoadedClassId(selectedClassId);
             } catch (err: unknown) {
                 if (isAbortError(err)) return;
-                if (!controller.signal.aborted) {
-                    setWeights(DEFAULT_WEIGHTS);
+                if (!controller.signal.aborted && requestId === loadRequestIdRef.current) {
+                    setWeights(null);
+                    setLoadedClassId(null);
+                    setError(getErrorMessage(err, '获取成绩权重失败'));
                 }
             } finally {
-                if (!controller.signal.aborted) {
+                if (!controller.signal.aborted && requestId === loadRequestIdRef.current) {
                     setIsLoadingWeights(false);
                 }
             }
@@ -139,36 +171,47 @@ const GradeWeights: React.FC = () => {
 
         fetchWeights();
         return () => { controller.abort(); };
-    }, [selectedClassId]);
+    }, [invalidateLoadedPolicy, selectedClassId]);
+
+    const isPolicyReady = Boolean(
+        selectedClassId
+        && loadedClassId === selectedClassId
+        && weights
+        && !isLoadingWeights
+        && !error,
+    );
 
     // Calculate totals
     const topLevelTotal = useMemo(() => {
+        if (!weights) return null;
         return TOP_LEVEL_ITEMS.reduce((sum, item) => sum + (weights[item.key] || 0), 0);
     }, [weights]);
 
     const flowDetailTotal = useMemo(() => {
+        if (!weights) return null;
         return FLOW_ITEMS.reduce((sum, item) => sum + (weights[item.key] || 0), 0);
     }, [weights]);
 
     // Handle weight change
     const handleTopLevelChange = (key: TopLevelKey, value: number | null) => {
-        setWeights(prev => ({ ...prev, [key]: value || 0 }));
+        setWeights(prev => prev ? ({ ...prev, [key]: value || 0 }) : prev);
     };
 
     const handleFlowChange = (key: FlowKey, value: number | null) => {
-        setWeights(prev => ({ ...prev, [key]: value || 0 }));
+        setWeights(prev => prev ? ({ ...prev, [key]: value || 0 }) : prev);
     };
 
     // Reset to defaults
     const resetToDefaults = () => {
-        setWeights(DEFAULT_WEIGHTS);
+        if (!isPolicyReady) return;
+        setWeights({ ...DEFAULT_WEIGHTS });
         message.info('已恢复默认权重');
     };
 
     // Save weights
     const saveWeights = async () => {
-        if (!selectedClassId) {
-            message.warning('请先选择班级');
+        if (!isPolicyReady || !weights || !loadedClassId) {
+            message.warning('当前班级成绩权重尚未成功加载，请刷新后重试');
             return;
         }
 
@@ -184,7 +227,7 @@ const GradeWeights: React.FC = () => {
 
         setIsSaving(true);
         try {
-            const endpoint = `/classes/${selectedClassId}/grading-policy`;
+            const endpoint = `/classes/${loadedClassId}/grading-policy`;
             await apiClient.put(endpoint, weights);
             message.success('权重保存成功');
         } catch (err: unknown) {
@@ -206,11 +249,23 @@ const GradeWeights: React.FC = () => {
 
     return (
         <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                <Title level={3} style={{ marginBottom: 0 }}>成绩权重设置</Title>
-                <Space>
-                    <Button icon={<ReloadOutlined />} onClick={resetToDefaults}>恢复默认</Button>
-                    <Button type="primary" icon={<SaveOutlined />} onClick={saveWeights} loading={isSaving}>
+            <div className="teacher-page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                <Title level={2} style={{ marginBottom: 0, fontSize: 24 }}>成绩权重设置</Title>
+                <Space wrap>
+                    <Button
+                        icon={<ReloadOutlined />}
+                        onClick={resetToDefaults}
+                        disabled={!isPolicyReady || isSaving}
+                    >
+                        恢复默认
+                    </Button>
+                    <Button
+                        type="primary"
+                        icon={<SaveOutlined />}
+                        onClick={saveWeights}
+                        loading={isSaving}
+                        disabled={!isPolicyReady || isSaving}
+                    >
                         保存设置
                     </Button>
                 </Space>
@@ -222,13 +277,14 @@ const GradeWeights: React.FC = () => {
                     <AcademicTermSelect
                         terms={terms}
                         value={selectedTermId}
-                        onChange={setSelectedTermId}
+                        onChange={handleTermChange}
                         loading={isLoadingTerms}
                     />
                     <Text strong>选择班级：</Text>
                     <Select
+                        aria-label="选择班级"
                         value={selectedClassId}
-                        onChange={setSelectedClassId}
+                        onChange={handleClassChange}
                         style={{ width: 200 }}
                         placeholder="请选择班级"
                         loading={isLoadingClasses}
@@ -243,28 +299,31 @@ const GradeWeights: React.FC = () => {
                 {/* Top Level Weights */}
                 <Card title="顶层权重" style={{ marginBottom: 16 }}>
                     <Alert
-                        message={`总计：${topLevelTotal}%`}
+                        message={topLevelTotal === null ? '总计：—' : `总计：${topLevelTotal}%`}
                         type={topLevelTotal === 100 ? 'success' : 'warning'}
                         showIcon
                         style={{ marginBottom: 16 }}
                     />
                     <Row gutter={[16, 16]}>
                         {TOP_LEVEL_ITEMS.map(item => (
-                            <Col span={6} key={item.key}>
+                            <Col xs={24} sm={12} lg={6} key={item.key}>
                                 <Card size="small" style={{ borderTop: `3px solid ${item.color}` }}>
                                     <div style={{ marginBottom: 8 }}>
                                         <Text strong>{item.label}</Text>
                                     </div>
                                     <InputNumber
+                                        aria-label={`${item.label}权重百分比`}
                                         min={0}
                                         max={100}
-                                        value={weights[item.key]}
+                                        value={weights?.[item.key]}
                                         onChange={(val) => handleTopLevelChange(item.key, val)}
+                                        disabled={!isPolicyReady}
                                         addonAfter="%"
                                         style={{ width: '100%' }}
                                     />
                                     <Progress
-                                        percent={weights[item.key]}
+                                        aria-label={`${item.label}权重`}
+                                        percent={weights?.[item.key] ?? 0}
                                         strokeColor={item.color}
                                         showInfo={false}
                                         style={{ marginTop: 8 }}
@@ -287,29 +346,32 @@ const GradeWeights: React.FC = () => {
                     }
                 >
                     <Alert
-                        message={`总计：${flowDetailTotal}%`}
+                        message={flowDetailTotal === null ? '总计：—' : `总计：${flowDetailTotal}%`}
                         type={flowDetailTotal === 100 ? 'success' : 'warning'}
                         showIcon
                         style={{ marginBottom: 16 }}
                     />
                     <Row gutter={[16, 16]}>
                         {FLOW_ITEMS.map(item => (
-                            <Col span={8} key={item.key}>
+                            <Col xs={24} md={12} xl={8} key={item.key}>
                                 <Card size="small">
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                                         <Text>{item.label}</Text>
                                         <InputNumber
+                                            aria-label={`${item.label}权重百分比`}
                                             min={0}
                                             max={100}
-                                            value={weights[item.key]}
+                                            value={weights?.[item.key]}
                                             onChange={(val) => handleFlowChange(item.key, val)}
+                                            disabled={!isPolicyReady}
                                             addonAfter="%"
                                             style={{ width: 100 }}
                                         />
                                     </div>
                                     <Progress
-                                        percent={weights[item.key]}
-                                        strokeColor="#1890ff"
+                                        aria-label={`${item.label}权重`}
+                                        percent={weights?.[item.key] ?? 0}
+                                        strokeColor="#0958d9"
                                         showInfo={false}
                                     />
                                 </Card>
