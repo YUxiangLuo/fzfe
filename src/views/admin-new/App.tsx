@@ -1,5 +1,4 @@
-import React from 'react';
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { HashRouter, Navigate, Route, Routes } from 'react-router';
 import AdminLayout from './components/AdminLayout';
 import ExperimentManualView from './components/ExperimentManual';
 import ExperimentDataView from './components/ExperimentData';

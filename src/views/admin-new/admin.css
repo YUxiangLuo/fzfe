@@ -21,3 +21,17 @@ body {
   min-width: 320px;
   min-height: 100vh;
 }
+
+/* Ant Design renders a zero-height sizing row for horizontally scrollable
+   tables. Its cloned select-all checkbox must not remain keyboard-focusable
+   inside an aria-hidden row. */
+.ant-table-measure-row .ant-checkbox-input {
+  display: none;
+}
+
+/* Ant Design's default empty-table placeholder uses #bfbfbf on white
+   (1.83:1). Admin tables use real text for actionable empty states, so keep
+   that text readable at WCAG AA contrast instead of treating it as decoration. */
+.ant-table-placeholder > .ant-table-cell {
+  color: #595959;
+}
