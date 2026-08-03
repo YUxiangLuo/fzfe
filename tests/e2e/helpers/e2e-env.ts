@@ -7,9 +7,14 @@ const DEFAULT_AUTH_RATE_LIMIT_ENV = {
 
 export function buildE2EBackendEnv(
   overrides: NodeJS.ProcessEnv = {},
-): NodeJS.ProcessEnv {
-  return {
-    ...process.env,
+): Record<string, string> {
+  const inherited = Object.fromEntries(
+    Object.entries(process.env).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined,
+    ),
+  );
+  const merged = {
+    ...inherited,
     AUTH_LOGIN_RATE_LIMIT_MAX_PER_ACCOUNT:
       process.env.AUTH_LOGIN_RATE_LIMIT_MAX_PER_ACCOUNT
       ?? DEFAULT_AUTH_RATE_LIMIT_ENV.AUTH_LOGIN_RATE_LIMIT_MAX_PER_ACCOUNT,
@@ -24,4 +29,9 @@ export function buildE2EBackendEnv(
       ?? DEFAULT_AUTH_RATE_LIMIT_ENV.AUTH_REGISTER_RATE_LIMIT_MAX_PER_IP,
     ...overrides,
   };
+  return Object.fromEntries(
+    Object.entries(merged).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined,
+    ),
+  );
 }

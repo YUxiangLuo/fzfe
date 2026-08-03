@@ -1,10 +1,10 @@
 import { defineConfig } from "@playwright/test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildE2EBackendEnv } from "./tests/e2e/helpers/e2e-env";
+import { buildE2EBackendEnv } from "../helpers/e2e-env";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const FE_DIR = __dirname;
+const FE_DIR = path.resolve(__dirname, "../../..");
 const E2E_BACKEND_PORT = Number(process.env.E2E_BACKEND_PORT ?? "54128");
 const E2E_BACKEND_ORIGIN = process.env.E2E_BACKEND_ORIGIN ?? `http://127.0.0.1:${E2E_BACKEND_PORT}`;
 
@@ -21,8 +21,9 @@ export default defineConfig({
   expect: {
     timeout: 10_000,
   },
-  reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report/runtime-cleanup" }]],
-  outputDir: "test-results/runtime-cleanup",
+  reporter: [["list"], ["html", { open: "never", outputFolder: path.resolve(FE_DIR, "playwright-report/runtime-cleanup") }]],
+  outputDir: path.resolve(FE_DIR, "test-results/runtime-cleanup"),
+  globalSetup: path.resolve(FE_DIR, "tests/e2e/setup/global-setup.safety.ts"),
   use: {
     baseURL: E2E_BACKEND_ORIGIN,
     trace: "retain-on-failure",

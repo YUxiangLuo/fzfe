@@ -1,9 +1,9 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveE2EBackendDir } from "../tests/e2e/helpers/backend-dir";
+import { resolveE2EBackendDir } from "./helpers/backend-dir";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const FE_DIR = path.resolve(__dirname, "..");
+const FE_DIR = path.resolve(__dirname, "../..");
 const BE_DIR = resolveE2EBackendDir(FE_DIR);
 
 const child = Bun.spawn(["bun", "run", "scripts/generate-e2e-fixtures.ts"], {

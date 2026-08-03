@@ -1,11 +1,11 @@
 import { defineConfig } from "@playwright/test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveE2EBackendDir } from "./tests/e2e/helpers/backend-dir";
-import { buildE2EBackendEnv } from "./tests/e2e/helpers/e2e-env";
+import { resolveE2EBackendDir } from "../helpers/backend-dir";
+import { buildE2EBackendEnv } from "../helpers/e2e-env";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const FE_DIR = __dirname;
+const FE_DIR = path.resolve(__dirname, "../../..");
 const BE_DIR = resolveE2EBackendDir(FE_DIR);
 const E2E_BACKEND_PORT = Number(process.env.E2E_BACKEND_PORT ?? "54106");
 const E2E_BACKEND_ORIGIN =
@@ -13,6 +13,8 @@ const E2E_BACKEND_ORIGIN =
 const E2E_FRONTEND_PORT = Number(process.env.E2E_FRONTEND_PORT ?? "55106");
 const E2E_FRONTEND_ORIGIN =
   process.env.E2E_FRONTEND_ORIGIN ?? `http://127.0.0.1:${E2E_FRONTEND_PORT}`;
+const browserArtifactsEnabled =
+  process.env.E2E_DISABLE_BROWSER_ARTIFACTS !== "1";
 
 process.env.E2E_BACKEND_PORT ??= String(E2E_BACKEND_PORT);
 process.env.E2E_BACKEND_ORIGIN ??= E2E_BACKEND_ORIGIN;
@@ -39,16 +41,18 @@ export default defineConfig({
   testMatch: "**/*.multiclass.spec.ts",
   fullyParallel: false,
   workers: 1,
-  retries: process.env.CI ? 1 : 0,
+  // This suite mutates a fixed set of seeded reports inside one serial group.
+  // Retrying the group without rerunning globalSetup would reuse incompatible state.
+  retries: 0,
   timeout: 20 * 60 * 1000,
   expect: {
     timeout: 30_000,
   },
   reporter: [
     ["list"],
-    ["html", { open: "never", outputFolder: "playwright-report/teacher-multiclass" }],
+    ["html", { open: "never", outputFolder: path.resolve(FE_DIR, "playwright-report/teacher-multiclass") }],
   ],
-  outputDir: "test-results/teacher-multiclass",
+  outputDir: path.resolve(FE_DIR, "test-results/teacher-multiclass"),
   globalSetup: path.resolve(
     FE_DIR,
     "tests/e2e/setup/global-setup.teacher-multiclass.ts",
@@ -56,9 +60,9 @@ export default defineConfig({
   use: {
     baseURL: E2E_FRONTEND_ORIGIN,
     headless: true,
-    trace: "retain-on-failure",
-    video: "retain-on-failure",
-    screenshot: "only-on-failure",
+    trace: browserArtifactsEnabled ? "retain-on-failure" : "off",
+    video: browserArtifactsEnabled ? "retain-on-failure" : "off",
+    screenshot: browserArtifactsEnabled ? "only-on-failure" : "off",
     navigationTimeout: 60_000,
     actionTimeout: 30_000,
     contextOptions: {

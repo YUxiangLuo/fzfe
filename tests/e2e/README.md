@@ -2,16 +2,42 @@
 
 ## 快速开始
 
+CI 的浏览器任务会先解析配套后端版本：手动触发时严格使用 `backend_ref`；
+push、PR 和定时任务会优先使用与前端同名的远端 `fzbe` 分支，仅在该分支不存在时明确回退到
+`fzbe/main`。跨仓库功能应先把同名后端分支推送到远端，避免契约校验运行在旧后端上。
+
+所有非 `--dry-run` 的 E2E 都会写入数据库，部分套件还会清空数据库和测试
+uploads。先配置一次性数据库并显式授权；开发库名称会被入口 guard 拒绝：
+
+```bash
+RUN_ID="$(date -u +%Y%m%d%H%M%S)"
+export DB_DATABASE="fz_e2e_${RUN_ID}"
+export E2E_ALLOW_DB_RESET=1
+```
+
+闸门默认只允许 `localhost`、`127.0.0.1` 和 `::1`，并拒绝
+`NODE_ENV=production` 或 `BUN_ENV=production`。确需对远程一次性测试库或 production-mode
+进程运行时，必须分别显式设置 `DB_RESET_ALLOW_REMOTE=1` 或
+`DB_RESET_ALLOW_PROD=1`；两种条件同时存在时两个开关都必需。
+`DB_SETUP_ALLOW_REMOTE`/`DB_SETUP_ALLOW_PROD` 仅为兼容旧入口保留。
+
+数据库不需要事先建好：Playwright 先启动 `webServer`、后执行 `globalSetup`，
+因此 E2E 后端在启动前会自行创建空库（见 `${E2E_BACKEND_DIR:-../fzbe}/scripts/ensure-e2e-database.ts`），
+表结构和种子数据仍由 `globalSetup` 的 `db:reset` 负责。库已存在时不会触发建库，
+所以 `DB_USER` 只有在需要新建一次性库时才要求 `CREATE` 权限。
+受 runner 管理的前后端服务一律由 Playwright 本轮新建；端口已被其他服务占用时
+测试会直接失败，不会复用来源或版本不明的旧进程。
+
 ### 运行主线回归
 
 ```bash
-bun run e2e:all
+bun run test:e2e:main
 ```
 
 ### 运行 smoke 测试
 
 ```bash
-bun run e2e:smoke
+bun run test:e2e:smoke
 bun run e2e:teacher:smoke
 bun run e2e:assistant:smoke
 bun run e2e:admin:smoke
@@ -21,29 +47,43 @@ bun run e2e:shiyan:smoke
 ### 运行特定测试套件
 
 ```bash
-bun run e2e:teacher
-bun run e2e:auth
-bun run e2e:runtime-cleanup
-bun run e2e:assistant
-bun run e2e:admin
-bun run e2e:shiyan
-bun run e2e:session
-bun run e2e:quiz
-bunx playwright test --config=playwright.teacher.multiclass.config.ts
+bun run tests/e2e/run.ts teacher
+bun run tests/e2e/run.ts auth
+bun run tests/e2e/run.ts runtime-cleanup
+bun run tests/e2e/run.ts assistant
+bun run tests/e2e/run.ts admin
+bun run tests/e2e/run.ts shiyan
+bun run tests/e2e/run.ts session
+bun run tests/e2e/run.ts quiz
+bun run tests/e2e/run.ts teacher-multiclass
 ```
 
 ### 运行特定测试用例
 
 ```bash
 # 使用 --grep 过滤
-bunx playwright test --config=playwright.teacher.config.ts --grep "班级管理"
-bunx playwright test --config=playwright.assistant.config.ts --grep "实验报告"
+bun run tests/e2e/run.ts teacher --grep "班级管理"
+bun run tests/e2e/run.ts assistant --grep "实验报告"
 ```
+
+### 校验命令矩阵而不运行服务
+
+```bash
+bun run tests/e2e/run.ts full --dry-run
+```
+
+`--dry-run` 只打印将执行的 fixture 与 Playwright 命令，不启动服务、浏览器，也不会触发各套件的数据库重置。
 
 ## 可用命令
 
 | 命令 | 说明 |
 |------|------|
+| `bun run test:e2e:list` | 列出统一 runner 的 profile、suite 和配置 |
+| `bun run test:e2e:smoke` | 运行教师/助教/管理员/学生 smoke 测试 |
+| `bun run test:e2e:main` | 运行 auth/runtime-cleanup/teacher/assistant/admin/shiyan/session |
+| `bun run test:e2e:full` | 运行 CI 浏览器全矩阵 |
+| `bun run test:e2e:concurrency` | 运行 API 级模型/PDF 并发矩阵 |
+| `bun run test:e2e:concurrency:ui` | 运行真实浏览器并发错误与重试回归 |
 | `bun run e2e:gen` | 生成 fixtures（前后端同步） |
 | `bun run e2e:smoke` | 运行教师/助教/管理员/学生 smoke 测试 |
 | `bun run e2e:teacher:smoke` | 教师端 smoke 测试 |
@@ -60,11 +100,9 @@ bunx playwright test --config=playwright.assistant.config.ts --grep "实验报�
 | `bun run e2e:shiyan:smoke` | 学生端 smoke 测试 |
 | `bun run e2e:shiyan` | 运行学生端测试 |
 | `bun run e2e:shiyan:headed` | 学生端测试（带浏览器界面） |
-| `bun run e2e:shiyan:concurrency` | API 级并发控制回归：模型容量、模型槽位 `429`、PDF 队列 `503` 与重试 |
-| `bun run e2e:shiyan:concurrency:model` | 只运行模型并发控制回归 |
-| `bun run e2e:shiyan:concurrency:pdf` | 只运行 PDF 队列 `503` 与重试回归 |
-| `bun run e2e:shiyan:concurrency:ui` | 真实浏览器 UI 并发回归：模型 `429` 提示、PDF `503` 提示与重试 |
-| `bun run e2e:shiyan:concurrency:server` | 64 核服务器 opt-in 压力档：50 学生模型/PDF 并发 |
+| `bun run test:e2e:concurrency:model` | 只运行模型并发控制回归 |
+| `bun run test:e2e:concurrency:pdf` | 只运行 PDF 队列 `503` 与重试回归 |
+| `bun run test:e2e:concurrency:server` | 64 核服务器 opt-in 压力档：50 学生模型/PDF 并发 |
 | `bun run e2e:session` | 运行学生会话恢复测试 |
 | `bun run e2e:quiz` | 运行题库相关测试 |
 | `bun run e2e:all` | 运行主线 E2E 套件（auth/runtime-cleanup/teacher/assistant/admin/shiyan/session） |
@@ -81,7 +119,7 @@ bunx playwright test --config=playwright.assistant.config.ts --grep "实验报�
 
 ## Shiyan 并发控制回归
 
-并发回归脚本位于 `scripts/shiyan-concurrency-suite.ts`，是 API 级 e2e，不启动前端浏览器。它会使用真实后端、真实 MariaDB advisory lock、真实 Python 模型调用和真实 Chromium/Puppeteer PDF 生成，但通过环境变量把并发上限压到小值，让本机和 64 核服务器都能跑出稳定结果。
+并发回归入口位于 `tests/e2e/api-concurrency/run.ts`，是 API 级 e2e，不启动前端浏览器。它会使用真实后端、真实 MariaDB advisory lock、真实 Python 模型调用和真实 Chromium/Puppeteer PDF 生成，但通过环境变量把并发上限压到小值，让本机和 64 核服务器都能跑出稳定结果。
 
 默认启动一个受控后端：
 
@@ -95,7 +133,7 @@ bunx playwright test --config=playwright.assistant.config.ts --grep "实验报�
 
 ### 全量并发回归
 
-脚本：`bun run e2e:shiyan:concurrency`
+脚本：`bun run test:e2e:concurrency`
 
 覆盖：
 
@@ -115,7 +153,7 @@ bunx playwright test --config=playwright.assistant.config.ts --grep "实验报�
 
 ### 只测模型并发
 
-脚本：`bun run e2e:shiyan:concurrency:model`
+脚本：`bun run test:e2e:concurrency:model`
 
 输出：
 
@@ -123,7 +161,7 @@ bunx playwright test --config=playwright.assistant.config.ts --grep "实验报�
 
 ### 只测 PDF 队列
 
-脚本：`bun run e2e:shiyan:concurrency:pdf`
+脚本：`bun run test:e2e:concurrency:pdf`
 
 输出：
 
@@ -131,7 +169,7 @@ bunx playwright test --config=playwright.assistant.config.ts --grep "实验报�
 
 ### 真实浏览器 UI 并发回归
 
-脚本：`bun run e2e:shiyan:concurrency:ui`
+脚本：`bun run test:e2e:concurrency:ui`
 
 覆盖：
 
@@ -148,12 +186,13 @@ bunx playwright test --config=playwright.assistant.config.ts --grep "实验报�
 
 ### 64 核服务器压力档
 
-脚本：`bun run e2e:shiyan:concurrency:server`
+脚本：`bun run test:e2e:concurrency:server`
 
-该命令是 opt-in，不属于本机默认验证。它使用 50 名并发测试学生：
+该命令是 opt-in，不属于本机默认验证。它发起 100 个模型容量请求，并使用
+50 名学生执行 PDF 压力场景：
 
 - `E2E_CONCURRENCY_MODEL_JOBS=50`
-- `E2E_CONCURRENCY_MODEL_CAPACITY_REQUESTS=50`
+- `E2E_CONCURRENCY_MODEL_CAPACITY_REQUESTS=100`
 - `E2E_CONCURRENCY_PDF_JOBS=12`
 - `E2E_CONCURRENCY_PDF_STUDENTS=50`
 - `E2E_CONCURRENCY_PDF_QUEUE_TIMEOUT_MS=60000`
@@ -167,6 +206,9 @@ bunx playwright test --config=playwright.assistant.config.ts --grep "实验报�
 常用环境变量：
 
 ```bash
+RUN_ID="$(date -u +%Y%m%d%H%M%S)"
+E2E_ALLOW_DB_RESET=1
+DB_DATABASE="fz_e2e_${RUN_ID}"
 E2E_CONCURRENCY_MODEL_JOBS=2
 E2E_CONCURRENCY_MODEL_CAPACITY_REQUESTS=2
 E2E_CONCURRENCY_PDF_JOBS=1
@@ -184,14 +226,14 @@ E2E_CONCURRENCY_AUTO_START_BACKEND=1
 
 | 配置文件 | 后端端口 | 前端端口 |
 |---------|:-------:|:-------:|
-| `playwright.admin.config.ts` | 54101 | 55101 |
-| `playwright.teacher.config.ts` | 54102 | 55102 |
-| `playwright.assistant.config.ts` | 54103 | 55103 |
-| `playwright.shiyan.config.ts` | 54104 | 55104 |
-| `playwright.session.config.ts` | 54105 | 55105 |
-| `playwright.teacher.multiclass.config.ts` | 54106 | 55106 |
-| `playwright.shiyan-concurrency-ui.config.ts` | 54118 | 55118 |
-| `playwright.quiz.config.ts` | 54126 | 55126 |
+| `config/playwright.admin.config.ts` | 54101 | 55101 |
+| `config/playwright.teacher.config.ts` | 54102 | 55102 |
+| `config/playwright.assistant.config.ts` | 54103 | 55103 |
+| `config/playwright.shiyan.config.ts` | 54104 | 55104 |
+| `config/playwright.session.config.ts` | 54105 | 55105 |
+| `config/playwright.teacher.multiclass.config.ts` | 54106 | 55106 |
+| `config/playwright.shiyan-concurrency-ui.config.ts` | 54118 | 55118 |
+| `config/playwright.quiz.config.ts` | 54126 | 55126 |
 
 各角色使用独立端口，互不冲突。
 
@@ -210,11 +252,15 @@ E2E_CONCURRENCY_AUTO_START_BACKEND=1
 # 后端路径（可选；相对路径按前端仓库根目录解析，未配置时自动识别 ../fzbe）
 E2E_BACKEND_DIR=../fzbe
 
-# 数据库配置（从 be/.env 读取）
-DB_HOST=localhost
-DB_USER=fangzhen
-DB_PASSWORD=111111
-DB_DATABASE=fangzhen001
+# 数据库配置：必须使用专用、可丢弃的 E2E 数据库
+RUN_ID="$(date -u +%Y%m%d%H%M%S)"
+DB_HOST=127.0.0.1
+DB_USER=<local-e2e-user>
+DB_PASSWORD=<read-from-local-secret-store>
+DB_DATABASE="fz_e2e_${RUN_ID}"
+
+# 所有会重置数据库的入口还要求显式确认；普通开发库名称会被拒绝
+E2E_ALLOW_DB_RESET=1
 
 # 测试账户（可覆盖）
 E2E_TEACHER_USERNAME=teacher1
@@ -226,19 +272,22 @@ E2E_ASSISTANT_PASSWORD=AssistantE2E!234
 ## 目录结构
 
 ```text
-.
-├── scripts/
-│   └── shiyan-concurrency-suite.ts # API 级并发回归入口
-└── tests/e2e/
-    ├── fixtures.ts             # e2e:gen 生成的共享常量（被 .gitignore 忽略）
-    ├── generated/              # 生成的 JSON 调试产物
-    ├── fixtures/               # Playwright fixtures（base.ts / shiyan.ts / index.ts）
-    ├── helpers/                # 通用 helper、选择器、API 辅助
-    ├── factories/              # 面向种子数据的数据工厂
-    ├── setup/                  # globalSetup 与数据库/种子初始化
-    ├── teacher/ assistant/     # 各角色 portal E2E 与 smoke
-    ├── admin/ shiyan/          # 管理员与学生端 E2E 与 smoke
-    └── shiyan-concurrency-ui/  # 真实浏览器并发回归
+tests/e2e/
+├── api-concurrency/
+│   └── run.ts              # API 级并发回归入口
+├── run.ts                  # profile/suite 统一入口
+├── manifest.ts             # suite/profile/config 唯一清单
+├── generate-fixtures.ts    # 调用后端生成前端共享 fixture
+├── config/                 # Playwright 套件配置
+├── fixtures.ts             # e2e:gen 生成的共享常量（被 .gitignore 忽略）
+├── generated/              # 生成的 JSON 调试产物
+├── fixtures/               # Playwright fixtures（base.ts / shiyan.ts / index.ts）
+├── helpers/                # 通用 helper、选择器、API 辅助
+├── factories/              # 面向种子数据的数据工厂
+├── setup/                  # globalSetup 与数据库/种子初始化
+├── teacher/ assistant/     # 各角色 portal E2E 与 smoke
+├── admin/ shiyan/          # 管理员与学生端 E2E 与 smoke
+└── shiyan-concurrency-ui/  # 真实浏览器并发回归
 ```
 
 ## 编写新测试
@@ -276,7 +325,7 @@ bunx playwright show-report playwright-report/admin
 bun run e2e:teacher:headed
 
 # 单步调试
-bunx playwright test --config=playwright.teacher.config.ts --debug
+bunx playwright test --config=tests/e2e/config/playwright.teacher.config.ts --debug
 ```
 
 ### 查看 Trace

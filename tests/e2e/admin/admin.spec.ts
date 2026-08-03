@@ -435,6 +435,8 @@ test.describe("@admin 用户管理", () => {
 
     await expectSuccessMessage(page, SuccessMessages.teacherAdded);
 
+    await searchUsers(page, teacherUsername);
+    await expect(tableRowByText(page, teacherUsername)).toBeVisible();
     await searchUsers(page, teacherName);
     const teacherRow = tableRowByText(page, teacherName);
     await expect(teacherRow).toBeVisible();
@@ -449,7 +451,9 @@ test.describe("@admin 用户管理", () => {
 
     // Delete teacher
     await teacherRow.getByRole("button", { name: `删除用户 ${teacherUsername}` }).click();
-    await confirmDelete(page);
+    const teacherDeleteModal = await getVisibleModal(page, ModalTitles.deleteConfirm);
+    await expect(teacherDeleteModal).toContainText("教师名下的班级及班级成员关系、配置也会被删除");
+    await teacherDeleteModal.getByRole("button", { name: /删\s*除/ }).click();
     await expectSuccessMessage(page, SuccessMessages.userDeleted);
 
     // Add assistant
@@ -473,7 +477,9 @@ test.describe("@admin 用户管理", () => {
 
     // Delete assistant
     await assistantRow.getByRole("button", { name: `删除用户 ${assistantUsername}` }).click();
-    await confirmDelete(page);
+    const assistantDeleteModal = await getVisibleModal(page, ModalTitles.deleteConfirm);
+    await expect(assistantDeleteModal).toContainText("助教的全部班级分配也会被移除");
+    await assistantDeleteModal.getByRole("button", { name: /删\s*除/ }).click();
     await expectSuccessMessage(page, SuccessMessages.userDeleted);
   });
 

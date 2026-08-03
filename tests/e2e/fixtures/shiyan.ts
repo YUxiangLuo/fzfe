@@ -8,7 +8,7 @@
  */
 
 import { test as base, expect, type Page, type BrowserContext } from "@playwright/test";
-import { ACCOUNTS, SHIYAN } from "../fixtures";
+import { SHIYAN } from "../fixtures";
 
 // ===== Types =====
 

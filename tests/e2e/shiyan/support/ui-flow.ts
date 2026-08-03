@@ -74,8 +74,8 @@ export async function clickLastEnabledButton(
   throw new Error(`Cannot find enabled button for: ${String(name)}`);
 }
 
-const GUIDED_TRAINING_ACTION_BUTTON =
-  /进入分阶段训练|校验数据|准备窗口|生成预测|估计残差|计算指标|保存结果|拟合模型|准备搜索|运行 AIC|运行 BIC|选择模型|解析数据|构造样本|构建网络|训练模型|划分数据|训练并预测|计算权重|生成评估预测|组合评估|划分层级|生成二层特征|拟合元模型|初始化残差|评估候选|重训模型链/;
+export const GUIDED_TRAINING_ACTION_BUTTON =
+  /(?:进入|开始)分阶段训练|校验数据|准备窗口|生成预测|估计波动|估计残差|计算指标|保存结果|拟合模型|准备搜索|运行 AICc?|运行 BIC|检查残差|确认模型|选择模型|解析数据|构造样本|构建网络|训练模型|划分数据|训练并预测|计算权重|生成评估预测|组合评估|划分层级|生成元模型特征|生成二层特征|拟合元模型|初始化残差|评估候选|重训模型链|执行 (?:移动平均|指数平滑|ARIMA|LSTM)|初始化重拟合|重拟合第 \d+ 阶段/;
 
 export async function completeGuidedTraining(
   page: Page,
@@ -105,10 +105,23 @@ export async function completeGuidedTraining(
     let clicked = false;
     for (let idx = count - 1; idx >= 0; idx -= 1) {
       const candidate = buttons.nth(idx);
-      if ((await candidate.isVisible()) && (await candidate.isEnabled())) {
-        await candidate.click();
-        clicked = true;
-        break;
+      const isVisible = await candidate.isVisible().catch(() => false);
+      const isEnabled = isVisible
+        ? await candidate.isEnabled({ timeout: 250 }).catch(() => false)
+        : false;
+      if (!isEnabled) continue;
+
+      clicked = await candidate
+        .click({ timeout: 2_000 })
+        .then(() => true)
+        .catch(() => false);
+      if (clicked) break;
+
+      // A successful stage can replace its action button with the result
+      // between count()/isEnabled()/click(). Treat that transition as success
+      // instead of waiting on a stale locator until the global action timeout.
+      if (await resultLocator.isVisible().catch(() => false)) {
+        return;
       }
     }
 
@@ -277,20 +290,20 @@ export async function completeIndustryCompanyProductAndGotoModelWindow(
   page: Page,
 ) {
   await page
-    .getByRole("heading", { level: 3, name: SHIYAN_INDUSTRY })
-    .click({ force: true });
+    .getByRole("button", { name: `选择行业：${SHIYAN_INDUSTRY}` })
+    .click();
   await clickLastEnabledButton(page, "下一步");
   await expectHashPath(page, "/company");
 
   await page
-    .getByRole("heading", { level: 3, name: SHIYAN_COMPANY })
-    .click({ force: true });
+    .getByRole("button", { name: `选择企业：${SHIYAN_COMPANY}` })
+    .click();
   await clickLastEnabledButton(page, "下一步");
   await expectHashPath(page, "/product");
 
   await page
-    .getByRole("heading", { level: 3, name: SHIYAN_PRIMARY_PRODUCT })
-    .click({ force: true });
+    .getByRole("button", { name: `选择产品：${SHIYAN_PRIMARY_PRODUCT}` })
+    .click();
   await clickLastEnabledButton(page, "下一步");
   await expectHashPath(page, "/data");
 
@@ -316,8 +329,8 @@ export async function completeBaseModelIntroAndSelectAll(page: Page) {
   ).toBeVisible();
   await page.getByRole("checkbox", { name: "移动平均法" }).check();
   await page.getByRole("checkbox", { name: "指数平滑法" }).check();
-  await page.getByRole("checkbox", { name: "ARIMA模型" }).check();
-  await page.getByRole("checkbox", { name: "LSTM模型" }).check();
+  await page.getByRole("checkbox", { name: "ARIMA 模型" }).check();
+  await page.getByRole("checkbox", { name: "LSTM 模型" }).check();
 
   await clickLastEnabledButton(page, "下一步");
   await expectHashPath(page, "/model/model-select");
@@ -347,7 +360,7 @@ export async function completeBaseModelIntroAndSelectMAAndLSTM(page: Page) {
     page.getByText("选择基础模型", { exact: true }),
   ).toBeVisible();
   await page.getByRole("checkbox", { name: "移动平均法" }).check();
-  await page.getByRole("checkbox", { name: "LSTM模型" }).check();
+  await page.getByRole("checkbox", { name: "LSTM 模型" }).check();
 
   await clickLastEnabledButton(page, "下一步");
   await expectHashPath(page, "/model/model-select");
@@ -357,9 +370,7 @@ export async function completeBaseModelIntroAndSelectMAAndLSTM(page: Page) {
 
 export async function completeMovingAverage(page: Page) {
   await page
-    .locator("div.cursor-pointer")
-    .filter({ hasText: "移动平均法" })
-    .first()
+    .getByRole("button", { name: /^进入移动平均法(?:（已完成）)?$/ })
     .click();
   await expectHashPath(page, "/model/moving-average/intro");
 
@@ -382,9 +393,7 @@ export async function completeMovingAverage(page: Page) {
 
 export async function completeExponentialSmoothing(page: Page) {
   await page
-    .locator("div.cursor-pointer")
-    .filter({ hasText: "指数平滑法" })
-    .first()
+    .getByRole("button", { name: /^进入指数平滑法(?:（已完成）)?$/ })
     .click();
   await expectHashPath(page, "/model/exponential-smoothing/intro");
 
@@ -407,9 +416,7 @@ export async function completeExponentialSmoothing(page: Page) {
 
 export async function completeARIMA(page: Page) {
   await page
-    .locator("div.cursor-pointer")
-    .filter({ hasText: "ARIMA" })
-    .first()
+    .getByRole("button", { name: /^进入ARIMA 模型(?:（已完成）)?$/ })
     .click();
   await expectHashPath(page, "/model/arima/intro");
 
@@ -422,7 +429,7 @@ export async function completeARIMA(page: Page) {
   await expect(page.getByRole("heading", { name: "ADF 单位根检验表" })).toBeVisible({ timeout: 120_000 });
   const passingCell = page
     .locator("td")
-    .filter({ hasText: /^\s*通过\s*$/ })
+    .filter({ hasText: /^\s*有较强证据\s*$/ })
     .first();
   await expect(passingCell).toBeVisible({ timeout: 120_000 });
 
@@ -437,11 +444,11 @@ export async function completeARIMA(page: Page) {
   await clickLastEnabledButton(page, "下一步", 60_000); // 增加超时到 60 秒
 
   // → differencing validation (should pass)
-  await expect(page.getByText(`差分阶数 d=${dValue} 通过当前ADF门槛`)).toBeVisible();
+  await expect(page.getByText(`ADF 证据支持差分阶数 d = ${dValue}`)).toBeVisible();
   await clickLastEnabledButton(page, "下一步");
 
   // → auto-params (guided training)
-  await completeGuidedTraining(page, /ARIMA 法 - 自动参数寻优计算/, 180_000);
+  await completeGuidedTraining(page, /ARIMA 模型 - p、q 逐步搜索结果/, 180_000);
   await clickLastEnabledButton(page, "下一步");
 
   // → results view
@@ -458,9 +465,7 @@ export async function completeARIMA(page: Page) {
 
 export async function completeLSTM(page: Page) {
   await page
-    .locator("div.cursor-pointer")
-    .filter({ hasText: "LSTM" })
-    .first()
+    .getByRole("button", { name: /^进入LSTM 模型(?:（已完成）)?$/ })
     .click();
   await expectHashPath(page, "/model/lstm/intro");
 
@@ -475,7 +480,7 @@ export async function completeLSTM(page: Page) {
   // → build: wait for feature list, then proceed (triggers training)
   await expectHashPath(page, "/model/lstm/build");
   await expect(
-    page.getByText("请选择需求预测时所使用的特征"),
+    page.getByText(/请选择需求预测时所使用的附加特征（可选）/),
   ).toBeVisible();
 
   const featureCandidates = ["年份", "月份", "促销投入", "价格指数", "产能利用率"];
@@ -500,7 +505,7 @@ export async function completeLSTM(page: Page) {
   await clickLastEnabledButton(page, "下一步", 30_000);
 
   // → results: drive guided training to completion
-  await completeGuidedTraining(page, "LSTM 法 - 计算结果", 240_000);
+  await completeGuidedTraining(page, "LSTM 模型 - 计算结果", 240_000);
   await clickLastEnabledButton(page, "下一步", 120_000);
 
   // → comparison
@@ -535,9 +540,7 @@ export async function completeEnsembleIntroAndSelect(
 
 export async function completeWeightedEnsemble(page: Page) {
   await page
-    .locator("div.cursor-pointer")
-    .filter({ hasText: "加权平均融合" })
-    .first()
+    .getByRole("button", { name: /^进入加权平均融合(?:（已完成）)?$/ })
     .click();
 
   await expectHashPath(page, "/model/weighted-ensemble/intro");
@@ -571,9 +574,7 @@ export async function completeWeightedEnsemble(page: Page) {
 
 export async function completeWeightedEnsembleWithLSTM(page: Page) {
   await page
-    .locator("div.cursor-pointer")
-    .filter({ hasText: "加权平均融合" })
-    .first()
+    .getByRole("button", { name: /^进入加权平均融合(?:（已完成）)?$/ })
     .click();
 
   await expectHashPath(page, "/model/weighted-ensemble/intro");
@@ -581,7 +582,7 @@ export async function completeWeightedEnsembleWithLSTM(page: Page) {
 
   await expectHashPath(page, "/model/weighted-ensemble/select-models");
   await page.getByRole("checkbox", { name: "移动平均法" }).check();
-  await page.getByRole("checkbox", { name: "LSTM模型" }).check();
+  await page.getByRole("checkbox", { name: "LSTM 模型" }).check();
   await clickLastEnabledButton(page, "下一步");
 
   await expectHashPath(page, "/model/weighted-ensemble/results");
@@ -607,9 +608,7 @@ export async function completeWeightedEnsembleWithLSTM(page: Page) {
 
 export async function completeStackingEnsemble(page: Page) {
   await page
-    .locator("div.cursor-pointer")
-    .filter({ hasText: "Stacking" })
-    .first()
+    .getByRole("button", { name: /^进入Stacking 融合(?:（已完成）)?$/ })
     .click();
 
   await expectHashPath(page, "/model/stacking-ensemble/intro");
@@ -635,9 +634,7 @@ export async function completeStackingEnsemble(page: Page) {
 
 export async function completeBoostingEnsemble(page: Page) {
   await page
-    .locator("div.cursor-pointer")
-    .filter({ hasText: "Boosting" })
-    .first()
+    .getByRole("button", { name: /^进入Boosting 融合(?:（已完成）)?$/ })
     .click();
 
   await expectHashPath(page, "/model/boosting-ensemble/intro");
@@ -673,13 +670,17 @@ export async function completeEvaluationAndModelQuiz(
   page: Page,
   bestModelLabel: string,
 ) {
-  const bestModelPattern = buildWhitespaceAgnosticRegex(bestModelLabel);
+  const accessibleLabel = bestModelLabel.replace(
+    /^(加权平均|Boosting|Stacking)融合模型$/,
+    "$1融合",
+  );
+  const bestModelPattern = buildWhitespaceAgnosticRegex(accessibleLabel);
   const bestModelOption = page
-    .locator("label")
-    .filter({ hasText: bestModelPattern })
+    .getByRole("radio", { name: bestModelPattern })
     .first();
-  await expect(bestModelOption).toBeVisible({ timeout: 30_000 });
-  await bestModelOption.click();
+  await expect(bestModelOption).toBeEnabled({ timeout: 30_000 });
+  await bestModelOption.locator("xpath=ancestor::label").click();
+  await expect(bestModelOption).toBeChecked();
   await clickLastEnabledButton(page, "下一步");
 
   await expectHashPath(page, "/quiz");
@@ -707,6 +708,7 @@ export async function completeProductionAndPlanQuiz(page: Page) {
   await expect(page.getByText("第一期数据生成成功")).toBeVisible({
     timeout: 120_000,
   });
+  await clickLastEnabledButton(page, /95%.*点击选择/);
   await clickLastEnabledButton(page, /选择产能正常/);
   await clickLastEnabledButton(page, /进入下一步/);
 
@@ -714,13 +716,13 @@ export async function completeProductionAndPlanQuiz(page: Page) {
   await expect(page.getByText("第二期需求预测成功")).toBeVisible({
     timeout: 60_000,
   });
-  await clickLastEnabledButton(page, /计算库存量和缺货量/);
+  await clickLastEnabledButton(page, /计算库存量和模拟缺货量/);
   await expect(page.getByText("第2期结果总结")).toBeVisible();
   await clickLastEnabledButton(page, "下一步");
 
-  await clickLastEnabledButton(page, /计算服务水平/);
+  await clickLastEnabledButton(page, /计算计划内模拟服务水平/);
   await expect(
-    page.getByText("第2期服务水平", { exact: true }),
+    page.getByText("第2期计划内模拟服务水平", { exact: true }),
   ).toBeVisible();
   await clickLastEnabledButton(page, "下一步");
 

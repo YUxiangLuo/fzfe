@@ -3,12 +3,13 @@ import { mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { resolveE2EBackendDir } from "../helpers/backend-dir";
+import { assertSafeE2EDatabaseMutation } from "../helpers/database-safety";
+import { getE2EUploadCategoryRoot } from "../helpers/managed-storage";
 
 const FE_DIR = path.resolve(import.meta.dir, "../../..");
 const BE_DIR = resolveE2EBackendDir(FE_DIR);
-const UPLOADS_DIR = path.join(BE_DIR, "uploads");
-const EXPORTS_DIR = path.join(UPLOADS_DIR, "exports");
-const TEMP_DIR = path.join(UPLOADS_DIR, "temp");
+const EXPORTS_DIR = getE2EUploadCategoryRoot(BE_DIR, "exports");
+const TEMP_DIR = getE2EUploadCategoryRoot(BE_DIR, "temp");
 const PY_DIR = path.join(BE_DIR, "py");
 const GUIDED_TRAINING_DIR = path.join(PY_DIR, "guided_training");
 const TRAINED_MODELS_DIR = path.join(PY_DIR, "trained_models");
@@ -18,8 +19,14 @@ const oldDate = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
 const freshDate = new Date();
 
 const fixturePaths = {
-  oldExport: path.join(EXPORTS_DIR, "class-909901-reports-1000.zip"),
-  freshExport: path.join(EXPORTS_DIR, "class-909902-grades-2000.csv"),
+  oldExport: path.join(
+    EXPORTS_DIR,
+    "class-909901-reports-1000-00000000-0000-4000-8000-000000000001.zip",
+  ),
+  freshExport: path.join(
+    EXPORTS_DIR,
+    "class-909902-grades-2000-00000000-0000-4000-8000-000000000002.csv",
+  ),
   unrelatedExport: path.join(EXPORTS_DIR, "manual-909901.csv"),
   oldTemp: path.join(TEMP_DIR, "e2e-runtime-cleanup-old-upload.tmp"),
   freshTemp: path.join(TEMP_DIR, "e2e-runtime-cleanup-fresh-upload.tmp"),
@@ -89,20 +96,26 @@ const experimentId = experimentResult.insertId;
 
 await conn.query(
   \`INSERT INTO model_guided_training_sessions
-     (session_id, experiment_id, student_id, model_type, request_hash, request_payload, status, completed_step_ids, step_outputs, step_plan, artifact_dir, expires_at)
+     (session_id, experiment_id, student_id, model_type, request_hash,
+      dataset_revision, runtime_revision, request_payload, status,
+      completed_step_ids, step_outputs, step_plan, artifact_dir, expires_at)
    VALUES
-     (?, ?, ?, 'ma', ?, '{}', 'ready', '[]', '{}', '[]', ?, DATE_ADD(NOW(), INTERVAL 7 DAY)),
-     (?, ?, ?, 'ma', ?, '{}', 'ready', '[]', '{}', '[]', ?, DATE_SUB(NOW(), INTERVAL 1 SECOND))\`,
+     (?, ?, ?, 'ma', ?, ?, ?, '{}', 'ready', '[]', '{}', '[]', ?, DATE_ADD(NOW(), INTERVAL 7 DAY)),
+     (?, ?, ?, 'ma', ?, ?, ?, '{}', 'ready', '[]', '{}', '[]', ?, DATE_SUB(NOW(), INTERVAL 1 SECOND))\`,
   [
     "00000000-0000-4000-8000-000000090901",
     experimentId,
     student.user_id,
     "a".repeat(64),
+    "c".repeat(64),
+    "d".repeat(64),
     process.env.E2E_RUNTIME_ACTIVE_GUIDED_DIR,
     "00000000-0000-4000-8000-000000090902",
     experimentId,
     student.user_id,
     "b".repeat(64),
+    "e".repeat(64),
+    "f".repeat(64),
     process.env.E2E_RUNTIME_EXPIRED_GUIDED_DIR,
   ],
 );
@@ -149,6 +162,7 @@ async function prepareCleanupFixtures(): Promise<void> {
   );
 }
 
+assertSafeE2EDatabaseMutation();
 await prepareCleanupFixtures();
 
 process.env.E2E_SERVER ??= "1";

@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "../shiyan/fixtures";
 import { seedManagedExperimentFixture } from "../shiyan/support/model-training";
+import { queryE2EDatabase } from "../helpers/database-oracle";
 import {
   ACCOUNTS,
   CLASSES,
@@ -129,6 +130,20 @@ async function getTeacherGradeSummaries(page: Page, teacherToken: string) {
     `/api/v1/classes/${CLASSES.teacher.id}/grade-summaries`,
     teacherToken,
   );
+}
+
+function getPersistedKnowledgeTest(experimentId: number): number | null {
+  const [row] = queryE2EDatabase<{ knowledge_test: number | string | null }>(
+    `SELECT eg.knowledge_test
+       FROM experiment_grade eg
+       JOIN users u ON u.user_id = eg.student_id
+      WHERE eg.experiment_id = ? AND u.username = ?
+      LIMIT 1`,
+    [experimentId, QUIZ_STUDENT_USERNAME],
+  );
+  if (!row || row.knowledge_test === null) return null;
+  const score = Number(row.knowledge_test);
+  return Number.isFinite(score) ? score : null;
 }
 
 async function getQuizQuestionsViaApi(
@@ -435,7 +450,11 @@ test.describe("@quiz 题库与测验", () => {
       const studentSummary = gradeSummaries.find((row) => row.username === QUIZ_STUDENT_USERNAME);
       expect(studentSummary).toBeDefined();
       expect(studentSummary?.experiment_id).toBe(experiment.experiment_id);
-      expect(studentSummary?.knowledge_test).toBe(expectedScore);
+      expect(getPersistedKnowledgeTest(experiment.experiment_id)).toBe(expectedScore);
+      // The grade overview exposes only official scores after report grading;
+      // an in-progress quiz score must remain hidden there.
+      expect(studentSummary?.report_status ?? null).toBeNull();
+      expect(studentSummary?.knowledge_test).toBeNull();
     } finally {
       await studentApi.deleteExperiment(experiment.experiment_id).catch(() => undefined);
     }
@@ -517,7 +536,8 @@ test.describe("@quiz 题库与测验", () => {
 
       let gradeSummaries = await getTeacherGradeSummaries(page, teacherToken);
       let studentSummary = gradeSummaries.find((row) => row.username === QUIZ_STUDENT_USERNAME);
-      expect(studentSummary?.knowledge_test).toBe(0);
+      expect(getPersistedKnowledgeTest(experiment.experiment_id)).toBe(0);
+      expect(studentSummary?.knowledge_test).toBeNull();
 
       const correctAnswers = quizQuestions.map((question) => {
         const source = questionBankById.get(question.question_id);
@@ -538,7 +558,8 @@ test.describe("@quiz 题库与测验", () => {
       gradeSummaries = await getTeacherGradeSummaries(page, teacherToken);
       studentSummary = gradeSummaries.find((row) => row.username === QUIZ_STUDENT_USERNAME);
       expect(studentSummary?.experiment_id).toBe(experiment.experiment_id);
-      expect(studentSummary?.knowledge_test).toBe(100);
+      expect(getPersistedKnowledgeTest(experiment.experiment_id)).toBe(100);
+      expect(studentSummary?.knowledge_test).toBeNull();
     } finally {
       await studentApi.deleteExperiment(experiment.experiment_id).catch(() => undefined);
     }
@@ -630,7 +651,9 @@ test.describe("@quiz 题库与测验", () => {
       const studentSummary = gradeSummaries.find((row) => row.username === QUIZ_STUDENT_USERNAME);
       expect(studentSummary).toBeDefined();
       expect(studentSummary?.experiment_id).toBe(experiment.experiment_id);
-      expect(studentSummary?.knowledge_test).toBe(expectedScore);
+      expect(getPersistedKnowledgeTest(experiment.experiment_id)).toBe(expectedScore);
+      expect(studentSummary?.report_status ?? null).toBeNull();
+      expect(studentSummary?.knowledge_test).toBeNull();
     } finally {
       await studentApi.deleteExperiment(experiment.experiment_id).catch(() => undefined);
     }

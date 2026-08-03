@@ -22,6 +22,7 @@ export interface ExperimentRecord {
 export interface LatestReportStatus {
   is_rejected: boolean;
   has_report?: boolean;
+  redo_in_progress?: boolean;
   experiment?: Record<string, unknown>;
   report?: {
     report_id?: number;
@@ -29,6 +30,19 @@ export interface LatestReportStatus {
     student_id?: number;
     pdf_file_path?: string | null;
     status?: "submitted" | "graded" | "rejected";
+    submitted_at?: string | null;
+    grade?: number | null;
+    feedback?: string | null;
+    graded_by?: number | null;
+    [key: string]: unknown;
+  };
+  rejected_report?: {
+    report_id?: number;
+    experiment_id?: number;
+    student_id?: number;
+    pdf_file_path?: string | null;
+    pdf_file_available?: boolean;
+    status?: "rejected";
     submitted_at?: string | null;
     grade?: number | null;
     feedback?: string | null;

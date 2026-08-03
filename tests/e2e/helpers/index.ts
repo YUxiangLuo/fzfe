@@ -27,7 +27,6 @@ import type {
   CsvUploadPart,
   CurrentUserProfile,
   ManagedClassRecord,
-  TeacherClassSummary,
   GradeSummaryRow,
   TempStudentSeed,
   TestCredentials,
@@ -151,7 +150,7 @@ export async function openTopLevelPage(
   headingText: string,
 ): Promise<void> {
   await page.getByRole("menuitem", { name: menuLabel }).first().click();
-  await expect(page.getByRole("heading", { name: headingText, level: 3 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: headingText, level: 2 })).toBeVisible();
 }
 
 export async function openOperationManualAndAssert(
@@ -179,7 +178,7 @@ export async function openSubMenuPage(
   child: string,
   headingText: string,
 ): Promise<void> {
-  const heading = page.getByRole("heading", { name: headingText, level: 3 });
+  const heading = page.getByRole("heading", { name: headingText, level: 2 });
   
   // Already on the page
   if (await heading.isVisible({ timeout: 2_000 }).catch(() => false)) {
@@ -263,7 +262,7 @@ export async function createManagedClassViaUi(
 }
 
 export async function openClassManagementPage(page: Page): Promise<void> {
-  const heading = page.getByRole("heading", { name: "班级管理", level: 3 });
+  const heading = page.getByRole("heading", { name: "班级管理", level: 2 });
   if (await heading.isVisible({ timeout: 2_000 }).catch(() => false)) {
     return;
   }
@@ -274,7 +273,7 @@ export async function openClassManagementPage(page: Page): Promise<void> {
 }
 
 export async function openTeacherAssistantManagementPage(page: Page): Promise<void> {
-  const heading = page.getByRole("heading", { name: "助教管理", level: 3 });
+  const heading = page.getByRole("heading", { name: "助教管理", level: 2 });
   if (await heading.isVisible({ timeout: 2_000 }).catch(() => false)) {
     return;
   }
@@ -285,7 +284,7 @@ export async function openTeacherAssistantManagementPage(page: Page): Promise<vo
 }
 
 export async function openStudentManagementPage(page: Page): Promise<void> {
-  const heading = page.getByRole("heading", { name: "学生管理", level: 3 });
+  const heading = page.getByRole("heading", { name: "学生管理", level: 2 });
   if (await heading.isVisible({ timeout: 2_000 }).catch(() => false)) {
     return;
   }
@@ -296,7 +295,7 @@ export async function openStudentManagementPage(page: Page): Promise<void> {
 }
 
 export async function openExperimentReportsPage(page: Page): Promise<void> {
-  const heading = page.getByRole("heading", { name: "实验报告", level: 3 });
+  const heading = page.getByRole("heading", { name: "实验报告", level: 2 });
   if (await heading.isVisible({ timeout: 2_000 }).catch(() => false)) {
     return;
   }
@@ -307,7 +306,7 @@ export async function openExperimentReportsPage(page: Page): Promise<void> {
 }
 
 export async function openExperimentProgressPage(page: Page): Promise<void> {
-  const heading = page.getByRole("heading", { name: "实验进度", level: 3 });
+  const heading = page.getByRole("heading", { name: "实验进度", level: 2 });
   if (await heading.isVisible({ timeout: 2_000 }).catch(() => false)) {
     return;
   }
@@ -318,7 +317,7 @@ export async function openExperimentProgressPage(page: Page): Promise<void> {
 }
 
 export async function openExperimentLogsPage(page: Page): Promise<void> {
-  const heading = page.getByRole("heading", { name: "实验日志", level: 3 });
+  const heading = page.getByRole("heading", { name: "实验日志", level: 2 });
   if (await heading.isVisible({ timeout: 2_000 }).catch(() => false)) {
     return;
   }
@@ -329,7 +328,7 @@ export async function openExperimentLogsPage(page: Page): Promise<void> {
 }
 
 export async function openQuestionBankPage(page: Page): Promise<void> {
-  const heading = page.getByRole("heading", { name: "题库管理", level: 3 });
+  const heading = page.getByRole("heading", { name: "题库管理", level: 2 });
   if (await heading.isVisible({ timeout: 2_000 }).catch(() => false)) {
     return;
   }
@@ -340,7 +339,7 @@ export async function openQuestionBankPage(page: Page): Promise<void> {
 }
 
 export async function openGradeWeightsPage(page: Page): Promise<void> {
-  const heading = page.getByRole("heading", { name: "成绩权重设置", level: 3 });
+  const heading = page.getByRole("heading", { name: "成绩权重设置", level: 2 });
   if (await heading.isVisible({ timeout: 2_000 }).catch(() => false)) {
     return;
   }
@@ -351,7 +350,7 @@ export async function openGradeWeightsPage(page: Page): Promise<void> {
 }
 
 export async function openGradeOverviewPage(page: Page): Promise<void> {
-  const heading = page.getByRole("heading", { name: "成绩总览", level: 3 });
+  const heading = page.getByRole("heading", { name: "成绩总览", level: 2 });
   if (await heading.isVisible({ timeout: 2_000 }).catch(() => false)) {
     return;
   }
@@ -361,34 +360,87 @@ export async function openGradeOverviewPage(page: Page): Promise<void> {
   await expect(heading).toBeVisible({ timeout: 20_000 });
 }
 
-export async function selectTopFilterOption(page: Page, optionText: string): Promise<void> {
+/**
+ * rc-select only writes the popup id onto the combobox after the overlay has
+ * been created, so it can only be read once the dropdown is opening. Different
+ * antd minors use aria-controls or aria-owns, hence both are polled.
+ */
+async function readOpenPopupId(combobox: Locator, timeout: number): Promise<string | null> {
+  const deadline = Date.now() + timeout;
+  do {
+    const popupId = (await combobox.getAttribute("aria-controls").catch(() => null))
+      ?? (await combobox.getAttribute("aria-owns").catch(() => null));
+    if (popupId) return popupId;
+    await combobox.page().waitForTimeout(50);
+  } while (Date.now() < deadline);
+  return null;
+}
+
+export async function selectTopFilterOption(
+  page: Page,
+  optionText: string,
+  optionTimeout = 3_000,
+): Promise<void> {
   const selects = page.locator(".ant-select");
   const count = await selects.count();
+  const seenOptions: string[] = [];
 
   for (let index = 0; index < count; index += 1) {
     const select = selects.nth(index);
     if (!(await select.isVisible().catch(() => false))) continue;
+    if ((await select.textContent())?.includes(optionText)) return;
 
     await select.click();
-    const visibleDropdowns = page.locator(".ant-select-dropdown:not(.ant-select-dropdown-hidden)");
-    const hasVisibleDropdown = await visibleDropdowns.first().isVisible({ timeout: 2_000 }).catch(() => false);
+    const popupId = await readOpenPopupId(select.getByRole("combobox").first(), 1_000);
+    const dropdown = popupId
+      ? page
+          .locator(`#${popupId}`)
+          .locator("xpath=ancestor-or-self::*[contains(@class, 'ant-select-dropdown')][1]")
+      : page.locator(".ant-select-dropdown:not(.ant-select-dropdown-hidden)").last();
+    const hasVisibleDropdown = await dropdown
+      .waitFor({ state: "visible", timeout: 2_000 })
+      .then(() => true)
+      .catch(() => false);
     if (!hasVisibleDropdown) continue;
 
-    const option = visibleDropdowns
-      .getByText(optionText, { exact: false })
+    // Options are rendered asynchronously from fetched data, so the target may
+    // not exist at the instant the overlay turns visible. Poll instead of
+    // sampling once, otherwise a freshly created record is reported missing
+    // while it is still being painted.
+    const option = dropdown
+      .locator(".ant-select-item-option")
+      .filter({ hasText: optionText })
       .last();
+    const hasOption = await option
+      .waitFor({ state: "attached", timeout: optionTimeout })
+      .then(() => true)
+      .catch(() => false);
 
-    if ((await option.count()) > 0) {
-      await option.scrollIntoViewIfNeeded();
+    if (hasOption) {
+      await option.scrollIntoViewIfNeeded().catch(() => undefined);
       await option.click();
+      await expect(select).toContainText(optionText);
+      await dropdown
+        .waitFor({ state: "hidden", timeout: 2_000 })
+        .catch(() => undefined);
       return;
     }
 
+    seenOptions.push(
+      ...(await dropdown.locator(".ant-select-item-option").allInnerTexts().catch(() => [])),
+    );
     await page.keyboard.press("Escape");
+    await dropdown
+      .waitFor({ state: "hidden", timeout: 2_000 })
+      .catch(() => undefined);
     await page.locator("body").click({ position: { x: 1, y: 1 } }).catch(() => undefined);
   }
 
-  throw new Error(`Cannot find top filter option: ${optionText}`);
+  throw new Error(
+    `Cannot find top filter option: ${optionText}. Options seen: ${
+      seenOptions.length > 0 ? seenOptions.join(" | ") : "(none)"
+    }`,
+  );
 }
 
 // ===== Locator Helpers =====
@@ -447,7 +499,10 @@ export async function collapseGradeOverviewRowDetail(row: Locator): Promise<Loca
  * Get a visible modal by its title
  */
 export async function getVisibleModal(page: Page, title: RegExp | string): Promise<Locator> {
-  const modal = page.getByRole("dialog", { name: title }).first();
+  const dialogTitle = page.getByText(title, {
+    exact: typeof title === "string",
+  });
+  const modal = page.getByRole("dialog").filter({ has: dialogTitle }).first();
   await expect(modal).toBeVisible();
   return modal;
 }
@@ -513,16 +568,17 @@ export async function selectMultiOptionsByLabel(
   label: string,
   optionTexts: string[],
 ): Promise<void> {
-  if (optionTexts.length === 0) {
+  const firstOptionText = optionTexts[0];
+  if (firstOptionText === undefined) {
     return;
   }
 
   if (optionTexts.length === 1) {
-    await selectOptionByLabel(page, modal, label, optionTexts[0]);
+    await selectOptionByLabel(page, modal, label, firstOptionText);
     return;
   }
 
-  await selectOptionByLabel(page, modal, label, optionTexts[0]);
+  await selectOptionByLabel(page, modal, label, firstOptionText);
 
   const formItem = modal.locator(CommonSelectors.formItem).filter({ hasText: label }).first();
   await expect(formItem).toBeVisible();
@@ -746,6 +802,22 @@ export async function fillReportReviewForm(
 
 export async function fillReportRejectReason(modal: Locator, reason: string): Promise<void> {
   await modal.getByPlaceholder("请输入具体的修改建议...").fill(reason);
+}
+
+export async function rejectReportAndConfirm(modal: Locator): Promise<void> {
+  const page = modal.page();
+  await modal
+    .getByRole(ExperimentReportSelectors.rejectAndRedoBtn.role, {
+      name: ExperimentReportSelectors.rejectAndRedoBtn.name,
+    })
+    .click();
+
+  const confirmation = await getVisibleModal(page, "确认驳回并要求学生完整重做？");
+  await confirmation
+    .getByRole(ExperimentReportSelectors.confirmRejectAndRedoBtn.role, {
+      name: ExperimentReportSelectors.confirmRejectAndRedoBtn.name,
+    })
+    .click();
 }
 
 export async function fillPersonalInfoForm(
@@ -1167,7 +1239,10 @@ export async function createAssistantManagedTempClass(
 /**
  * Expect a success message to appear
  */
-export async function expectSuccessMessage(page: Page, keyword: string): Promise<void> {
+export async function expectSuccessMessage(
+  page: Page,
+  keyword: string | RegExp,
+): Promise<void> {
   const notice = page.locator(CommonSelectors.successMessage);
   await expect(notice.filter({ hasText: keyword }).last()).toBeVisible({ timeout: 20_000 });
 }
@@ -1305,7 +1380,7 @@ export const PORTAL_UI = {
 export async function expectPortalLanding(page: Page, role: PortalRole): Promise<void> {
   const portal = PORTAL_UI[role];
   await expect(page).toHaveURL(portal.landingUrlPattern);
-  await expect(page.getByRole("heading", { name: portal.landingHeading, level: 3 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: portal.landingHeading, level: 2 })).toBeVisible();
   await expect(page.getByRole("heading", { name: portal.expandedTitle, level: 4 })).toBeVisible();
 }
 
@@ -1395,7 +1470,7 @@ export async function logout(page: Page): Promise<void> {
  * Navigate to personal info page
  */
 export async function openPersonalInfoPage(page: Page): Promise<void> {
-  const heading = page.getByRole("heading", { name: "个人信息管理", level: 3 });
+  const heading = page.getByRole("heading", { name: "个人信息管理", level: 2 });
   if (await heading.isVisible({ timeout: 2_000 }).catch(() => false)) {
     return;
   }

@@ -10,6 +10,10 @@ import {
   loginStudentViaApi,
 } from "../shiyan/support/backend";
 import { resolveE2EBackendDir } from "../helpers/backend-dir";
+import {
+  assertE2EBackendIdentity,
+  assertSafeE2EDatabaseMutation,
+} from "../helpers/database-safety";
 import { acquireAllModelSlots } from "../shiyan/support/model-slot-locks";
 import { StudentApp } from "../shiyan/support/student-app";
 
@@ -22,6 +26,7 @@ const REPORT_STUDENT_A = "20246001";
 const PRODUCTION_STUDENT = "20246031";
 
 function runBackendCommand(args: string[], env: Record<string, string> = {}) {
+  assertSafeE2EDatabaseMutation();
   execFileSync("bun", args, {
     cwd: BE_DIR,
     env: {
@@ -90,6 +95,8 @@ async function holdPdfSlot(page: Page, holdMs = 5_000) {
 
 test.describe("@shiyan concurrency ui", () => {
   test.beforeAll(async () => {
+    assertSafeE2EDatabaseMutation();
+    await assertE2EBackendIdentity(BACKEND_ORIGIN);
     const response = await fetch(`${BACKEND_ORIGIN}/api/v1/runtime-info`);
     expect(response.ok).toBe(true);
     const payload = await response.json() as {
@@ -124,7 +131,7 @@ test.describe("@shiyan concurrency ui", () => {
         page.getByText("模型服务当前繁忙，请稍后再次点击“重试”。"),
       ).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText("第一期数据生成成功")).toHaveCount(0);
-      await expect(page.getByRole("button", { name: /预测第一期需求/ })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "重试" })).toBeEnabled();
     } finally {
       await slotLocks.release();
     }

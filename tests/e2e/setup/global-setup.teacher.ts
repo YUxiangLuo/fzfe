@@ -2,6 +2,7 @@ import type { FullConfig } from "@playwright/test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveE2EBackendDir } from "../helpers/backend-dir";
+import { assertE2EBackendIdentity } from "../helpers/database-safety";
 import {
   cleanupUploadArtifacts,
   ensureE2EUser,
@@ -29,6 +30,7 @@ export default async function globalSetup(_: FullConfig) {
     .replace(/^\.+|\.+$/g, "") || "teacher.empty";
   const emptyTeacherEmail = process.env.E2E_EMPTY_TEACHER_EMAIL ?? `${emptyTeacherEmailLocalPart}.e2e@test.com`;
 
+  await assertE2EBackendIdentity();
   await resetDatabase(BE_DIR);
   await cleanupUploadArtifacts(BE_DIR);
   await resetUserPassword(BE_DIR, adminUsername, adminPassword);

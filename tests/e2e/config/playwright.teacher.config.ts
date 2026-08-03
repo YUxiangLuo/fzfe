@@ -1,11 +1,11 @@
 import { defineConfig } from "@playwright/test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveE2EBackendDir } from "./tests/e2e/helpers/backend-dir";
-import { buildE2EBackendEnv } from "./tests/e2e/helpers/e2e-env";
+import { resolveE2EBackendDir } from "../helpers/backend-dir";
+import { buildE2EBackendEnv } from "../helpers/e2e-env";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const FE_DIR = __dirname;
+const FE_DIR = path.resolve(__dirname, "../../..");
 const BE_DIR = resolveE2EBackendDir(FE_DIR);
 const E2E_BACKEND_PORT = Number(process.env.E2E_BACKEND_PORT ?? "54102");
 const E2E_BACKEND_ORIGIN = process.env.E2E_BACKEND_ORIGIN ?? `http://127.0.0.1:${E2E_BACKEND_PORT}`;
@@ -28,8 +28,8 @@ export default defineConfig({
   expect: {
     timeout: 15_000,
   },
-  reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report/teacher" }]],
-  outputDir: "test-results/teacher",
+  reporter: [["list"], ["html", { open: "never", outputFolder: path.resolve(FE_DIR, "playwright-report/teacher") }]],
+  outputDir: path.resolve(FE_DIR, "test-results/teacher"),
   globalSetup: path.resolve(FE_DIR, "tests/e2e/setup/global-setup.teacher.ts"),
   use: {
     baseURL: E2E_FRONTEND_ORIGIN,
@@ -62,7 +62,7 @@ export default defineConfig({
       cwd: FE_DIR,
       url: `${E2E_FRONTEND_ORIGIN}/__runtime_info__`,
       timeout: 120_000,
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
     },
   ],
 });

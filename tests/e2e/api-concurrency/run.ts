@@ -9,15 +9,17 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import process from "node:process";
 import type { Readable } from "node:stream";
-import { resolveE2EBackendDir } from "../tests/e2e/helpers/backend-dir";
+import { resolveE2EBackendDir } from "../helpers/backend-dir";
+import { assertSafeE2EDatabaseMutation } from "../helpers/database-safety";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const FE_DIR = path.resolve(__dirname, "..");
+const FE_DIR = path.resolve(__dirname, "../../..");
 const BE_DIR = resolveE2EBackendDir(FE_DIR);
 const STARTUP_TIMEOUT_MS = 120_000;
 
 type SuiteName = "all" | "capacity" | "model" | "pdf";
 type OutcomeKind = "success" | "busy429" | "busy503" | "conflict409" | "unexpected";
+type GuidedConcurrencyModelType = "ma" | "es" | "weighted_avg";
 
 const BACKEND_ORIGIN =
   process.env.E2E_CONCURRENCY_BACKEND_ORIGIN ??
@@ -237,6 +239,13 @@ interface GuidedTrainingSessionState {
   next_step_id: string | null;
 }
 
+interface ProductionPreparationSessionState {
+  sessionId: string;
+  status: string;
+  nextStepId: string | null;
+  preparationToken?: string;
+}
+
 interface ModelSlotLockHandle {
   release: () => Promise<void>;
 }
@@ -311,6 +320,44 @@ function parseGuidedTrainingSession(payload: unknown): GuidedTrainingSessionStat
     session_id: session.session_id,
     status: session.status,
     next_step_id: session.next_step_id,
+  };
+}
+
+function parseProductionPreparationSession(
+  payload: unknown,
+): ProductionPreparationSessionState | null {
+  const response = unwrapDataEnvelope<unknown>(payload);
+  if (!isRecord(response) || response.status !== "success" || !isRecord(response.results)) {
+    return null;
+  }
+
+  const sessionId = response.results.session_id;
+  const status = response.results.session_status;
+  const nextStep = response.results.next_step;
+  const preparationToken = response.results.preparation_token;
+  if (
+    typeof sessionId !== "string"
+    || typeof status !== "string"
+    || (
+      nextStep !== null
+      && (
+        !isRecord(nextStep)
+        || typeof nextStep.id !== "string"
+      )
+    )
+    || (
+      preparationToken !== undefined
+      && typeof preparationToken !== "string"
+    )
+  ) {
+    return null;
+  }
+
+  return {
+    sessionId,
+    status,
+    nextStepId: nextStep === null ? null : nextStep.id as string,
+    ...(typeof preparationToken === "string" ? { preparationToken } : {}),
   };
 }
 
@@ -415,12 +462,15 @@ function expectedBackendEnv() {
 }
 
 function validateRuntimeInfo(runtimeInfo: RuntimeInfo, suite: SuiteName) {
-  if (suite !== "pdf") {
-    ensure(
-      runtimeInfo.e2eServer === true,
-      "Model-capacity suites require a backend started with E2E_SERVER=1; refusing to reuse a normal backend",
-    );
-  }
+  const expectedDatabase = assertSafeE2EDatabaseMutation();
+  ensure(
+    runtimeInfo.e2eServer === true,
+    `${suite} concurrency suites require a backend started with E2E_SERVER=1; refusing to reuse a normal backend`,
+  );
+  ensure(
+    runtimeInfo.database === expectedDatabase,
+    `Expected backend database=${expectedDatabase}, got ${String(runtimeInfo.database)}`,
+  );
   ensure(
     Number(runtimeInfo.concurrency?.maxConcurrentModelJobs) === MODEL_CONCURRENCY,
     `Expected backend maxConcurrentModelJobs=${MODEL_CONCURRENCY}, got ${String(runtimeInfo.concurrency?.maxConcurrentModelJobs)}`,
@@ -471,7 +521,7 @@ async function startBackend(suite: SuiteName): Promise<BackendChildProcess | nul
 
   let recentLogs = "";
   const backendPort = new URL(BACKEND_ORIGIN).port || "54108";
-  const child = spawn("bun", ["run", "src/index.ts"], {
+  const child = spawn("bun", ["run", "src/e2e-server.ts"], {
     cwd: BE_DIR,
     env: {
       ...process.env,
@@ -756,6 +806,7 @@ async function prepareParallelScenario(scenario: "start-only" | "training-burst"
     return;
   }
 
+  assertSafeE2EDatabaseMutation();
   await runSubcommand({
     label: `prepare-parallel:${scenario}`,
     cwd: BE_DIR,
@@ -786,17 +837,19 @@ function modelTrainingBody(experimentId: number) {
   };
 }
 
-async function submitMovingAverageTraining(input: {
+async function submitGuidedTraining(input: {
   username: string;
   token: string;
   experimentId: number;
+  modelType: GuidedConcurrencyModelType;
+  body: Record<string, unknown>;
 }): Promise<RequestOutcome> {
   const startedAt = Date.now();
   let response = await requestJson({
-    pathname: "/api/v1/models/ma/guided-training/sessions",
+    pathname: `/api/v1/models/${input.modelType}/guided-training/sessions`,
     method: "POST",
     token: input.token,
-    body: modelTrainingBody(input.experimentId),
+    body: input.body,
   });
 
   for (let stepCount = 0; stepCount < 64; stepCount += 1) {
@@ -840,7 +893,10 @@ async function submitMovingAverageTraining(input: {
     }
 
     response = await requestJson({
-      pathname: `/api/v1/models/ma/guided-training/sessions/${encodeURIComponent(session.session_id)}/steps/${encodeURIComponent(session.next_step_id)}/run`,
+      pathname:
+        `/api/v1/models/${input.modelType}/guided-training/sessions/`
+        + `${encodeURIComponent(session.session_id)}/steps/`
+        + `${encodeURIComponent(session.next_step_id)}/run`,
       method: "POST",
       token: input.token,
       body: {},
@@ -855,6 +911,18 @@ async function submitMovingAverageTraining(input: {
     elapsedMs: Date.now() - startedAt,
     payload: response.payload,
   };
+}
+
+async function submitMovingAverageTraining(input: {
+  username: string;
+  token: string;
+  experimentId: number;
+}): Promise<RequestOutcome> {
+  return await submitGuidedTraining({
+    ...input,
+    modelType: "ma",
+    body: modelTrainingBody(input.experimentId),
+  });
 }
 
 async function holdModelOperationLease(input: {
@@ -893,6 +961,40 @@ async function ensureMovingAverageTrainingRun(input: {
   );
 }
 
+async function ensureWeightedAverageTrainingRun(input: {
+  username: string;
+  token: string;
+  experimentId: number;
+}) {
+  const exponentialSmoothing = await submitGuidedTraining({
+    ...input,
+    modelType: "es",
+    body: {
+      experiment_id: input.experimentId,
+      exponential_smoothing_alpha: 0.3,
+    },
+  });
+  logOutcome("ensemble-prerequisite-es-training", exponentialSmoothing);
+  ensure(
+    exponentialSmoothing.outcome === "success",
+    `Expected ES prerequisite training to succeed, got ${exponentialSmoothing.httpStatus}: ${JSON.stringify(exponentialSmoothing.payload)}`,
+  );
+
+  const weightedAverage = await submitGuidedTraining({
+    ...input,
+    modelType: "weighted_avg",
+    body: {
+      experiment_id: input.experimentId,
+      models: "ma,es",
+    },
+  });
+  logOutcome("ensemble-prerequisite-weighted-training", weightedAverage);
+  ensure(
+    weightedAverage.outcome === "success",
+    `Expected weighted-average prerequisite training to succeed, got ${weightedAverage.httpStatus}: ${JSON.stringify(weightedAverage.payload)}`,
+  );
+}
+
 async function prepareProductionModel(input: {
   username: string;
   token: string;
@@ -900,8 +1002,8 @@ async function prepareProductionModel(input: {
   modelType?: "ma" | "weighted_avg";
 }): Promise<RequestOutcome> {
   const modelType = input.modelType ?? "ma";
-  const response = await requestJson({
-    pathname: `/api/v1/models/${modelType}/prepare-production`,
+  let response = await requestJson({
+    pathname: `/api/v1/models/${modelType}/production-preparation/sessions`,
     method: "POST",
     token: input.token,
     body: {
@@ -909,13 +1011,51 @@ async function prepareProductionModel(input: {
       forecast_steps: 6,
     },
   });
+  let elapsedMs = response.elapsedMs;
+
+  for (let attempt = 0; response.ok && attempt < 32; attempt += 1) {
+    const session = parseProductionPreparationSession(response.payload);
+    ensure(
+      session,
+      `Production preparation returned an invalid session: ${JSON.stringify(response.payload)}`,
+    );
+    if (session.status === "completed") {
+      ensure(
+        session.preparationToken,
+        `Completed production preparation omitted its token: ${JSON.stringify(response.payload)}`,
+      );
+      break;
+    }
+    ensure(
+      session.nextStepId,
+      `Production preparation cannot make progress: ${JSON.stringify(response.payload)}`,
+    );
+
+    response = await requestJson({
+      pathname:
+        `/api/v1/models/${modelType}/production-preparation/sessions/`
+        + `${encodeURIComponent(session.sessionId)}/steps/`
+        + `${encodeURIComponent(session.nextStepId)}/run`,
+      method: "POST",
+      token: input.token,
+    });
+    elapsedMs += response.elapsedMs;
+  }
+
+  if (response.ok) {
+    const completed = parseProductionPreparationSession(response.payload);
+    ensure(
+      completed?.status === "completed" && completed.preparationToken,
+      `Production preparation exceeded its step limit: ${JSON.stringify(response.payload)}`,
+    );
+  }
 
   return {
     username: input.username,
     experimentId: input.experimentId,
     httpStatus: response.status,
     outcome: classifyHttpOutcome(response.status, response.ok),
-    elapsedMs: response.elapsedMs,
+    elapsedMs,
     payload: response.payload,
   };
 }
@@ -1244,14 +1384,14 @@ async function runReusableBaseArtifactAdmissionTest() {
 
   try {
     const outcome = await prepareProductionModel(session);
-    logOutcome("base-reusable-artifact-still-behind-admission", outcome);
+    logOutcome("base-reusable-completed-session", outcome);
     ensure(
-      outcome.outcome === "busy429",
-      `Expected reusable base production artifact to remain behind model admission, got ${outcome.httpStatus}`,
+      outcome.outcome === "success",
+      `Expected a completed reusable production session to avoid new model work, got ${outcome.httpStatus}`,
     );
 
     return {
-      name: "base-reusable-artifact-still-behind-admission",
+      name: "base-reusable-completed-session",
       counts: summarizeOutcomes([outcome]),
       outcomes: [outcome],
     };
@@ -1263,6 +1403,7 @@ async function runReusableBaseArtifactAdmissionTest() {
 async function runReusableEnsembleStillBehindSlotTest() {
   await prepareParallelScenario("mixed-load");
   const session = await getLatestExperiment(PRODUCTION_STUDENT_USERNAME);
+  await ensureWeightedAverageTrainingRun(session);
   const locks = await acquireModelSlots(MODEL_CONCURRENCY);
 
   try {
@@ -1347,16 +1488,20 @@ async function main() {
   if (process.argv.includes("--help")) {
     console.log(`
 Usage:
-  bun run e2e:shiyan:concurrency
-  bun run e2e:shiyan:concurrency:capacity
-  bun run e2e:shiyan:concurrency:model
-  bun run e2e:shiyan:concurrency:pdf
+  bun run test:e2e:concurrency
+  bun run test:e2e:concurrency:capacity
+  bun run test:e2e:concurrency:model
+  bun run test:e2e:concurrency:pdf
 
 This API-level suite starts a controlled backend by default:
   E2E_CONCURRENCY_MODEL_JOBS=2
   E2E_CONCURRENCY_PDF_JOBS=1
   E2E_CONCURRENCY_PDF_QUEUE_TIMEOUT_MS=1
   E2E_CONCURRENCY_BACKEND_PORT=54108
+
+Every mode writes test data and may rebuild fixtures. It requires:
+  E2E_ALLOW_DB_RESET=1
+  DB_DATABASE=fz_e2e_unique_id (or another allowed disposable test name)
 
 The controlled limits keep the suite deterministic on both local 6-core/12-thread
 machines and larger 64-core servers.
@@ -1374,6 +1519,7 @@ For 64-core server pressure runs, set:
   }
 
   const suite = parseSuiteName();
+  assertSafeE2EDatabaseMutation();
   await mkdir(ARTIFACTS_DIR, { recursive: true });
 
   const backend = await startBackend(suite);

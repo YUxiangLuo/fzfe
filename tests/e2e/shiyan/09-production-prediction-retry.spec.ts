@@ -3,9 +3,11 @@ import { test, expect } from "./fixtures";
 import { prepareProductionStageExperiment } from "./support/model-training";
 
 const PREPARATION_TOKEN = "11111111-1111-4111-8111-111111111111";
+const PREPARATION_SESSION_ID = "22222222-2222-4222-8222-222222222222";
+const FORECAST_EVIDENCE = "e2e-opaque-forecast-evidence";
 
 const mockProductionPreparation = async (page: Page) => {
-  await page.route("**/api/v1/models/ma/prepare-production", async (route) => {
+  await page.route("**/api/v1/models/ma/production-preparation/sessions", async (route) => {
     if (route.request().method() !== "POST") {
       await route.continue();
       return;
@@ -20,6 +22,12 @@ const mockProductionPreparation = async (page: Page) => {
       body: JSON.stringify({
         status: "success",
         results: {
+          session_id: PREPARATION_SESSION_ID,
+          session_status: "completed",
+          completed_step_ids: ["initialize", "fit_model", "finalize"],
+          total_steps: 3,
+          next_step: null,
+          error_message: null,
           preparation_token: PREPARATION_TOKEN,
           prepared_forecast_steps: requestBody.forecast_steps,
           reused_existing: true,
@@ -37,12 +45,47 @@ const expectPreparedPredictionRequest = (request: Request) => {
 };
 
 const buildPredictions = () =>
-  Array.from({ length: 6 }, (_unused, index) => ({
-    prediction: 100 + index * 10,
-    std_dev: 4 + index * 0.5,
-  }));
+  Array.from({ length: 6 }, (_unused, index) => {
+    const prediction = 100 + index * 10;
+    const stdDev = 4 + index * 0.5;
+    return {
+      prediction,
+      std_dev: stdDev,
+      upper_error_p99: stdDev * 2.576,
+      uncertainty_source: "model",
+      calibration_mean_error: 0.8,
+      calibration_count: 6,
+      interval_lower: prediction - stdDev * 1.96,
+      interval_upper: prediction + stdDev * 1.96,
+      interval_level: 0.95,
+      interval_kind: "model_prediction_interval",
+      coverage_claim: "model_nominal",
+    };
+  });
 
 test.describe("@shiyan production prediction manual retries", () => {
+  test("missing active training run sends the student back to the affected model", async ({
+    page,
+    studentApi,
+    studentApp,
+  }) => {
+    // This fixture intentionally marks MA complete without inserting an active
+    // model_training_runs row, matching a legacy experiment upgraded in place.
+    await prepareProductionStageExperiment(studentApi);
+
+    await studentApp.open("/production/steps");
+    await studentApp.expectHash("/production/steps");
+    await studentApp.clickEnabledButton(/预测第一期需求/);
+
+    await expect(page.getByText(
+      /当前模型缺少可用于生产预测的有效训练版本.*请返回对应模型的训练页面重新训练/,
+    )).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: /^重试$/ })).toHaveCount(0);
+
+    await studentApp.clickEnabledButton("返回对应模型重新训练");
+    await studentApp.expectHash("/model/moving-average/results");
+  });
+
   test("production step shows a busy toast and succeeds after a manual retry", async ({
     page,
     studentApi,
@@ -76,6 +119,7 @@ test.describe("@shiyan production prediction manual retries", () => {
           status: "success",
           results: {
             predictions: buildPredictions(),
+            forecast_evidence: FORECAST_EVIDENCE,
           },
         }),
       });
@@ -92,7 +136,7 @@ test.describe("@shiyan production prediction manual retries", () => {
     await expect(page.getByText("第一期数据生成成功")).toHaveCount(0);
     expect(predictAttempts).toBe(1);
 
-    await studentApp.clickEnabledButton(/预测第一期需求/);
+    await studentApp.clickEnabledButton(/^重试$/);
 
     await expect(page.getByText("第一期数据生成成功")).toBeVisible({
       timeout: 30_000,
@@ -135,6 +179,7 @@ test.describe("@shiyan production prediction manual retries", () => {
           status: "success",
           results: {
             predictions: buildPredictions(),
+            forecast_evidence: FORECAST_EVIDENCE,
           },
         }),
       });
@@ -151,7 +196,7 @@ test.describe("@shiyan production prediction manual retries", () => {
     await expect(page.getByText("第一期数据生成成功")).toHaveCount(0);
     expect(predictAttempts).toBe(1);
 
-    await studentApp.clickEnabledButton(/预测第一期需求/);
+    await studentApp.clickEnabledButton(/^重试$/);
 
     await expect(page.getByText("第一期数据生成成功")).toBeVisible({
       timeout: 30_000,
@@ -185,14 +230,36 @@ test.describe("@shiyan production prediction manual retries", () => {
           status: "success",
           results: {
             predictions: buildPredictions(),
+            forecast_evidence: FORECAST_EVIDENCE,
           },
         }),
       });
     });
 
+    let latestExperiment: Record<string, unknown> | null = null;
     await page.route("**/api/v1/experiment-runs/*", async (route) => {
       if (route.request().method() !== "PATCH") {
         await route.continue();
+        return;
+      }
+
+      const requestBody = route.request().postDataJSON() as Record<string, unknown>;
+      if (requestBody.production_plan_completed !== true) {
+        const response = await route.fetch();
+        if (response.ok()) {
+          const responseBody = await response.json() as Record<string, unknown>;
+          const responseKeys = Object.keys(responseBody);
+          const wrappedData = responseBody.data;
+          latestExperiment = (
+            responseKeys.length === 1
+            && wrappedData !== null
+            && typeof wrappedData === "object"
+            && !Array.isArray(wrappedData)
+          )
+            ? wrappedData as Record<string, unknown>
+            : responseBody;
+        }
+        await route.fulfill({ response });
         return;
       }
 
@@ -206,7 +273,23 @@ test.describe("@shiyan production prediction manual retries", () => {
         return;
       }
 
-      await route.continue();
+      if (!latestExperiment) {
+        throw new Error("Missing the persisted forecast snapshot before the plan retry");
+      }
+      const { expected_version: expectedVersion, ...updates } = requestBody;
+      const currentVersion = Number(
+        latestExperiment.state_version ?? expectedVersion ?? 0,
+      );
+      latestExperiment = {
+        ...latestExperiment,
+        ...updates,
+        state_version: currentVersion + 1,
+      };
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(latestExperiment),
+      });
     });
 
     await studentApp.open("/production/steps");
@@ -216,6 +299,7 @@ test.describe("@shiyan production prediction manual retries", () => {
     await expect(page.getByText("第一期数据生成成功")).toBeVisible({
       timeout: 30_000,
     });
+    await studentApp.clickEnabledButton(/95%.*点击选择/);
     await studentApp.clickEnabledButton(/选择产能正常/);
     await studentApp.clickEnabledButton(/进入下一步/);
 
@@ -223,12 +307,14 @@ test.describe("@shiyan production prediction manual retries", () => {
     await expect(page.getByText("第二期需求预测成功")).toBeVisible({
       timeout: 30_000,
     });
-    await studentApp.clickEnabledButton(/计算库存量和缺货量/);
+    await studentApp.clickEnabledButton(/计算库存量和模拟缺货量/);
     await expect(page.getByText("第2期结果总结")).toBeVisible();
     await studentApp.clickEnabledButton("下一步");
 
-    await studentApp.clickEnabledButton(/计算服务水平/);
-    await expect(page.getByText("第2期服务水平", { exact: true })).toBeVisible();
+    await studentApp.clickEnabledButton(/计算计划内模拟服务水平/);
+    await expect(
+      page.getByText("第2期计划内模拟服务水平", { exact: true }),
+    ).toBeVisible();
     await studentApp.clickEnabledButton("下一步");
 
     await studentApp.clickEnabledButton(/计算安全库存和预测量/);

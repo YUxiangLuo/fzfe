@@ -4,7 +4,7 @@
  * 生成测试用的学生数据，支持前后端共享类型
  */
 
-import { STUDENTS, CLASSES, type StudentId, type StudentStatus } from "../fixtures";
+import { STUDENTS, CLASSES, type StudentStatus } from "../fixtures";
 
 export interface StudentData {
   username: string;
@@ -16,9 +16,26 @@ export interface StudentData {
 
 export interface StudentQuery {
   status?: StudentStatus;
-  tags?: string[];
+  tags?: readonly string[];
   classId?: number;
   limit?: number;
+}
+
+type StudentInfo = {
+  status: StudentStatus;
+  classId: number;
+  tags?: string[];
+};
+
+function toStudentInfo(
+  data: { status: StudentStatus; tags?: readonly string[] },
+  classId: number,
+): StudentInfo {
+  return {
+    status: data.status,
+    classId,
+    ...(data.tags ? { tags: [...data.tags] } : {}),
+  };
 }
 
 export class StudentFactory {
@@ -63,7 +80,11 @@ export class StudentFactory {
       
       // 标签过滤
       if (query.tags && query.tags.length > 0) {
-        const hasTag = query.tags.some(tag => data.tags?.includes(tag));
+        const hasTag = query.tags.some((tag) => {
+          if (!("tags" in data)) return false;
+          const studentTags: readonly string[] = data.tags;
+          return studentTags.includes(tag);
+        });
         if (!hasTag) continue;
       }
 
@@ -116,12 +137,18 @@ export class StudentFactory {
   /**
    * 获取学生详细信息
    */
-  static getInfo(studentId: string): { status: StudentStatus; classId: number; tags?: string[] } | null {
+  static getInfo(studentId: string): StudentInfo | null {
     if (studentId in STUDENTS.teacherClass) {
-      return { ...STUDENTS.teacherClass[studentId as keyof typeof STUDENTS.teacherClass], classId: CLASSES.teacher.id };
+      return toStudentInfo(
+        STUDENTS.teacherClass[studentId as keyof typeof STUDENTS.teacherClass],
+        CLASSES.teacher.id,
+      );
     }
     if (studentId in STUDENTS.assistantClass) {
-      return { ...STUDENTS.assistantClass[studentId as keyof typeof STUDENTS.assistantClass], classId: CLASSES.assistant.id };
+      return toStudentInfo(
+        STUDENTS.assistantClass[studentId as keyof typeof STUDENTS.assistantClass],
+        CLASSES.assistant.id,
+      );
     }
     return null;
   }

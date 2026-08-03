@@ -3,6 +3,7 @@ import { readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveE2EBackendDir } from "../helpers/backend-dir";
+import { getE2EUploadCategoryRoot } from "../helpers/managed-storage";
 
 const BACKEND_PORT = process.env.E2E_BACKEND_PORT ?? "54128";
 const BACKEND_ORIGIN =
@@ -10,13 +11,30 @@ const BACKEND_ORIGIN =
 
 type RuntimeCleanupManifest = {
   backendDir: string;
-  paths: Record<string, string>;
+  paths: {
+    oldExport: string;
+    freshExport: string;
+    unrelatedExport: string;
+    oldTemp: string;
+    freshTemp: string;
+    manifest: string;
+    orphanGuidedDir: string;
+    expiredGuidedDir: string;
+    activeGuidedDir: string;
+    staleModel: string;
+    staleProductionModel: string;
+    freshModel: string;
+    unrelatedModel: string;
+  };
 };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FE_DIR = path.resolve(__dirname, "../../..");
 const BE_DIR = resolveE2EBackendDir(FE_DIR);
-const MANIFEST_PATH = path.join(BE_DIR, "uploads", "temp", "e2e-runtime-cleanup-manifest.json");
+const MANIFEST_PATH = path.join(
+  getE2EUploadCategoryRoot(BE_DIR, "temp"),
+  "e2e-runtime-cleanup-manifest.json",
+);
 
 async function loadManifest(): Promise<RuntimeCleanupManifest> {
   return JSON.parse(await readFile(MANIFEST_PATH, "utf8")) as RuntimeCleanupManifest;
