@@ -14,6 +14,7 @@ import {
 } from "./support/model-training";
 import { acquireAllModelSlots } from "./support/model-slot-locks";
 import { loginStudentViaApi } from "./support/backend";
+import { queryE2EDatabase } from "../helpers/database-oracle";
 
 const buildTrainingBody = (
   experimentId: number,
@@ -70,6 +71,86 @@ const requireRunnableGuidedSession = (payload: unknown) => {
     );
   }
   return session as { session_id: string; next_step_id: string };
+};
+
+const unwrapDataEnvelope = <T>(payload: unknown): T => {
+  if (
+    payload
+    && typeof payload === "object"
+    && !Array.isArray(payload)
+    && Object.keys(payload as Record<string, unknown>).length === 1
+    && "data" in payload
+  ) {
+    return (payload as { data: T }).data;
+  }
+  return payload as T;
+};
+
+type ProductionForecastPoint = Record<string, unknown> & {
+  prediction: number;
+  std_dev: number;
+};
+
+const buildCanonicalProductionPlan = (forecasts: ProductionForecastPoint[]) => {
+  const zScore = 1.65;
+  const loads = forecasts.map((forecast, index) => (
+    Math.max(0, Math.round(forecast.prediction))
+    + (index === 0 ? 0 : Math.max(0, Math.round(zScore * forecast.std_dev)))
+  ));
+  const capacity = Math.max(
+    0,
+    Math.round(loads.reduce((sum, load) => sum + load, 0) / loads.length),
+  );
+  const rows: Array<Record<string, string | number>> = [];
+
+  forecasts.forEach((forecast, index) => {
+    const previous = rows[index - 1];
+    const demand = Math.max(0, Math.round(forecast.prediction));
+    const safetyStock = index === 0
+      ? 0
+      : Math.max(0, Math.round(zScore * forecast.std_dev));
+    const beginningInventory = previous ? Number(previous.ending_inventory) : 0;
+    const productionOutput = previous
+      ? Math.max(0, Math.min(Number(previous.planned_production), capacity))
+      : demand;
+    const availableInventory = beginningInventory + productionOutput;
+    const endingInventory = Math.max(0, availableInventory - demand);
+    const stockout = Math.max(0, demand - availableInventory);
+    const serviceLevel = demand > 0 ? Math.max(0, 1 - (stockout / demand)) : 1;
+    const plannedProduction = previous
+      ? Math.max(
+        0,
+        demand + safetyStock + Number(previous.stockout) - beginningInventory,
+      )
+      : demand;
+
+    rows.push({
+      period: index + 1,
+      period_label: `期 ${index + 1}`,
+      demand_forecast: demand,
+      safety_stock: safetyStock,
+      planned_production: plannedProduction,
+      beginning_inventory: beginningInventory,
+      production_output: productionOutput,
+      ending_inventory: endingInventory,
+      stockout,
+      service_level: serviceLevel,
+    });
+  });
+
+  return {
+    production_plan_completed: true,
+    production_forecast_periods: forecasts.length,
+    production_initial_inventory: 0,
+    production_target_service_level: 0.95,
+    production_safety_stock_z_score: zScore,
+    production_forecast_results: forecasts,
+    production_mps_table: rows,
+    production_capacity_mode: "scenario",
+    production_capacity_scenario: "normal",
+    production_capacity: capacity,
+    production_custom_capacity: null,
+  };
 };
 
 test.describe("@shiyan model training api", () => {
@@ -256,7 +337,7 @@ test.describe("@shiyan model training api", () => {
     });
   });
 
-  test("training controller maps python validation failures from ensemble models to 400 responses", async ({
+  test("training controller schema rejects ensemble requests with fewer than two base models", async ({
     page,
     studentApi,
     studentToken,
@@ -276,7 +357,7 @@ test.describe("@shiyan model training api", () => {
 
     expect(response.status()).toBe(400);
     expect(await readJson(response)).toMatchObject({
-      error: "融合模型至少需要选择两个有效且不重复的基础模型",
+      error: "融合模型至少需要两个基础模型",
     });
   });
 
@@ -614,5 +695,166 @@ test.describe("@shiyan model training api", () => {
     expect(outcomes.find((entry) => entry.status === 409)?.payload).toMatchObject({
       error: "同一模型正在训练或预测，请稍后再试",
     });
+  });
+
+  test("signed production forecasts reject tampering before persisting the genuine plan", async ({
+    page,
+    studentApi,
+    studentToken,
+  }) => {
+    const experiment = await prepareModelStageExperiment(studentApi, {
+      moving_average_window: 6,
+    });
+    const headers = authHeaders(studentToken);
+    let trainingResponse = await page.request.post(
+      `${BACKEND_ORIGIN}/api/v1/models/ma/guided-training/sessions`,
+      {
+        headers,
+        data: buildMinimalTrainingBody(experiment.experiment_id, {
+          moving_average_window: 6,
+        }),
+      },
+    );
+
+    for (let step = 0; step < 32; step += 1) {
+      expect(trainingResponse.ok()).toBe(true);
+      const session = unwrapDataEnvelope<Record<string, unknown>>(
+        await trainingResponse.json(),
+      );
+      if (session.status === "completed") break;
+      expect(session.status).not.toBe("failed");
+      expect(typeof session.session_id).toBe("string");
+      expect(typeof session.next_step_id).toBe("string");
+      trainingResponse = await page.request.post(
+        `${BACKEND_ORIGIN}/api/v1/models/ma/guided-training/sessions/`
+          + `${encodeURIComponent(String(session.session_id))}/steps/`
+          + `${encodeURIComponent(String(session.next_step_id))}/run`,
+        { headers, data: {} },
+      );
+    }
+    const completedTraining = unwrapDataEnvelope<Record<string, unknown>>(
+      await trainingResponse.json(),
+    );
+    expect(completedTraining.status).toBe("completed");
+
+    const selectedExperiment = await studentApi.updateExperiment(
+      experiment.experiment_id,
+      { selected_best_model: "ma" },
+    );
+    expect(selectedExperiment.selected_best_model).toBe("ma");
+
+    let preparationResponse = await page.request.post(
+      `${BACKEND_ORIGIN}/api/v1/models/ma/production-preparation/sessions`,
+      {
+        headers,
+        data: { experiment_id: experiment.experiment_id, forecast_steps: 6 },
+      },
+    );
+    let preparationToken: string | null = null;
+    for (let step = 0; step < 32; step += 1) {
+      expect(preparationResponse.ok()).toBe(true);
+      const payload = unwrapDataEnvelope<Record<string, unknown>>(
+        await preparationResponse.json(),
+      );
+      const results = payload.results as Record<string, unknown>;
+      if (results.session_status === "completed") {
+        preparationToken = String(results.preparation_token ?? "");
+        break;
+      }
+      const nextStep = results.next_step as Record<string, unknown> | null;
+      expect(typeof results.session_id).toBe("string");
+      expect(typeof nextStep?.id).toBe("string");
+      preparationResponse = await page.request.post(
+        `${BACKEND_ORIGIN}/api/v1/models/ma/production-preparation/sessions/`
+          + `${encodeURIComponent(String(results.session_id))}/steps/`
+          + `${encodeURIComponent(String(nextStep?.id))}/run`,
+        { headers, data: {} },
+      );
+    }
+    expect(preparationToken).toMatch(/^[0-9a-f-]{36}$/i);
+
+    const predictionResponse = await page.request.post(
+      `${BACKEND_ORIGIN}/api/v1/models/ma/predict`,
+      {
+        headers,
+        data: {
+          experiment_id: experiment.experiment_id,
+          forecast_steps: 6,
+          preparation_token: preparationToken,
+        },
+      },
+    );
+    expect(predictionResponse.ok()).toBe(true);
+    const predictionPayload = unwrapDataEnvelope<Record<string, unknown>>(
+      await predictionResponse.json(),
+    );
+    const predictionResults = predictionPayload.results as Record<string, unknown>;
+    const forecasts = predictionResults.predictions as ProductionForecastPoint[];
+    const evidence = String(predictionResults.forecast_evidence ?? "");
+    expect(forecasts).toHaveLength(6);
+    expect(evidence.length).toBeGreaterThan(40);
+
+    const genuinePlan = {
+      ...buildCanonicalProductionPlan(forecasts),
+      production_forecast_evidence: evidence,
+    };
+    const beforeTamper = await studentApi.getActiveExperiment();
+    if (!beforeTamper) throw new Error("active experiment disappeared before save");
+    const tamperedForecasts = forecasts.map((forecast, index) => index === 0
+      ? { ...forecast, prediction: forecast.prediction + 1 }
+      : forecast);
+    const tamperedResponse = await page.request.patch(
+      `${BACKEND_ORIGIN}/api/v1/experiment-runs/${experiment.experiment_id}`,
+      {
+        headers,
+        data: {
+          ...genuinePlan,
+          production_forecast_results: tamperedForecasts,
+          expected_version: Number(beforeTamper.state_version),
+        },
+      },
+    );
+    expect(tamperedResponse.status()).toBe(400);
+    expect(await tamperedResponse.json()).toMatchObject({
+      code: "PRODUCTION_FORECAST_EVIDENCE_STALE",
+    });
+
+    const afterTamper = await studentApi.getActiveExperiment();
+    if (!afterTamper) throw new Error("active experiment disappeared after rejected save");
+    expect(afterTamper.state_version).toBe(beforeTamper.state_version);
+    expect(afterTamper.production_plan_completed).toBeFalsy();
+
+    const genuineResponse = await page.request.patch(
+      `${BACKEND_ORIGIN}/api/v1/experiment-runs/${experiment.experiment_id}`,
+      {
+        headers,
+        data: {
+          ...genuinePlan,
+          expected_version: Number(afterTamper.state_version),
+        },
+      },
+    );
+    expect(genuineResponse.ok()).toBe(true);
+    expect(unwrapDataEnvelope<Record<string, unknown>>(await genuineResponse.json()))
+      .toMatchObject({ production_plan_completed: true });
+
+    const persisted = queryE2EDatabase<{
+      production_plan_completed: number;
+      production_forecast_results: string;
+      production_forecast_evidence: string;
+      production_mps_table: string;
+    }>(
+      `SELECT production_plan_completed, production_forecast_results,
+              production_forecast_evidence, production_mps_table
+         FROM experiment_status
+        WHERE experiment_id = ?`,
+      [experiment.experiment_id],
+    );
+    expect(persisted).toHaveLength(1);
+    expect(Number(persisted[0]?.production_plan_completed)).toBe(1);
+    expect(JSON.parse(String(persisted[0]?.production_forecast_results))).toEqual(forecasts);
+    expect(persisted[0]?.production_forecast_evidence).toBe(evidence);
+    expect(JSON.parse(String(persisted[0]?.production_mps_table)))
+      .toEqual(genuinePlan.production_mps_table);
   });
 });

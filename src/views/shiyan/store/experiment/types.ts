@@ -1,3 +1,8 @@
+import type {
+  LegacyPredictionInterval,
+  PredictionIntervalMetadata,
+} from '../../utils/predictionInterval';
+
 export type ExperimentStatus = "Not Started" | "In Progress" | "Completed";
 
 export type SelectedBestModel =
@@ -31,6 +36,51 @@ export interface ProductSalesData {
   csvData?: string[][];
 }
 
+export interface ProductionPredictionCore {
+  prediction: number;
+  std_dev: number;
+  upper_error_p99: number;
+  uncertainty_source: 'model' | 'empirical' | 'fallback';
+  uncertainty_reason?: string;
+  calibration_source?: string;
+  calibration_mean_error: number | null;
+  calibration_count: number | null;
+  bias_diagnostic_source?: string | null;
+}
+
+export type LegacyProductionPredictionPoint =
+  ProductionPredictionCore & LegacyPredictionInterval;
+
+export type CurrentProductionPredictionPoint =
+  ProductionPredictionCore & PredictionIntervalMetadata;
+
+/**
+ * Historical completed plans written before the uncertainty audit contract
+ * may contain only the point forecast and standard deviation. This shape is
+ * read-only compatibility data; current prediction and save paths must use
+ * WritableProductionPredictionPoint instead.
+ */
+export type HistoricalProductionPredictionPoint =
+  Pick<ProductionPredictionCore, 'prediction' | 'std_dev'>
+  & Partial<Omit<ProductionPredictionCore, 'prediction' | 'std_dev'>>
+  & LegacyPredictionInterval
+  & { [legacyField: string]: unknown };
+
+/**
+ * Forecasts produced by either side of the rolling protocol upgrade. A
+ * complete v1 core remains writable while an old backend is deployed; the
+ * minimal historical shape above is intentionally excluded. Snapshot-level
+ * validation pairs v1 with no evidence and v2 with signed evidence.
+ */
+export type WritableProductionPredictionPoint =
+  | LegacyProductionPredictionPoint
+  | CurrentProductionPredictionPoint;
+
+export type ProductionPredictionPoint =
+  | HistoricalProductionPredictionPoint
+  | LegacyProductionPredictionPoint
+  | CurrentProductionPredictionPoint;
+
 export interface AdfStationarityRow {
   diff_order: number;
   statistic: number;
@@ -61,6 +111,7 @@ export interface ExperimentSessionState {
 
 export interface PersistedExperimentState {
   experiment_id: number | null;
+  retry_of_experiment_id: number | null;
   student_id: number | null;
   status: ExperimentStatus;
   highest_completed_step: number;
@@ -134,15 +185,8 @@ export interface PersistedExperimentState {
   production_initial_inventory: number | null;
   production_target_service_level: number | null;
   production_safety_stock_z_score: number | null;
-  production_forecast_results: Array<{
-    prediction: number;
-    std_dev: number;
-    upper_error_p99: number;
-    uncertainty_source: 'model' | 'empirical' | 'fallback';
-    uncertainty_reason?: string;
-    calibration_mean_error: number | null;
-    calibration_count: number | null;
-  }> | null;
+  production_forecast_results: ProductionPredictionPoint[] | null;
+  production_forecast_evidence: string | null;
   production_mps_table: MPSTableRow[];
   production_capacity_mode: "scenario" | "auto" | "custom" | null;
   production_capacity_scenario: "tight" | "normal" | "abundant" | null;

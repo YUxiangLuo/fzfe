@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router';
 import { 
   Building, 
   Factory, 
@@ -49,7 +49,7 @@ const Sidebar: React.FC = () => {
       case 'available':
         return `bg-gray-50 text-gray-700 hover:bg-gray-100 border border-gray-200 ${isActive ? 'ring-2 ring-gray-300' : ''}`;
       default:
-        return 'bg-gray-25 text-gray-400 cursor-not-allowed border border-gray-100';
+        return 'bg-gray-50 text-gray-600 cursor-not-allowed border border-gray-200';
     }
   };
 
@@ -68,26 +68,26 @@ const Sidebar: React.FC = () => {
   const completedCount = state.highest_completed_step;
 
   return (
-    <div className="w-80 bg-white border-r border-gray-200 flex flex-col">
-      <nav className="flex-1 p-6 pt-8">
-        <div className="space-y-4">
-          <div className="text-gray-500 text-sm font-medium uppercase tracking-wider">
+    <aside className="flex w-full flex-shrink-0 flex-col border-b border-gray-200 bg-white lg:w-80 lg:border-b-0 lg:border-r">
+      <nav className="p-3 lg:flex-1 lg:p-6 lg:pt-8" aria-label="实验步骤">
+        <div className="lg:space-y-4">
+          <div className="hidden text-sm font-medium uppercase tracking-wider text-gray-500 lg:block">
             实验步骤
           </div>
           
-          <div className="space-y-2">
+          <div className="flex gap-2 overflow-x-auto pb-1 lg:block lg:space-y-2 lg:overflow-visible lg:pb-0">
             {steps.map((step) => {
               const status = getStepStatus(step.id);
               const isLocked = !isStepUnlocked(step.id) || ui.isTrainingLocked;
               
               const content = (
-                <div className={`w-full flex items-center space-x-3 p-3 rounded-lg transition-all ${getStepStyles(step.id)}`}>
+                <div className={`flex w-36 items-center space-x-2 rounded-lg p-2 transition-all lg:w-full lg:space-x-3 lg:p-3 ${getStepStyles(step.id)}`}>
                   <div className="flex-shrink-0">
                     {getStepIcon(step, status)}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center space-x-2">
-                      <span className="text-xs font-medium opacity-60">
+                      <span className="text-xs font-medium">
                         步骤 {step.id}
                       </span>
                     </div>
@@ -108,7 +108,7 @@ const Sidebar: React.FC = () => {
                 <div
                   key={step.id}
                   title={ui.isTrainingLocked ? TRAINING_LOCK_MESSAGE : undefined}
-                  className={ui.isTrainingLocked ? 'opacity-70 cursor-not-allowed' : ''}
+                  className={`flex-shrink-0 lg:w-full ${ui.isTrainingLocked ? 'cursor-not-allowed' : ''}`}
                 >
                   {isLocked ? (
                     content
@@ -123,7 +123,7 @@ const Sidebar: React.FC = () => {
           </div>
         </div>
 
-        <div className="mt-8 pt-8 border-t border-gray-200">
+        <div className="mt-8 hidden border-t border-gray-200 pt-8 lg:block">
           <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm text-gray-600">进度</span>
@@ -138,7 +138,7 @@ const Sidebar: React.FC = () => {
           </div>
         </div>
       </nav>
-    </div>
+    </aside>
   );
 };
 

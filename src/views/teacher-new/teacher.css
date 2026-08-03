@@ -23,3 +23,113 @@ body {
     min-width: 320px;
     min-height: 100vh;
 }
+
+.teacher-portal-layout,
+.teacher-main-layout {
+    min-width: 0;
+}
+
+.teacher-portal-header {
+    flex-shrink: 0;
+}
+
+.teacher-system-title-wrap {
+    min-width: 0;
+    padding: 0 12px;
+}
+
+.teacher-system-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.teacher-header-actions {
+    flex-shrink: 0;
+}
+
+.teacher-user-menu-button {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+}
+
+.teacher-portal-content {
+    min-width: 0;
+    margin: 24px 16px;
+    padding: 24px;
+}
+
+.teacher-portal-content .ant-table-placeholder .ant-table-cell {
+    color: #595959;
+}
+
+.grades-overview-table .ant-table-cell {
+    padding-inline: 8px;
+}
+
+@media (max-width: 767px) {
+    .teacher-portal-header {
+        gap: 4px;
+        padding: 0 8px !important;
+    }
+
+    .teacher-menu-toggle {
+        width: 40px !important;
+        height: 64px !important;
+        padding: 0;
+    }
+
+    .teacher-system-title-wrap {
+        padding: 0 4px;
+    }
+
+    .teacher-system-title {
+        font-size: 14px !important;
+    }
+
+    .teacher-header-actions {
+        gap: 4px !important;
+    }
+
+    .teacher-operation-manual {
+        width: 40px;
+        padding-inline: 0;
+    }
+
+    .teacher-operation-manual .ant-btn-icon + span {
+        display: none;
+    }
+
+    .teacher-user-details {
+        display: none;
+    }
+
+    .teacher-portal-content {
+        margin: 8px;
+        padding: 12px;
+        border-radius: 6px !important;
+    }
+
+    .grades-overview-table-card .ant-card-body {
+        padding-inline: 8px;
+    }
+
+    .teacher-page-header {
+        flex-direction: column;
+        align-items: flex-start !important;
+        gap: 12px;
+    }
+
+    .teacher-academic-term-select.ant-space {
+        align-items: stretch;
+        flex-direction: column;
+        gap: 4px !important;
+        width: 100%;
+    }
+
+    .teacher-academic-term-select > .ant-space-item,
+    .teacher-academic-term-select .ant-select {
+        width: 100% !important;
+    }
+}

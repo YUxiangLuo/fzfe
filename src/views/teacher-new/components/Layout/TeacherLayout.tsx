@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useState, useEffect } from 'react';
-import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
-import { Layout, Menu, Button, Typography, Avatar, Dropdown, Modal, Spin } from 'antd';
+import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router';
+import { Layout, Menu, Button, Typography, Avatar, Dropdown, Modal, Spin, Drawer, Grid } from 'antd';
 import type { MenuProps } from 'antd';
 import {
     ExperimentOutlined,
@@ -43,6 +43,7 @@ const { Header, Sider, Content } = Layout;
 const { Title, Text } = Typography;
 const TEACHER_OPERATION_MANUAL_HREF = '/operation-manuals/teacher.html';
 const ASSISTANT_OPERATION_MANUAL_HREF = '/operation-manuals/assistant.html';
+const PORTAL_DOCUMENT_TITLE_PREFIX = '面向企业的需求预测与生产计划决策虚拟仿真系统';
 
 const RouteLoading: React.FC = () => (
     <div style={{ minHeight: 220, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -61,6 +62,7 @@ function getOpenKeysByPath(pathname: string): string[] {
 
 const TeacherLayout: React.FC = () => {
     const [collapsed, setCollapsed] = useState(false);
+    const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [currentUser, setCurrentUser] = useState<DecodedToken | null>(null);
     const [isAuthorizing, setIsAuthorizing] = useState(true);
     const [assistantHasManagedClasses, setAssistantHasManagedClasses] = useState<boolean | null>(null);
@@ -68,6 +70,8 @@ const TeacherLayout: React.FC = () => {
     const navigate = useNavigate();
     const location = useLocation();
     const { role } = useRole();
+    const screens = Grid.useBreakpoint();
+    const isMobile = screens.md === false;
 
     const currentRoleId = React.useMemo<'teacher' | 'assistant' | null>(() => {
         const tokenRole = (currentUser?.role ?? '').toLowerCase();
@@ -131,6 +135,11 @@ const TeacherLayout: React.FC = () => {
     const operationManualHref = currentRoleId === 'assistant'
         ? ASSISTANT_OPERATION_MANUAL_HREF
         : TEACHER_OPERATION_MANUAL_HREF;
+
+    useEffect(() => {
+        if (!currentRoleId) return;
+        document.title = `${PORTAL_DOCUMENT_TITLE_PREFIX}--${portalTitle}`;
+    }, [currentRoleId, portalTitle]);
 
     // Menu items with nested structure - filtered by role
     const menuItems = React.useMemo<MenuItemType[]>(() => {
@@ -216,6 +225,7 @@ const TeacherLayout: React.FC = () => {
 
     useEffect(() => {
         setOpenKeys(getOpenKeysByPath(location.pathname));
+        setMobileMenuOpen(false);
     }, [location.pathname]);
 
     if (isAuthorizing) {
@@ -242,6 +252,7 @@ const TeacherLayout: React.FC = () => {
     const handleMenuClick: MenuProps['onClick'] = ({ key }) => {
         if (key.startsWith('/')) {
             navigate(key);
+            setMobileMenuOpen(false);
         }
     };
 
@@ -269,42 +280,60 @@ const TeacherLayout: React.FC = () => {
         return canAccessAssessment ? element : <Navigate to="/experiment-progress" replace />;
     };
 
+    const navigationMenu = (
+        <Menu
+            theme="light"
+            mode="inline"
+            selectedKeys={getSelectedKeys()}
+            openKeys={openKeys}
+            onOpenChange={(nextKeys) => setOpenKeys(nextKeys as string[])}
+            onClick={handleMenuClick}
+            items={menuItems}
+            style={{ borderRight: 0 }}
+        />
+    );
+
     return (
-        <Layout style={{ minHeight: '100vh' }}>
-            <Sider
-                trigger={null}
-                collapsible
-                collapsed={collapsed}
-                theme="light"
-                width={250}
-                style={{
-                    boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-                    zIndex: 10
-                }}
-            >
-                <div style={{
-                    height: 64,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    borderBottom: '1px solid #f0f0f0'
-                }}>
-                    {!collapsed && <Title level={4} style={{ margin: 0, color: '#1890ff' }}>{portalTitle}</Title>}
-                    {collapsed && <Title level={4} style={{ margin: 0, color: '#1890ff' }}>{collapsedPortalTitle}</Title>}
-                </div>
-                <Menu
+        <Layout className="teacher-portal-layout" style={{ minHeight: '100vh' }}>
+            {!isMobile && (
+                <Sider
+                    trigger={null}
+                    collapsible
+                    collapsed={collapsed}
                     theme="light"
-                    mode="inline"
-                    selectedKeys={getSelectedKeys()}
-                    openKeys={openKeys}
-                    onOpenChange={(nextKeys) => setOpenKeys(nextKeys as string[])}
-                    onClick={handleMenuClick}
-                    items={menuItems}
-                    style={{ borderRight: 0 }}
-                />
-            </Sider>
-            <Layout>
-                <Header style={{
+                    width={250}
+                    style={{
+                        boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                        zIndex: 10
+                    }}
+                >
+                    <div style={{
+                        height: 64,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderBottom: '1px solid #f0f0f0'
+                    }}>
+                        {!collapsed && <Title level={4} style={{ margin: 0, color: '#0958d9' }}>{portalTitle}</Title>}
+                        {collapsed && <Title level={4} style={{ margin: 0, color: '#0958d9' }}>{collapsedPortalTitle}</Title>}
+                    </div>
+                    {navigationMenu}
+                </Sider>
+            )}
+            {isMobile && (
+                <Drawer
+                    title={<Title level={4} style={{ margin: 0, color: '#0958d9' }}>{portalTitle}</Title>}
+                    placement="left"
+                    width={250}
+                    open={mobileMenuOpen}
+                    onClose={() => setMobileMenuOpen(false)}
+                    styles={{ body: { padding: 0 } }}
+                >
+                    {navigationMenu}
+                </Drawer>
+            )}
+            <Layout className="teacher-main-layout">
+                <Header className="teacher-portal-header" style={{
                     padding: '0 24px',
                     background: '#fff',
                     display: 'flex',
@@ -315,8 +344,17 @@ const TeacherLayout: React.FC = () => {
                 }}>
                     <Button
                         type="text"
-                        icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-                        onClick={() => setCollapsed(!collapsed)}
+                        icon={isMobile || collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+                        onClick={() => {
+                            if (isMobile) {
+                                setMobileMenuOpen(true);
+                            } else {
+                                setCollapsed(!collapsed);
+                            }
+                        }}
+                        aria-label={isMobile ? '打开导航菜单' : (collapsed ? '展开导航菜单' : '收起导航菜单')}
+                        title={isMobile ? '打开导航菜单' : (collapsed ? '展开导航菜单' : '收起导航菜单')}
+                        className="teacher-menu-toggle"
                         style={{
                             fontSize: '16px',
                             width: 64,
@@ -324,32 +362,40 @@ const TeacherLayout: React.FC = () => {
                         }}
                     />
 
-                    <div style={{ flex: 1, textAlign: 'center' }}>
-                        <Title level={5} style={{ margin: 0 }}>面向企业的需求预测与生产计划决策虚拟仿真系统</Title>
+                    <div className="teacher-system-title-wrap" style={{ flex: 1, textAlign: 'center' }}>
+                        <Title level={1} className="teacher-system-title" style={{ margin: 0, fontSize: 16, lineHeight: 1.4 }}>
+                            面向企业的需求预测与生产计划决策虚拟仿真系统
+                        </Title>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                    <div className="teacher-header-actions" style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
                         <Button
                             href={operationManualHref}
                             target="_blank"
                             rel="noopener noreferrer"
                             icon={<QuestionCircleOutlined />}
+                            aria-label="打开操作手册（新窗口）"
+                            className="teacher-operation-manual"
                         >
                             操作手册
                         </Button>
-                        <div style={{ textAlign: 'right', lineHeight: '1.2' }}>
+                        <div className="teacher-user-details" style={{ textAlign: 'right', lineHeight: '1.2' }}>
                             <Text strong style={{ display: 'block' }}>{currentUser?.username || "未知用户"}</Text>
                             <Text type="secondary" style={{ fontSize: '12px' }}>{roleDisplay}</Text>
                         </div>
-                        <Dropdown menu={userMenu}>
-                            <Avatar style={{ backgroundColor: '#52c41a', cursor: 'pointer' }} icon={<UserOutlined />} />
+                        <Dropdown menu={userMenu} trigger={['click']}>
+                            <Button
+                                type="text"
+                                aria-label="打开用户菜单"
+                                className="teacher-user-menu-button"
+                                icon={<Avatar style={{ backgroundColor: '#237804' }} icon={<UserOutlined />} />}
+                            />
                         </Dropdown>
                     </div>
                 </Header>
                 <Content
+                    className="teacher-portal-content"
                     style={{
-                        margin: '24px 16px',
-                        padding: 24,
                         minHeight: 280,
                         background: '#fff',
                         borderRadius: 8,

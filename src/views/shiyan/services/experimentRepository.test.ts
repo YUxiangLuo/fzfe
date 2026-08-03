@@ -25,6 +25,7 @@ describe("experimentRepository", () => {
 
     const repository = createExperimentRepository({
       createExperimentState: mock(async () => buildInitialState()),
+      retryRejectedExperimentState: mock(async () => buildInitialState()),
       getExperimentState: mock(async () => buildInitialState()),
       updateExperimentState,
       recordStepEvent: mock(async () => ({ message: "ok", event_id: 1 })),
@@ -47,21 +48,26 @@ describe("experimentRepository", () => {
     const createdState = { ...buildInitialState(), experiment_id: 3 };
     const activeState = { ...buildInitialState(), experiment_id: 4 };
     const createExperimentState = mock(async () => createdState);
+    const retriedState = { ...buildInitialState(), experiment_id: 5 };
+    const retryRejectedExperimentState = mock(async () => retriedState);
     const getExperimentState = mock(async () => activeState);
     const recordStepEvent = mock(async () => ({ message: "ok", event_id: 9 }));
 
     const repository = createExperimentRepository({
       createExperimentState,
+      retryRejectedExperimentState,
       getExperimentState,
       updateExperimentState: mock(async () => activeState),
       recordStepEvent,
     });
 
     await expect(repository.create()).resolves.toEqual(createdState);
+    await expect(repository.retryRejected(17)).resolves.toEqual(retriedState);
     await expect(repository.getActive()).resolves.toEqual(activeState);
     await expect(repository.recordStepEvent(7, 2, "STARTED")).resolves.toBeUndefined();
 
     expect(createExperimentState).toHaveBeenCalledTimes(1);
+    expect(retryRejectedExperimentState).toHaveBeenCalledWith(17);
     expect(getExperimentState).toHaveBeenCalledTimes(1);
     expect(recordStepEvent).toHaveBeenCalledWith(7, 2, "STARTED");
   });

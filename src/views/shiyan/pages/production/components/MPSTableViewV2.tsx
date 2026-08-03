@@ -4,7 +4,7 @@ import { useProductionPlan } from '../ProductionPlanContextV2';
 // 列的类型定义
 type ColumnKey =
   | 'period'  // 月份
-  | 'demand_forecast'  // 实际需求（需求预测结果）
+  | 'demand_forecast'  // 预测需求
   | 'safety_stock'  // 安全库存
   | 'forecast_quantity'  // 预测量（需求+安全库存，计算列）
   | 'planned_production'  // 投入量（计划生产）
@@ -35,13 +35,13 @@ const MPSTableViewV2: React.FC = () => {
 
   // 格式化数值显示
   const formatValue = (value: number | null): string => {
-    if (value === null) return '-';
+    if (value === null) return '未提供';
     return value.toLocaleString();
   };
 
   // 格式化百分比
   const formatPercent = (value: number | null): string => {
-    if (value === null) return '-';
+    if (value === null) return '未提供';
     if (value === 0) return '0.0%';
     return `${(value * 100).toFixed(1)}%`;
   };
@@ -52,7 +52,7 @@ const MPSTableViewV2: React.FC = () => {
   // 获取单元格样式
   const getCellStyle = (value: number | null, isHighlight: boolean = false, isNegative: boolean = false): string => {
     const base = 'py-3 px-4 text-right transition-colors duration-200';
-    if (value === null) return `${base} text-gray-300 bg-gray-50/50`;
+    if (value === null) return `${base} text-gray-600 bg-gray-50/50`;
     if (isNegative && value > 0) return `${base} font-semibold text-red-600 bg-red-50`;
     if (isHighlight) return `${base} font-semibold text-blue-700 bg-blue-50`;
     return `${base} text-gray-800 hover:bg-gray-50`;
@@ -61,7 +61,7 @@ const MPSTableViewV2: React.FC = () => {
   // 获取服务水平单元格样式
   const getServiceLevelStyle = (value: number | null): string => {
     const base = 'py-3 px-4 text-right font-semibold';
-    if (value === null) return `${base} text-gray-300 bg-gray-50/50`;
+    if (value === null) return `${base} text-gray-600 bg-gray-50/50`;
     if (value >= 0.99) return `${base} text-green-600 bg-green-50`;
     if (value >= 0.95) return `${base} text-yellow-600 bg-yellow-50`;
     return `${base} text-red-600 bg-red-50`;
@@ -70,7 +70,7 @@ const MPSTableViewV2: React.FC = () => {
   // 获取库存单元格样式
   const getInventoryStyle = (value: number | null): string => {
     const base = 'py-3 px-4 text-right';
-    if (value === null) return `${base} text-gray-300 bg-gray-50/50`;
+    if (value === null) return `${base} text-gray-600 bg-gray-50/50`;
     if (value > 500) return `${base} text-amber-700 bg-amber-50 font-medium`; // 高库存警告
     if (value === 0) return `${base} text-gray-500`;
     return `${base} text-gray-800`;
@@ -91,21 +91,26 @@ const MPSTableViewV2: React.FC = () => {
   const getColumnInfo = (column: ColumnKey): { title: string; subtitle?: string } => {
     const info: Record<ColumnKey, { title: string; subtitle?: string }> = {
       period: { title: '月份' },
-      demand_forecast: { title: '实际需求', subtitle: '需求预测结果' },
+      demand_forecast: { title: '预测需求', subtitle: '模型预测结果' },
       safety_stock: { title: '安全库存' },
       forecast_quantity: { title: '预测量', subtitle: '需求+安全库存' },
       planned_production: { title: '投入量', subtitle: '计划生产' },
       beginning_inventory: { title: '期初库存' },
       production_output: { title: '产出量' },
       ending_inventory: { title: '期末库存' },
-      stockout: { title: '缺货' },
-      service_level: { title: '服务水平' },
+      stockout: { title: '模拟缺货' },
+      service_level: { title: '模拟服务水平', subtitle: '计划内计算' },
     };
     return info[column] ?? { title: column };
   };
 
   return (
-    <div className="overflow-x-auto">
+    <div
+      className="overflow-x-auto"
+      role="region"
+      tabIndex={0}
+      aria-label="主生产计划表横向滚动区域"
+    >
       <table className="w-full text-sm border-collapse">
         <thead>
           <tr className="bg-gray-100">
@@ -122,7 +127,7 @@ const MPSTableViewV2: React.FC = () => {
                   }`}
                 >
                   <div>{title}</div>
-                  {subtitle && <div className="text-xs font-normal text-gray-500">{subtitle}</div>}
+                  {subtitle && <div className="text-xs font-normal text-gray-600">{subtitle}</div>}
                 </th>
               );
             })}
@@ -301,18 +306,18 @@ const MPSTableViewV2: React.FC = () => {
             // 显示占位符
             Array.from({ length: Math.max(0, state.forecastPeriods - 2) }).map((_, idx) => (
               <tr key={idx + 3} className="border-b border-gray-100">
-                {visibleColumns.map((column, colIdx) => {
+                {visibleColumns.map((column, _colIdx) => {
                   const isFirstColumn = column === 'period';
                   return (
                     <td
                       key={column}
-                      className={`py-3 px-4 text-gray-300 bg-gray-50 ${
+                      className={`py-3 px-4 text-gray-600 bg-gray-50 ${
                         column === 'period' ? 'text-left' : 'text-center'
                       } ${
                         isFirstColumn ? 'sticky left-0 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.05)]' : ''
                       }`}
                     >
-                      {column === 'period' ? `期 ${idx + 3}` : '?'}
+                      {column === 'period' ? `期 ${idx + 3}` : '待计算'}
                     </td>
                   );
                 })}

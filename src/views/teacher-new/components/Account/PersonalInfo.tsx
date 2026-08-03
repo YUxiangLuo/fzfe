@@ -167,7 +167,7 @@ const PersonalInfo: React.FC = () => {
     return (
         <div>
             <div style={{ marginBottom: 24 }}>
-                <Title level={3} style={{ marginBottom: 4 }}>个人信息管理</Title>
+                <Title level={2} style={{ marginBottom: 4, fontSize: 24 }}>个人信息管理</Title>
                 <Text type="secondary">管理您的个人资料和基本信息</Text>
             </div>
 
@@ -175,7 +175,7 @@ const PersonalInfo: React.FC = () => {
             <Card
                 title={
                     <span>
-                        <UserOutlined style={{ marginRight: 8, color: '#1890ff' }} />
+                        <UserOutlined style={{ marginRight: 8, color: '#0958d9' }} />
                         基本信息
                     </span>
                 }
@@ -208,7 +208,7 @@ const PersonalInfo: React.FC = () => {
             <Card
                 title={
                     <span>
-                        <BookOutlined style={{ marginRight: 8, color: '#52c41a' }} />
+                        <BookOutlined style={{ marginRight: 8, color: '#237804' }} />
                         管理的班级
                     </span>
                 }
@@ -232,7 +232,7 @@ const PersonalInfo: React.FC = () => {
                                     <div>
                                         <Text strong>{cls.class_name}</Text>
                                     </div>
-                                    <Tag color="blue" style={{ marginTop: 8 }}>{cls.class_code}</Tag>
+                                    <Tag color="#0958d9" variant="solid" style={{ marginTop: 8 }}>{cls.class_code}</Tag>
                                 </Card>
                             </List.Item>
                         )}
@@ -244,7 +244,7 @@ const PersonalInfo: React.FC = () => {
             <Card
                 title={
                     <span>
-                        <LockOutlined style={{ marginRight: 8, color: '#ff4d4f' }} />
+                        <LockOutlined style={{ marginRight: 8, color: '#cf1322' }} />
                         修改密码
                     </span>
                 }

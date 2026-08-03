@@ -1,19 +1,13 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import {
   Target,
   BarChart3,
   ChevronLeft,
   ChevronRight,
-  TrendingUp,
-  Users,
-  Lightbulb,
   Award,
-  AlertCircle,
   CheckCircle2,
   Factory,
-  Boxes,
-  Briefcase,
 } from 'lucide-react';
 
 const ProductionRoleIntroduction: React.FC = () => {
@@ -74,18 +68,18 @@ const ProductionRoleIntroduction: React.FC = () => {
                   <div className="flex items-start gap-3">
                     <CheckCircle2 className="w-5 h-5 text-indigo-600 flex-shrink-0 mt-0.5" />
                     <div>
-                      <p className="text-sm text-indigo-900 font-medium">库存控制优化</p>
+                      <p className="text-sm text-indigo-900 font-medium">库存与风险权衡</p>
                       <p className="text-xs text-indigo-700 mt-1">
-                        设定安全库存，防止缺货；控制库存成本，避免积压
+                        设定库存缓冲，比较缺货风险、积压风险和库存成本
                       </p>
                     </div>
                   </div>
                   <div className="flex items-start gap-3">
                     <CheckCircle2 className="w-5 h-5 text-indigo-600 flex-shrink-0 mt-0.5" />
                     <div>
-                      <p className="text-sm text-indigo-900 font-medium">服务水平保障</p>
+                      <p className="text-sm text-indigo-900 font-medium">服务目标规划</p>
                       <p className="text-xs text-indigo-700 mt-1">
-                        确保按时交付率，满足客户需求，提升客户满意度
+                        设定服务目标并持续复核真实交付表现与客户需求
                       </p>
                     </div>
                   </div>
@@ -126,10 +120,10 @@ const ProductionRoleIntroduction: React.FC = () => {
                   </div>
                   <div className="bg-white/60 rounded-lg p-3 border border-pink-200">
                     <p className="text-sm text-pink-900 font-semibold mb-2">
-                      场景3：服务水平权衡
+                      场景3：目标服务水平权衡
                     </p>
                     <p className="text-xs text-gray-700">
-                      高端产品提高服务水平至98%，普通产品保持90%，实现差异化库存策略
+                      高端产品把目标服务水平提高到 99%，普通产品保持 90%，实现差异化库存策略
                     </p>
                   </div>
                 </div>
@@ -163,7 +157,7 @@ const ProductionRoleIntroduction: React.FC = () => {
                     <div className="flex-1">
                       <h4 className="font-semibold text-purple-900 text-sm mb-1">生产变量计算</h4>
                       <p className="text-xs text-gray-700 leading-relaxed">
-                        学习如何计算期初库存和缺货量，掌握库存动态变化
+                        学习如何计算期初库存和模拟缺货量，掌握库存动态变化
                       </p>
                     </div>
                   </div>
@@ -172,9 +166,9 @@ const ProductionRoleIntroduction: React.FC = () => {
                       3
                     </div>
                     <div className="flex-1">
-                      <h4 className="font-semibold text-purple-900 text-sm mb-1">服务水平评估</h4>
+                      <h4 className="font-semibold text-purple-900 text-sm mb-1">模拟服务水平评估</h4>
                       <p className="text-xs text-gray-700 leading-relaxed">
-                        基于需求与缺货计算服务水平，判断计划是否满足目标
+                        基于预测需求与模拟缺货量计算计划内模拟服务水平，比较它与目标服务水平的差距
                       </p>
                     </div>
                   </div>

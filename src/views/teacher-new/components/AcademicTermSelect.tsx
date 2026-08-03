@@ -24,14 +24,15 @@ const AcademicTermSelect: React.FC<AcademicTermSelectProps> = ({
     width = 220,
 }) => {
     return (
-        <Space>
+        <Space className="teacher-academic-term-select">
             <Text strong>学年/学期</Text>
             <Select
+                aria-label="选择学年学期"
                 value={value ?? undefined}
                 onChange={onChange}
                 loading={loading}
                 size={size}
-                style={{ width }}
+                style={{ width, maxWidth: '100%' }}
                 placeholder="请选择学年/学期"
                 options={terms.map((term) => ({
                     value: term.term_id,

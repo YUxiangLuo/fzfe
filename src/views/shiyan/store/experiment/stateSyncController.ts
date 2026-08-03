@@ -5,6 +5,7 @@ export interface UpdateStateOptions {
   forceSync?: boolean;
   skipSync?: boolean;
   throwOnSyncError?: boolean;
+  includeUnchangedFields?: ReadonlyArray<keyof ExperimentState>;
 }
 
 export interface ExperimentStateSyncController {
@@ -43,10 +44,12 @@ const buildChangedPatch = (
   previousState: ExperimentState,
   nextState: ExperimentState,
   requestedUpdates: Partial<ExperimentState>,
+  includeUnchangedFields: ReadonlyArray<keyof ExperimentState> = [],
 ): Partial<ExperimentState> => {
   const patch: Partial<ExperimentState> = {};
+  const includedFields = new Set<keyof ExperimentState>(includeUnchangedFields);
   for (const key of Object.keys(requestedUpdates) as Array<keyof ExperimentState>) {
-    if (!valuesEqual(previousState[key], nextState[key])) {
+    if (includedFields.has(key) || !valuesEqual(previousState[key], nextState[key])) {
       (patch as Record<string, unknown>)[key] = nextState[key];
     }
   }
@@ -78,7 +81,7 @@ const shouldSyncState = (
   return !skipSync && (forceSync || stepCompleted || experimentCompleted || experimentInitialized);
 };
 
-const didProductSelectionChange = (
+export const didProductSelectionChange = (
   previousState: ExperimentState,
   nextState: ExperimentState,
 ) => {
@@ -97,6 +100,7 @@ export const createExperimentStateSyncController = ({
   onSyncSuccess,
   onSyncError,
   onIgnoreStaleResponse,
+  onIgnoreStaleAttemptResponse = () => {},
   onRemoteProductSelectionChanged,
   onCompletedStepRecordError,
 }: {
@@ -107,6 +111,10 @@ export const createExperimentStateSyncController = ({
   onSyncSuccess: () => void;
   onSyncError: (error: unknown) => void;
   onIgnoreStaleResponse: (responseVersion: number, latestVersion: number) => void;
+  onIgnoreStaleAttemptResponse?: (
+    responseExperimentId: number,
+    latestExperimentId: number,
+  ) => void;
   onRemoteProductSelectionChanged: () => void;
   onCompletedStepRecordError: (step: number, error: unknown) => void;
 }): ExperimentStateSyncController => {
@@ -147,6 +155,25 @@ export const createExperimentStateSyncController = ({
       const { throwOnSyncError = false } = options;
       const previousState = getState();
       const incomingStateVersion = updates.state_version;
+      const incomingExperimentId = updates.experiment_id;
+      if (
+        options.skipSync
+        && typeof incomingExperimentId === "number"
+        && Number.isSafeInteger(incomingExperimentId)
+        && incomingExperimentId > 0
+        && typeof previousState.experiment_id === "number"
+        && Number.isSafeInteger(previousState.experiment_id)
+        && previousState.experiment_id > incomingExperimentId
+      ) {
+        // Experiment ids are auto-incrementing attempt order for one student.
+        // A delayed retry/create response must never move this browser from a
+        // newer descendant back to an older completed or superseded attempt.
+        onIgnoreStaleAttemptResponse(
+          incomingExperimentId,
+          previousState.experiment_id,
+        );
+        return;
+      }
       const targetsCurrentExperiment = updates.experiment_id === undefined
         || updates.experiment_id === previousState.experiment_id;
       if (
@@ -163,7 +190,12 @@ export const createExperimentStateSyncController = ({
 
       const currentUpdateVersion = ++stateUpdateVersion;
       const nextState = buildNextState(previousState, updates);
-      const changedPatch = buildChangedPatch(previousState, nextState, updates);
+      const changedPatch = buildChangedPatch(
+        previousState,
+        nextState,
+        updates,
+        options.includeUnchangedFields,
+      );
       if ((nextState.experiment_id ?? null) !== (previousState.experiment_id ?? null)) {
         resetCompletionTracking(nextState);
         confirmedServerState = nextState;
@@ -174,6 +206,10 @@ export const createExperimentStateSyncController = ({
 
       onLocalStateChange(previousState, nextState);
       setState(nextState);
+
+      if (options.skipSync && didProductSelectionChange(previousState, nextState)) {
+        onRemoteProductSelectionChanged();
+      }
 
       if (
         Object.keys(changedPatch).length === 0
@@ -207,7 +243,12 @@ export const createExperimentStateSyncController = ({
               throw error;
             }
             const rebasedState = buildNextState(latestState, changedPatch);
-            const rebasedPatch = buildChangedPatch(latestState, rebasedState, changedPatch);
+            const rebasedPatch = buildChangedPatch(
+              latestState,
+              rebasedState,
+              changedPatch,
+              options.includeUnchangedFields,
+            );
             serverState = await repository.save(
               latestState.experiment_id,
               rebasedPatch,

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { useExperiment } from '../contexts/ExperimentContext.zustand';
 import { FileText, Eye, Loader2, CheckCircle, X } from 'lucide-react';
 import { apiClient } from '../../../utils/apiClient';
@@ -21,6 +21,17 @@ import { PlanParameters } from './report_components/PlanParameters';
 import { PlanDecisionResults } from './report_components/PlanDecisionResults';
 import { CompletionModal, ReportPreviewModal, ValidationErrorModal } from './report_components/SubmissionModals';
 
+const REPORT_OBSERVABILITY_TIMEOUT_MS = 5_000;
+type ModelObservabilityMap = Record<string, Record<string, unknown>>;
+
+const fetchModelObservability = async (experimentId: number): Promise<ModelObservabilityMap> => {
+  const response = await apiClient.get<{ models?: ModelObservabilityMap }>(
+    `/models/experiments/${experimentId}/observability`,
+    { timeoutMs: REPORT_OBSERVABILITY_TIMEOUT_MS },
+  );
+  return response?.models ?? {};
+};
+
 const ExperimentReport: React.FC = () => {
   const { state, updateState, productSalesData } = useExperiment();
   const navigate = useNavigate();
@@ -34,6 +45,7 @@ const ExperimentReport: React.FC = () => {
   const [showValidationErrorModal, setShowValidationErrorModal] = useState(false);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [previewMarkdown, setPreviewMarkdown] = useState<string | null>(null);
+  const [modelObservability, setModelObservability] = useState<ModelObservabilityMap>({});
   const [countdown, setCountdown] = useState(8);
 
   const [dataAnalysis, setDataAnalysis] = useState('');
@@ -73,6 +85,24 @@ const ExperimentReport: React.FC = () => {
     void fetchUserInfo();
   }, []);
 
+  useEffect(() => {
+    setModelObservability({});
+    if (!state.experiment_id) return undefined;
+    let cancelled = false;
+    void fetchModelObservability(state.experiment_id)
+      .then((models) => {
+        if (!cancelled) setModelObservability(models);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          console.warn('读取模型可观测元数据失败，报告页面将使用降级说明:', error);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [state.experiment_id]);
+
   const analysisSetters: Record<string, React.Dispatch<React.SetStateAction<string>>> = {
     data: setDataAnalysis,
     comparison: setModelComparisonAnalysis,
@@ -93,30 +123,44 @@ const ExperimentReport: React.FC = () => {
   const getAnalysisValue = (key: string) => analysisValues[key as keyof ReportAnalysisValues] || '';
 
   const reportViewModel = useMemo(
-    () => buildReportViewModel(state, productSalesData),
-    [productSalesData, state],
+    () => buildReportViewModel(state, productSalesData, modelObservability),
+    [modelObservability, productSalesData, state],
   );
 
-  const buildCurrentReportMarkdown = (quizResults: ReportQuizResults) => buildExperimentReportMarkdown({
+  const buildCurrentReportMarkdown = (
+    quizResults: ReportQuizResults,
+    modelObservability: Record<string, Record<string, unknown>>,
+  ) => buildExperimentReportMarkdown({
     state,
     userInfo,
     analyses: analysisValues,
-    viewModel: reportViewModel,
+    viewModel: buildReportViewModel(state, productSalesData, modelObservability),
     quizResults,
   });
 
-  const fetchQuizResults = async (): Promise<ReportQuizResults> => {
+  const fetchPreviewEvidence = async (): Promise<{
+    quizResults: ReportQuizResults;
+    modelObservability: Record<string, Record<string, unknown>>;
+  }> => {
     if (!state.experiment_id) {
       throw new Error('实验ID不存在，无法生成报告预览');
     }
 
     const query = `experiment_id=${encodeURIComponent(String(state.experiment_id))}`;
-    const [model, plan] = await Promise.all([
+    const [model, plan, observabilityResponse] = await Promise.all([
       apiClient.get<ReportQuizResults['model']>(`/quizzes/model/results?${query}`),
       apiClient.get<ReportQuizResults['plan']>(`/quizzes/plan/results?${query}`),
+      fetchModelObservability(state.experiment_id)
+        .catch((error) => {
+          console.warn('读取模型可观测元数据失败，报告将使用降级说明:', error);
+          return modelObservability;
+        }),
     ]);
 
-    return { model, plan };
+    return {
+      quizResults: { model, plan },
+      modelObservability: observabilityResponse,
+    };
   };
 
   const handlePreview = async () => {
@@ -134,8 +178,9 @@ const ExperimentReport: React.FC = () => {
     setIsPreparingPreview(true);
     setSubmitError(null);
     try {
-      const quizResults = await fetchQuizResults();
-      setPreviewMarkdown(buildCurrentReportMarkdown(quizResults));
+      const { quizResults, modelObservability: refreshedObservability } = await fetchPreviewEvidence();
+      setModelObservability(refreshedObservability);
+      setPreviewMarkdown(buildCurrentReportMarkdown(quizResults, refreshedObservability));
       setShowPreviewModal(true);
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : '生成报告预览失败，请重试');
@@ -184,8 +229,11 @@ const ExperimentReport: React.FC = () => {
     clearSessionAndRedirect();
   };
 
-  const renderValue = (value: string | number | null | undefined) => {
-    return value ?? <span className="text-gray-400">N/A</span>;
+  const renderValue = (
+    value: string | number | null | undefined,
+    emptyLabel = '未设置',
+  ) => {
+    return value ?? <span className="text-gray-400">{emptyLabel}</span>;
   };
 
   return (
@@ -225,6 +273,7 @@ const ExperimentReport: React.FC = () => {
           />
           <ModelComparison
             allModels={reportViewModel.allModels}
+            baselineEvaluation={reportViewModel.baselineEvaluation}
             getAnalysisValue={getAnalysisValue}
             getAnalysisSetter={getAnalysisSetter}
             isSubmitting={isSubmitting}
@@ -233,6 +282,7 @@ const ExperimentReport: React.FC = () => {
           <BestModelSelection
             state={state}
             bestModelMetrics={reportViewModel.bestModelMetrics}
+            baselineEvaluation={reportViewModel.baselineEvaluation}
             getAnalysisValue={getAnalysisValue}
             getAnalysisSetter={getAnalysisSetter}
             isSubmitting={isSubmitting}

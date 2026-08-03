@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
+    App as AntdApp,
     Table,
     Button,
     Space,
@@ -7,7 +8,6 @@ import {
     Form,
     Input,
     Upload,
-    message,
     Card,
     Typography,
     Tag,
@@ -27,15 +27,17 @@ import type { User } from "../types";
 import { apiClient } from "../../../utils/apiClient";
 import { getSessionUser } from "../../../utils/session";
 import { validatePassword } from "../utils/validation";
+import { formatAdminDateTime } from "../utils/dateTime";
+import { buildUserDeletionWarning } from "../utils/deletionWarnings";
 
 const { Title, Text } = Typography;
 const { Search } = Input;
 
-const roleColors: Record<string, string> = {
-    admin: "red",
-    teacher: "blue",
-    assistant: "cyan",
-    student: "green",
+const roleTagStyles: Record<string, React.CSSProperties> = {
+    admin: { color: "#a8071a", background: "#fff1f0", borderColor: "#ffa39e" },
+    teacher: { color: "#0958d9", background: "#e6f4ff", borderColor: "#91caff" },
+    assistant: { color: "#006d75", background: "#e6fffb", borderColor: "#87e8de" },
+    student: { color: "#237804", background: "#f6ffed", borderColor: "#b7eb8f" },
 };
 
 const roleLabels: Record<string, string> = {
@@ -53,7 +55,7 @@ const validatePasswordRule = (_: unknown, value: string) => {
         : Promise.reject(new Error(result.error || '密码格式不正确'));
 };
 
-const UserFormFields = (
+const renderUserFormFields = () => (
     <>
         <Form.Item name="username" label="用户名" rules={[{ required: true, message: '请输入用户名' }]}>
             <Input />
@@ -99,12 +101,14 @@ const buildBatchTemplate = (type: 'teacher' | 'assistant') => {
 };
 
 const UserManagement: React.FC = () => {
+    const { message, modal } = AntdApp.useApp();
     const [users, setUsers] = useState<User[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [pagination, setPagination] = useState({ current: 1, pageSize: 10, total: 0 });
     const [currentAdminId, setCurrentAdminId] = useState<number | null>(null);
     const [searchTerm, setSearchTerm] = useState("");
     const fetchRequestIdRef = useRef(0);
+    const isMountedRef = useRef(true);
 
     const [passwordModalOpen, setPasswordModalOpen] = useState(false);
     const [selectedUser, setSelectedUser] = useState<User | null>(null);
@@ -125,14 +129,17 @@ const UserManagement: React.FC = () => {
     const [bulkDeleteLoading, setBulkDeleteLoading] = useState(false);
 
     const fetchUsers = useCallback(async (page: number, pageSize: number, query: string) => {
+        if (!isMountedRef.current) return;
         const requestId = ++fetchRequestIdRef.current;
         setIsLoading(true);
+        setSelectedUserIds([]);
+        setSelectedUsers([]);
         try {
             const endpoint = query
                 ? `/users/search?q=${encodeURIComponent(query)}&page=${page}&limit=${pageSize}`
                 : `/users?page=${page}&limit=${pageSize}`;
             const response = await apiClient.get(endpoint);
-            if (requestId !== fetchRequestIdRef.current) return;
+            if (!isMountedRef.current || requestId !== fetchRequestIdRef.current) return;
 
             const fetchedUsers = Array.isArray(response)
                 ? response
@@ -147,20 +154,29 @@ const UserManagement: React.FC = () => {
                 total: serverPagination?.totalItems ?? fetchedUsers.length,
             }));
         } catch (err: any) {
-            if (requestId !== fetchRequestIdRef.current) return;
+            if (!isMountedRef.current || requestId !== fetchRequestIdRef.current) return;
+            setUsers([]);
+            setSelectedUserIds([]);
+            setSelectedUsers([]);
+            setPagination((prev) => ({ ...prev, total: 0 }));
             message.error(err.message || "获取用户数据失败");
         } finally {
-            if (requestId === fetchRequestIdRef.current) {
+            if (isMountedRef.current && requestId === fetchRequestIdRef.current) {
                 setIsLoading(false);
             }
         }
     }, []);
 
     useEffect(() => {
+        isMountedRef.current = true;
         const currentUser = getSessionUser();
         if (currentUser) {
             setCurrentAdminId(currentUser.sub);
         }
+        return () => {
+            isMountedRef.current = false;
+            fetchRequestIdRef.current += 1;
+        };
     }, []);
 
     useEffect(() => {
@@ -177,6 +193,7 @@ const UserManagement: React.FC = () => {
     };
 
     const refreshUsersAfterDelete = async (deletedCount: number) => {
+        if (!isMountedRef.current) return;
         const remainingTotal = Math.max(pagination.total - deletedCount, 0);
         const shouldBackPage =
             pagination.current > 1 &&
@@ -196,54 +213,65 @@ const UserManagement: React.FC = () => {
     };
 
     const handleDelete = (user: User) => {
-        Modal.confirm({
+        const consequenceWarning = buildUserDeletionWarning([user.role]);
+        modal.confirm({
             title: '确认删除',
-            content: `确定要删除用户 "${user.full_name}" 吗？此操作不可恢复。`,
+            content: `确定要删除用户 "${user.full_name}" 吗？${consequenceWarning}此操作不可恢复。`,
             okText: '删除',
             okType: 'danger',
             cancelText: '取消',
             onOk: async () => {
+                if (!isMountedRef.current) return;
                 try {
                     await apiClient.delete(`/users/${user.user_id}`);
+                    if (!isMountedRef.current) return;
                     message.success('用户删除成功');
                     await refreshUsersAfterDelete(1);
                 } catch (err: any) {
-                    message.error(`删除失败: ${err.message}`);
+                    if (isMountedRef.current) message.error(`删除失败: ${err.message}`);
                 }
             },
         });
     };
 
     const handleBulkDelete = () => {
-        if (selectedUserIds.length === 0) {
-            message.warning('请先选择要删除的用户');
+        if (isLoading || selectedUserIds.length === 0) {
+            message.warning(isLoading ? '用户列表正在刷新，请稍后重新选择' : '请先选择要删除的用户');
             return;
         }
 
+        const selectionRequestId = fetchRequestIdRef.current;
         const userNames = selectedUsers.slice(0, 5).map((user) => user.full_name).join('、');
         const extraCount = selectedUsers.length > 5 ? ` 等 ${selectedUsers.length} 个用户` : '';
+        const consequenceWarning = buildUserDeletionWarning(selectedUsers.map((user) => user.role));
 
-        Modal.confirm({
+        modal.confirm({
             title: '确认批量删除',
-            content: `确定要删除已选中的 ${selectedUserIds.length} 个用户吗？${userNames ? `包括：${userNames}${extraCount}。` : ''}此操作不可恢复。`,
+            content: `确定要删除已选中的 ${selectedUserIds.length} 个用户吗？${userNames ? `包括：${userNames}${extraCount}。` : ''}${consequenceWarning}此操作不可恢复。`,
             okText: '批量删除',
             okType: 'danger',
             cancelText: '取消',
             onOk: async () => {
+                if (!isMountedRef.current) return;
+                if (selectionRequestId !== fetchRequestIdRef.current) {
+                    message.warning('用户列表已更新，请重新选择要删除的用户');
+                    return;
+                }
                 setBulkDeleteLoading(true);
                 try {
                     const deletedUserIds = [...selectedUserIds];
                     await apiClient.delete('/users', {
                         body: JSON.stringify({ userIds: deletedUserIds }),
                     });
+                    if (!isMountedRef.current) return;
                     message.success(`已成功删除 ${deletedUserIds.length} 个用户`);
                     setSelectedUserIds([]);
                     setSelectedUsers([]);
                     await refreshUsersAfterDelete(deletedUserIds.length);
                 } catch (err: any) {
-                    message.error(`批量删除失败: ${err.message}`);
+                    if (isMountedRef.current) message.error(`批量删除失败: ${err.message}`);
                 } finally {
-                    setBulkDeleteLoading(false);
+                    if (isMountedRef.current) setBulkDeleteLoading(false);
                 }
             },
         });
@@ -255,36 +283,39 @@ const UserManagement: React.FC = () => {
             await apiClient.put(`/users/${selectedUser.user_id}/password`, {
                 newPassword: values.newPassword.trim(),
             });
+            if (!isMountedRef.current) return;
             message.success(`已成功为用户 ${selectedUser.full_name} 重置密码`);
             setPasswordModalOpen(false);
             passwordForm.resetFields();
             setSelectedUser(null);
         } catch (err: any) {
-            message.error(`密码重置失败: ${err.message}`);
+            if (isMountedRef.current) message.error(`密码重置失败: ${err.message}`);
         }
     };
 
     const handleCreateTeacher = async (values: any) => {
         try {
             await apiClient.post("/users/teachers", values);
+            if (!isMountedRef.current) return;
             message.success('教师添加成功');
             setAddTeacherModalOpen(false);
             teacherForm.resetFields();
-            fetchUsers(pagination.current, pagination.pageSize, searchTerm);
+            void fetchUsers(pagination.current, pagination.pageSize, searchTerm);
         } catch (err: any) {
-            message.error(`添加教师失败: ${err.message}`);
+            if (isMountedRef.current) message.error(`添加教师失败: ${err.message}`);
         }
     };
 
     const handleCreateAssistant = async (values: any) => {
         try {
             await apiClient.post("/users/assistants", values);
+            if (!isMountedRef.current) return;
             message.success('助教添加成功');
             setAddAssistantModalOpen(false);
             assistantForm.resetFields();
-            fetchUsers(pagination.current, pagination.pageSize, searchTerm);
+            void fetchUsers(pagination.current, pagination.pageSize, searchTerm);
         } catch (err: any) {
-            message.error(`添加助教失败: ${err.message}`);
+            if (isMountedRef.current) message.error(`添加助教失败: ${err.message}`);
         }
     };
 
@@ -307,14 +338,15 @@ const UserManagement: React.FC = () => {
 
         try {
             await apiClient.postFormData(endpoint, formData);
+            if (!isMountedRef.current) return;
             message.success(`批量添加${batchType === 'teacher' ? '教师' : '助教'}成功`);
             setBatchModalOpen(false);
             setFileList([]);
-            fetchUsers(pagination.current, pagination.pageSize, searchTerm);
+            void fetchUsers(pagination.current, pagination.pageSize, searchTerm);
         } catch (err: any) {
-            message.error(`批量添加失败: ${err.message}`);
+            if (isMountedRef.current) message.error(`批量添加失败: ${err.message}`);
         } finally {
-            setBatchLoading(false);
+            if (isMountedRef.current) setBatchLoading(false);
         }
     };
 
@@ -349,7 +381,7 @@ const UserManagement: React.FC = () => {
             render: (role: string) => {
                 const roleKey = role.toLowerCase();
                 return (
-                    <Tag color={roleColors[roleKey]}>{roleLabels[roleKey]}</Tag>
+                    <Tag style={roleTagStyles[roleKey]}>{roleLabels[roleKey] ?? role}</Tag>
                 );
             }
         },
@@ -362,7 +394,7 @@ const UserManagement: React.FC = () => {
             title: '注册时间',
             dataIndex: 'created_at',
             key: 'created_at',
-            render: (text: string) => text ? new Date(text).toLocaleString() : '-',
+            render: (text: string) => formatAdminDateTime(text),
         },
         {
             title: '操作',
@@ -407,6 +439,9 @@ const UserManagement: React.FC = () => {
         getCheckboxProps: (record) => ({
             disabled: record.user_id === currentAdminId,
             name: record.username,
+            "aria-label": record.user_id === currentAdminId
+                ? `当前管理员 ${record.username} 不可选择`
+                : `选择用户 ${record.username}`,
         }),
     };
 
@@ -425,9 +460,9 @@ const UserManagement: React.FC = () => {
 
     return (
         <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
                 <div>
-                    <Title level={3} style={{ marginBottom: 0 }}>用户列表</Title>
+                    <Title level={2} style={{ marginBottom: 0 }}>用户列表</Title>
                     <Text type="secondary">查看系统用户，并支持新增、重置密码与删除操作</Text>
                 </div>
                 <Space wrap>
@@ -435,7 +470,7 @@ const UserManagement: React.FC = () => {
                     <Button onClick={() => { setBatchType('teacher'); setBatchModalOpen(true); }} icon={<UploadOutlined />}>批量添加教师</Button>
                     <Button onClick={() => setAddAssistantModalOpen(true)} icon={<EditOutlined />}>添加助教</Button>
                     <Button onClick={() => { setBatchType('assistant'); setBatchModalOpen(true); }} icon={<UploadOutlined />}>批量添加助教</Button>
-                    <Button danger icon={<DeleteOutlined />} disabled={selectedUserIds.length === 0} loading={bulkDeleteLoading} onClick={handleBulkDelete}>
+                    <Button danger icon={<DeleteOutlined />} disabled={isLoading || selectedUserIds.length === 0} loading={bulkDeleteLoading} onClick={handleBulkDelete}>
                         批量删除用户
                     </Button>
                 </Space>
@@ -461,6 +496,7 @@ const UserManagement: React.FC = () => {
                     loading={isLoading}
                     pagination={pagination}
                     onChange={handleTableChange}
+                    scroll={{ x: 900 }}
                 />
             </Card>
 
@@ -470,8 +506,14 @@ const UserManagement: React.FC = () => {
                 open={passwordModalOpen}
                 onCancel={() => { setPasswordModalOpen(false); setSelectedUser(null); passwordForm.resetFields(); }}
                 onOk={() => passwordForm.submit()}
+                destroyOnHidden
             >
-                <Form form={passwordForm} layout="vertical" onFinish={handlePasswordReset}>
+                <Form
+                    name="admin_user_password_reset"
+                    form={passwordForm}
+                    layout="vertical"
+                    onFinish={handlePasswordReset}
+                >
                     <Form.Item
                         name="newPassword"
                         label="新密码"
@@ -510,8 +552,8 @@ const UserManagement: React.FC = () => {
                 onCancel={() => { setAddTeacherModalOpen(false); teacherForm.resetFields(); }}
                 onOk={() => teacherForm.submit()}
             >
-                <Form form={teacherForm} layout="vertical" onFinish={handleCreateTeacher}>
-                    {UserFormFields}
+                <Form name="addTeacher" form={teacherForm} layout="vertical" onFinish={handleCreateTeacher}>
+                    {renderUserFormFields()}
                 </Form>
             </Modal>
 
@@ -522,8 +564,8 @@ const UserManagement: React.FC = () => {
                 onCancel={() => { setAddAssistantModalOpen(false); assistantForm.resetFields(); }}
                 onOk={() => assistantForm.submit()}
             >
-                <Form form={assistantForm} layout="vertical" onFinish={handleCreateAssistant}>
-                    {UserFormFields}
+                <Form name="addAssistant" form={assistantForm} layout="vertical" onFinish={handleCreateAssistant}>
+                    {renderUserFormFields()}
                 </Form>
             </Modal>
 
@@ -536,7 +578,7 @@ const UserManagement: React.FC = () => {
                 confirmLoading={batchLoading}
             >
                 <Alert
-                    message="CSV 字段说明"
+                    title="CSV 字段说明"
                     description={
                         <Space direction="vertical" size={8} style={{ width: '100%', lineHeight: 1.6 }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>

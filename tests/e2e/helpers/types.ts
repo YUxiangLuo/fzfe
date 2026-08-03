@@ -58,8 +58,14 @@ export interface TeacherClassSummary {
 export interface GradeSummaryRow {
   username: string;
   full_name: string;
+  experiment_id?: number | null;
+  exp_flow_score?: number | null;
+  knowledge_test?: number | null;
+  model_quality?: number | null;
+  report_quality?: number | null;
   final_score: number | null;
   report_status?: string | null;
+  exp_flow_breakdown?: GradeBreakdownEntry[] | null;
 }
 
 // ===== Experiment Types =====
@@ -70,7 +76,7 @@ export interface ExperimentReport {
   full_name: string;
   report_id: number | null;
   experiment_id: number | null;
-  status?: "submitted" | "graded" | "rejected";
+  status?: "submitted" | "graded" | "rejected" | "redo_in_progress";
   submitted_at: string | null;
   pdf_file_path: string | null;
   grade: number | null;
@@ -123,7 +129,7 @@ export interface StudentGradeOverview {
   knowledge_test: number | null;
   report_quality: number | null;
   final_score: number | null;
-  report_status?: "submitted" | "graded" | "rejected" | null;
+  report_status?: "submitted" | "graded" | "rejected" | "redo_in_progress" | null;
   report_feedback?: string | null;
   exp_flow_breakdown?: GradeBreakdownEntry[] | null;
   final_score_breakdown?: FinalScoreBreakdown | null;

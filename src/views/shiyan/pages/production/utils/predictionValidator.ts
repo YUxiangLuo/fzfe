@@ -7,17 +7,21 @@
  * - 提供清晰的警告信息
  */
 
-import type { ProductionPredictionPoint } from '../ProductionPlanContextV2';
+import type {
+  ProductionPredictionPoint,
+  WritableProductionPredictionPoint,
+} from '../../../store/experiment/types';
+import { getPredictionIntervalContractVersion } from '../../../utils/predictionInterval';
 
 const UNCERTAINTY_REASON_LABELS: Record<string, string> = {
   first_difference_scale: '可用残差不足，改用训练序列一阶差分尺度',
-  first_difference_rms_floor: '差分波动接近零但存在稳定趋势，改用一阶差分均方根作为保守尺度',
-  insufficient_residuals: '残差和差分样本不足，改用保守的基准波动',
-  nonfinite_scale: '估计尺度无效，改用保守的基准波动',
+  first_difference_rms_floor: '差分波动接近零但存在稳定趋势，改用一阶差分均方根作为启发式尺度',
+  insufficient_residuals: '残差和差分样本不足，改用启发式基准波动',
+  nonfinite_scale: '估计尺度无效，改用启发式基准波动',
 };
 
 export const describeUncertaintyReason = (reason: string): string =>
-  UNCERTAINTY_REASON_LABELS[reason] ?? reason;
+  UNCERTAINTY_REASON_LABELS[reason] ?? '未提供可解释的回退原因';
 
 export interface UncertaintyAuditPoint {
   uncertainty_source?: 'model' | 'empirical' | 'fallback';
@@ -50,19 +54,39 @@ export const summarizeFallbackUncertainty = (
  * @param predictions - 预测数据数组
  * @returns 验证后的数据和汇总警告
  */
-export const validatePredictions = (
-  predictions: unknown,
-): {
-  validatedData: ProductionPredictionPoint[];
+interface PredictionValidationResult<TPrediction extends ProductionPredictionPoint> {
+  validatedData: TPrediction[];
   allWarnings: string[];
-  hasModifications: boolean;
-} => {
+}
+
+interface CurrentPredictionValidationOptions {
+  allowHistoricalMinimalV1?: false;
+}
+
+interface HistoricalPredictionValidationOptions {
+  allowHistoricalMinimalV1: true;
+}
+
+export function validatePredictions(
+  predictions: unknown,
+  options?: CurrentPredictionValidationOptions,
+): PredictionValidationResult<WritableProductionPredictionPoint>;
+export function validatePredictions(
+  predictions: unknown,
+  options: HistoricalPredictionValidationOptions,
+): PredictionValidationResult<ProductionPredictionPoint>;
+export function validatePredictions(
+  predictions: unknown,
+  options: CurrentPredictionValidationOptions | HistoricalPredictionValidationOptions = {},
+): PredictionValidationResult<ProductionPredictionPoint> {
   if (!Array.isArray(predictions)) {
     throw new Error('预测数据格式无效：预测结果必须为数组');
   }
 
+  const allowHistoricalMinimalV1 = options.allowHistoricalMinimalV1 === true;
   const allWarnings: string[] = [];
-  let hasModifications = false;
+  let hasLegacyPrediction = false;
+  const intervalVersions = new Set<'v1' | 'v2'>();
 
   const validatedData = predictions.map((pred, index) => {
     if (typeof pred !== 'object' || pred === null || Array.isArray(pred)) {
@@ -79,6 +103,24 @@ export const validatePredictions = (
 
     const prediction = point.prediction;
     const stdDev = point.std_dev;
+    const intervalContractVersion = getPredictionIntervalContractVersion(point);
+    if (intervalContractVersion === 'invalid') {
+      throw new Error(`预测数据格式无效：第 ${index + 1} 期区间元数据不完整或无效`);
+    }
+    intervalVersions.add(intervalContractVersion);
+
+    if (allowHistoricalMinimalV1 && intervalContractVersion === 'v1') {
+      if (prediction < 0) {
+        throw new Error(`预测数据格式无效：第 ${index + 1} 期历史 prediction 必须是非负有限数字`);
+      }
+      hasLegacyPrediction = true;
+      return {
+        ...point,
+        prediction,
+        std_dev: stdDev,
+      } as ProductionPredictionPoint;
+    }
+
     if (
       typeof point.upper_error_p99 !== 'number'
       || !Number.isFinite(point.upper_error_p99)
@@ -89,6 +131,8 @@ export const validatePredictions = (
 
     const uncertaintySource = point.uncertainty_source;
     const uncertaintyReason = point.uncertainty_reason;
+    const calibrationSource = point.calibration_source;
+    const biasDiagnosticSource = point.bias_diagnostic_source;
     if (
       !['model', 'empirical', 'fallback'].includes(String(uncertaintySource))
     ) {
@@ -96,6 +140,16 @@ export const validatePredictions = (
     }
     if (uncertaintyReason !== undefined && typeof uncertaintyReason !== 'string') {
       throw new Error(`预测数据格式无效：第 ${index + 1} 期 uncertainty_reason 无效`);
+    }
+    if (calibrationSource !== undefined && (
+      typeof calibrationSource !== 'string' || calibrationSource.length === 0
+    )) {
+      throw new Error(`预测数据格式无效：第 ${index + 1} 期 calibration_source 无效`);
+    }
+    if (biasDiagnosticSource !== undefined && biasDiagnosticSource !== null && (
+      typeof biasDiagnosticSource !== 'string' || biasDiagnosticSource.length === 0
+    )) {
+      throw new Error(`预测数据格式无效：第 ${index + 1} 期 bias_diagnostic_source 无效`);
     }
     const hasValidCalibrationDiagnostics = (
       point.calibration_mean_error === null
@@ -112,31 +166,63 @@ export const validatePredictions = (
         `预测数据格式无效：第 ${index + 1} 期偏差诊断必须同时为有效均值与样本数，或同时为 null`,
       );
     }
-    if (uncertaintySource === 'fallback') {
-      allWarnings.push(
-        `第 ${index + 1} 期误差区间与安全库存标准差使用回退估计${uncertaintyReason ? `（${describeUncertaintyReason(uncertaintyReason)}）` : ''}；安全库存应结合业务经验复核`,
-      );
-    }
+    // A complete v1 core is writable during the rolling upgrade. Minimal v1
+    // history returned above never reaches this branch, so it remains read-only.
+    // Fallback uncertainty is reported by ProductionForecastAssumptionNote,
+    // which both callers render and which aggregates the periods and reasons.
+    // Repeating it per period here produced a second, unrendered copy.
     let normalizedPrediction = prediction;
 
     if (normalizedPrediction < 0) {
-      allWarnings.push(`期 ${index + 1} 的prediction为负数: ${normalizedPrediction}，已修正为0`);
+      allWarnings.push(`第${index + 1}期的预测需求为负数（${normalizedPrediction}），已修正为 0`);
       normalizedPrediction = 0;
-      hasModifications = true;
     }
 
-    return {
+    const predictionCore = {
       prediction: normalizedPrediction,
       std_dev: stdDev,
       upper_error_p99: point.upper_error_p99,
-      uncertainty_source: uncertaintySource as ProductionPredictionPoint['uncertainty_source'],
+      uncertainty_source: uncertaintySource as WritableProductionPredictionPoint['uncertainty_source'],
       calibration_mean_error: point.calibration_mean_error as number | null,
       calibration_count: point.calibration_count as number | null,
       ...(typeof uncertaintyReason === 'string'
         ? { uncertainty_reason: uncertaintyReason }
         : {}),
+      ...(typeof calibrationSource === 'string'
+        ? { calibration_source: calibrationSource }
+        : {}),
+      ...(typeof biasDiagnosticSource === 'string'
+        ? { bias_diagnostic_source: biasDiagnosticSource }
+        : biasDiagnosticSource === null
+          ? { bias_diagnostic_source: null }
+          : {}),
     };
+    if (intervalContractVersion === 'v1') {
+      hasLegacyPrediction = true;
+      return predictionCore as WritableProductionPredictionPoint;
+    }
+    return {
+      ...predictionCore,
+      interval_lower: point.interval_lower as number,
+      interval_upper: point.interval_upper as number,
+      interval_level: point.interval_level as 0.95,
+      interval_kind: point.interval_kind as WritableProductionPredictionPoint['interval_kind'],
+      coverage_claim: point.coverage_claim as WritableProductionPredictionPoint['coverage_claim'],
+    } as ProductionPredictionPoint;
   });
 
-  return { validatedData, allWarnings, hasModifications };
-};
+  if (intervalVersions.size > 1) {
+    throw new Error('预测数据格式无效：同一批预测不能混用有区间和无区间的契约版本');
+  }
+
+  if (hasLegacyPrediction) {
+    allWarnings.unshift(
+      '检测到旧版生产预测：可以继续计算安全库存和主生产计划，但预测区间不可用；重新训练后可获得完整区间说明。',
+    );
+  }
+
+  return {
+    validatedData,
+    allWarnings,
+  };
+}

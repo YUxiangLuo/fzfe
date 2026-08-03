@@ -49,13 +49,6 @@ export const MPS_CALCULATION = {
    * 第一期固定为0，用于标准化起点
    */
   INITIAL_INVENTORY: 0,
-
-  /**
-   * 提前期（Lead Time）
-   * 单位：月
-   * 本月投入 → 下月产出
-   */
-  LEAD_TIME_MONTHS: 1,
 } as const;
 
 /**

@@ -3,12 +3,13 @@ import { decodeToken, type DecodedToken } from "./auth";
 export const SESSION_TOKEN_KEY = "token";
 export const SESSION_ROLE_KEY = "userRole";
 export const LOGIN_PAGE_PATH = "/login.html";
+export const STUDENT_SESSION_TOKEN_KEY = "studentToken";
 
 export type TeacherPortalRole = "teacher" | "assistant";
 export type SessionPortal = "student" | "teacher" | "admin";
 
 const SESSION_PORTAL_TOKEN_KEYS: Record<SessionPortal, string> = {
-  student: "studentToken",
+  student: STUDENT_SESSION_TOKEN_KEY,
   teacher: "teacherToken",
   admin: "adminToken",
 };

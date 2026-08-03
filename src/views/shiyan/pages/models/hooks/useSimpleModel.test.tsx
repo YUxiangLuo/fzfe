@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import type { RenderResult } from '@testing-library/react';
 import React, { useState } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import type { GuidedTrainingSession } from '../../../services/guidedTraining';
 
 mock.restore();
@@ -23,8 +23,8 @@ const successfulGuidedResult = {
     eval_y_true: [172, 181],
     eval_predictions: [157.33, 160.78],
     prediction_points: [
-      { prediction: 157.33, std_dev: 3, uncertainty_source: 'empirical', calibration_source: 'training_rolling_origin', interval_lower: 151.45, interval_upper: 163.21, interval_level: 0.95, interval_kind: 'normal_approximation' },
-      { prediction: 160.78, std_dev: 4, uncertainty_source: 'empirical', calibration_source: 'training_rolling_origin', interval_lower: 152.94, interval_upper: 168.62, interval_level: 0.95, interval_kind: 'normal_approximation' },
+      { prediction: 157.33, std_dev: 3, uncertainty_source: 'empirical', calibration_source: 'training_rolling_origin', interval_lower: 151.45, interval_upper: 163.21, interval_level: 0.95, interval_kind: 'normal_approximation', coverage_claim: 'none' },
+      { prediction: 160.78, std_dev: 4, uncertainty_source: 'empirical', calibration_source: 'training_rolling_origin', interval_lower: 152.94, interval_upper: 168.62, interval_level: 0.95, interval_kind: 'normal_approximation', coverage_claim: 'none' },
     ],
     evaluate_months: ['2024-09', '2024-10'],
     metrics: { rmse: 20.55, mae: 19.67, r2: -9.49 },

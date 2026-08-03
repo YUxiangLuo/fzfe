@@ -283,7 +283,7 @@ const StudentManagement: React.FC = () => {
     };
 
     // Color palette for avatars
-    const colorPalette = ['#1890ff', '#52c41a', '#faad14', '#eb2f96', '#722ed1'];
+    const colorPalette = ['#0958d9', '#237804', '#ad6800', '#c41d7f', '#531dab'];
     const getAvatarColor = (index: number) => colorPalette[index % colorPalette.length];
 
     // Table columns
@@ -375,14 +375,14 @@ const StudentManagement: React.FC = () => {
 
     return (
         <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+            <div className="teacher-page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
                 <div>
-                    <Title level={3} style={{ marginBottom: 4 }}>学生管理</Title>
+                    <Title level={2} style={{ marginBottom: 4, fontSize: 24 }}>学生管理</Title>
                     {selectedClassId && (
                         <Text type="secondary">当前班级：{currentClassName}</Text>
                     )}
                 </div>
-                <Space>
+                <Space wrap>
                     <Button
                         icon={<UserAddOutlined />}
                         onClick={() => {
@@ -426,6 +426,7 @@ const StudentManagement: React.FC = () => {
                     <div>
                         <Text strong style={{ marginRight: 8 }}>选择班级</Text>
                         <Select
+                            aria-label="选择班级"
                             value={selectedClassId}
                             onChange={setSelectedClassId}
                             style={{ width: 200 }}
@@ -598,7 +599,7 @@ const StudentManagement: React.FC = () => {
                 </div>
                 <div style={{ maxHeight: 360, overflowY: 'auto' }}>
                     {filteredUnassignedStudents.length === 0 ? (
-                        <div style={{ textAlign: 'center', padding: 24, color: '#999' }}>
+                        <div style={{ textAlign: 'center', padding: 24, color: '#595959' }}>
                             暂无可加入的学生
                         </div>
                     ) : (
@@ -611,7 +612,7 @@ const StudentManagement: React.FC = () => {
                                         key={student.user_id}
                                         size="small"
                                         style={{
-                                            borderColor: isEnrolled ? '#52c41a' : undefined,
+                                            borderColor: isEnrolled ? '#237804' : undefined,
                                             background: isEnrolled ? '#f6ffed' : undefined,
                                         }}
                                     >
@@ -631,7 +632,7 @@ const StudentManagement: React.FC = () => {
                                                 onClick={() => handleEnrollStudent(student)}
                                                 loading={isEnrolling}
                                                 disabled={isEnrolled}
-                                                style={isEnrolled ? { backgroundColor: '#52c41a', borderColor: '#52c41a' } : undefined}
+                                                style={isEnrolled ? { backgroundColor: '#237804', borderColor: '#237804' } : undefined}
                                             >
                                                 {isEnrolled ? '已添加' : '添加到班级'}
                                             </Button>

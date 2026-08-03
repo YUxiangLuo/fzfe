@@ -47,9 +47,9 @@ const STEP_LABELS = [
 ];
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
-    'Completed': { label: '已完成7个实验步骤', color: 'success', icon: <CheckCircleOutlined /> },
-    'In Progress': { label: '进行中', color: 'processing', icon: <SyncOutlined spin /> },
-    'Not Started': { label: '未开始', color: 'default', icon: <ClockCircleOutlined /> },
+    'Completed': { label: '已完成7个实验步骤', color: '#237804', icon: <CheckCircleOutlined /> },
+    'In Progress': { label: '进行中', color: '#0958d9', icon: <SyncOutlined spin /> },
+    'Not Started': { label: '未开始', color: '#595959', icon: <ClockCircleOutlined /> },
 };
 
 const TOTAL_STEPS = STEP_LABELS.length;
@@ -82,7 +82,6 @@ const ExperimentProgress: React.FC = () => {
     const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
     const [isLoadingProgress, setIsLoadingProgress] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [expandedRows, setExpandedRows] = useState<number[]>([]);
 
     // Debounced search
     useEffect(() => {
@@ -195,7 +194,7 @@ const ExperimentProgress: React.FC = () => {
             render: (status: string | null) => {
                 const config = getStatusConfig(status);
                 return (
-                    <Tag icon={config?.icon} color={config?.color || 'default'}>
+                    <Tag icon={config?.icon} color={config?.color || 'default'} variant={config ? 'solid' : 'filled'}>
                         {config?.label || status}
                     </Tag>
                 );
@@ -212,6 +211,7 @@ const ExperimentProgress: React.FC = () => {
                 const { completionPercent } = getCompletionMeta(record);
                 return (
                     <Progress
+                        aria-label={`${record.full_name || record.username}的实验完成进度`}
                         percent={completionPercent}
                         size="small"
                         status={normalizeProgressStatus(record.status) === 'Completed' ? 'success' : 'active'}
@@ -266,7 +266,10 @@ const ExperimentProgress: React.FC = () => {
                         <Card size="small" bordered>
                             <Text type="secondary">实验状态</Text>
                             <div style={{ marginTop: 4 }}>
-                                <Tag color={getStatusConfig(record.status)?.color || 'default'}>
+                                <Tag
+                                    color={getStatusConfig(record.status)?.color || 'default'}
+                                    variant={getStatusConfig(record.status) ? 'solid' : 'filled'}
+                                >
                                     {getStatusConfig(record.status)?.label || record.status}
                                 </Tag>
                             </div>
@@ -320,17 +323,17 @@ const ExperimentProgress: React.FC = () => {
                                             size="small"
                                             bordered
                                             style={{
-                                                borderColor: status === 'completed' ? '#52c41a' : undefined,
+                                                borderColor: status === 'completed' ? '#237804' : undefined,
                                                 background: status === 'completed' ? '#f6ffed' : status === 'started' ? '#e6f7ff' : undefined,
                                             }}
                                         >
                                             <Space>
                                                 {status === 'completed' ? (
-                                                    <CheckCircleOutlined style={{ color: '#52c41a' }} />
+                                                    <CheckCircleOutlined style={{ color: '#237804' }} />
                                                 ) : status === 'started' ? (
-                                                    <PlayCircleOutlined style={{ color: '#1890ff' }} />
+                                                    <PlayCircleOutlined style={{ color: '#0958d9' }} />
                                                 ) : (
-                                                    <ClockCircleOutlined style={{ color: '#999' }} />
+                                                    <ClockCircleOutlined style={{ color: '#595959' }} />
                                                 )}
                                                 <div>
                                                     <Text strong style={{ fontSize: 12 }}>{stepDef.label}</Text>
@@ -396,7 +399,7 @@ const ExperimentProgress: React.FC = () => {
 
     return (
         <div>
-            <Title level={3} style={{ marginBottom: 24 }}>实验进度</Title>
+            <Title level={2} style={{ marginBottom: 24, fontSize: 24 }}>实验进度</Title>
 
             {/* Statistics */}
             <Row gutter={16} style={{ marginBottom: 24 }}>
@@ -415,7 +418,7 @@ const ExperimentProgress: React.FC = () => {
                         <Statistic
                             title="已完成7个实验步骤"
                             value={stats.completed}
-                            styles={{ content: { color: '#52c41a' } }}
+                            styles={{ content: { color: '#237804' } }}
                             prefix={<CheckCircleOutlined />}
                         />
                     </Card>
@@ -425,7 +428,7 @@ const ExperimentProgress: React.FC = () => {
                         <Statistic
                             title="进行中"
                             value={stats.inProgress}
-                            styles={{ content: { color: '#1890ff' } }}
+                            styles={{ content: { color: '#0958d9' } }}
                             prefix={<SyncOutlined />}
                             suffix={<Text type="secondary" style={{ fontSize: 12 }}>实验流程</Text>}
                         />
@@ -436,7 +439,7 @@ const ExperimentProgress: React.FC = () => {
                         <Statistic
                             title="未开始"
                             value={stats.notStarted}
-                            styles={{ content: { color: '#999' } }}
+                            styles={{ content: { color: '#595959' } }}
                             prefix={<ClockCircleOutlined />}
                         />
                     </Card>
@@ -446,7 +449,7 @@ const ExperimentProgress: React.FC = () => {
                         <Statistic
                             title="平均完成度"
                             value={stats.averageCompletion}
-                            styles={{ content: { color: '#722ed1' } }}
+                            styles={{ content: { color: '#531dab' } }}
                             suffix="%"
                         />
                     </Card>
@@ -467,6 +470,7 @@ const ExperimentProgress: React.FC = () => {
                     <div>
                         <Text strong style={{ marginRight: 8 }}>选择班级</Text>
                         <Select
+                            aria-label="选择班级"
                             value={selectedClassId}
                             onChange={setSelectedClassId}
                             style={{ width: 200 }}
@@ -499,6 +503,7 @@ const ExperimentProgress: React.FC = () => {
                     rowKey="student_id"
                     loading={isLoadingProgress}
                     expandable={{
+                        columnTitle: '实验详情',
                         expandedRowRender,
                         rowExpandable: () => true,
                     }}

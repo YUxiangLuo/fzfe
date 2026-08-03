@@ -8,6 +8,7 @@ import { ProductionPredictionError, predictWithBestModel } from '../../../servic
 import { useToast } from '../../../shared/hooks/useToast';
 import { Toast } from '../../../shared/components/common/Toast';
 import ProductionForecastAssumptionNote from '../components/ProductionForecastAssumptionNote';
+import ProductionValidationWarnings from '../components/ProductionValidationWarnings';
 import ProductionPredictionErrorAlert from '../components/ProductionPredictionErrorAlert';
 import ProductionBiasDiagnostic from '../components/ProductionBiasDiagnostic';
 import {
@@ -25,8 +26,8 @@ const MODEL_NAME_MAP: Record<string, string> = {
   'arima': 'ARIMA',
   'lstm': 'LSTM',
   'ensemble_weighted': '加权平均融合',
-  'ensemble_boosting': 'Boosting集成',
-  'ensemble_stacking': 'Stacking集成',
+  'ensemble_boosting': 'Boosting 融合',
+  'ensemble_stacking': 'Stacking 融合',
 };
 
 const CAPACITY_CARD_CLASSES = {
@@ -79,12 +80,28 @@ const NewStep1: React.FC = () => {
     savePredictions,
     completeCurrentStep,
   } = useProductionPlan();
-  const { state: experimentState } = useExperiment();
+  const { state: experimentState, updateState } = useExperiment();
   const { toast, showToast, hideToast } = useToast();
+  const selectedModelName = MODEL_NAME_MAP[state.selectedBestModel] ?? '所选模型';
+  const selectedEnsembleMembers = state.selectedBestModel === 'ensemble_weighted'
+    ? experimentState.ensemble_weighted_base_models
+    : state.selectedBestModel === 'ensemble_boosting'
+      ? experimentState.ensemble_boosting_base_models
+      : state.selectedBestModel === 'ensemble_stacking'
+        ? experimentState.ensemble_stacking_base_models
+        : [];
+  const selectedMembersIncludeLstm = selectedEnsembleMembers.some(
+    (modelId) => modelId.trim().toLowerCase() === 'lstm',
+  );
+  const productionModelUsesLstm = state.selectedBestModel === 'lstm'
+    || (state.selectedBestModel !== 'ensemble_boosting' && selectedMembersIncludeLstm);
+  const productionModelMayUseLstm = state.selectedBestModel === 'ensemble_boosting'
+    && selectedMembersIncludeLstm;
 
   const [isPredicting, setIsPredicting] = useState(false);
   const [preparationProgress, setPreparationProgress] = useState<string | null>(null);
   const [predictionError, setPredictionError] = useState<ProductionPredictionError | null>(null);
+  const [validationWarnings, setValidationWarnings] = useState<string[]>([]);
   const [isPeriod1Generated, setIsPeriod1Generated] = useState(false);
   const [period1Data, setPeriod1Data] = useState<{
     demand: number;
@@ -163,7 +180,7 @@ const NewStep1: React.FC = () => {
       }
 
       const validation = validatePredictions(response.results.predictions);
-      validation.allWarnings.forEach(warning => console.warn(`⚠️ ${warning}`));
+      setValidationWarnings(validation.allWarnings);
 
       const predictions = validation.validatedData.slice(0, FIXED_FORECAST_PERIODS);
       if (predictions.length < FIXED_FORECAST_PERIODS) {
@@ -176,8 +193,28 @@ const NewStep1: React.FC = () => {
       if (!firstPrediction) {
         throw new Error('预测API未返回期1数据');
       }
-      // 保存完整预测结果
-      savePredictions(predictions);
+      const forecastEvidence = response.results.forecast_evidence ?? null;
+
+      // v2 预测和服务端签名作为不可拆分的快照持久化。完整 v1 core
+      // 来自滚动升级期间的旧后端；其 strict schema 不认识 evidence，
+      // 所以请求体必须彻底省略该字段。
+      await updateState({
+        production_plan_completed: false,
+        production_forecast_periods: FIXED_FORECAST_PERIODS,
+        production_initial_inventory: INITIAL_INVENTORY,
+        production_forecast_results: predictions,
+        ...(forecastEvidence
+          ? { production_forecast_evidence: forecastEvidence }
+          : {}),
+        production_mps_table: [],
+      }, { forceSync: true, throwOnSyncError: true });
+
+      if (!isMountedRef.current) {
+        return;
+      }
+
+      // 保存互斥的完整 v1 或签名 v2 快照。
+      savePredictions(predictions, forecastEvidence);
 
       // 🆕 使用预测值填充第一期的标准化参考数据
       const period1Demand = Math.max(0, Math.round(firstPrediction.prediction));
@@ -190,14 +227,14 @@ const NewStep1: React.FC = () => {
 
       // 填充到Context（按客户文档：第一月标准化处理）
       fillPeriod1Data({
-        demandForecast: period1Demand, // 实际需求 = 预测值
+        demandForecast: period1Demand, // 计划需求 = 模型预测值
         safetyStock: 0, // 第1期标准化处理：安全库存固定为0
         plannedProduction: period1Demand, // 投入量 = 预测量（第一月预测量=需求预测，不含安全库存）
         beginningInventory: INITIAL_INVENTORY, // 期初库存 = 0（标准化基准）
-        productionOutput: period1Demand, // 产出量 = 需求量（假设生产完全满足需求）
-        endingInventory: INITIAL_INVENTORY, // 期末库存 = 0（标准化：产出=需求，因而库存=0）
-        stockout: 0, // 缺货 = 0（标准化假设）
-        serviceLevel: 1.0, // 服务水平 = 100%
+        productionOutput: period1Demand, // 产出量 = 计划需求（标准化假设）
+        endingInventory: INITIAL_INVENTORY, // 期末库存 = 0（标准化：产出=计划需求）
+        stockout: 0, // 模拟缺货 = 0（标准化假设）
+        serviceLevel: 1.0, // 计划内模拟服务水平 = 100%
       });
 
       // 保存参数（使用固定值）
@@ -208,12 +245,14 @@ const NewStep1: React.FC = () => {
 
       setIsPeriod1Generated(true);
     } catch (err) {
-      console.error('生成预测失败:', err);
-      if (isMountedRef.current) {
-        if (err instanceof ProductionPredictionError) {
+      if (err instanceof ProductionPredictionError) {
+        if (isMountedRef.current) {
           setPredictionError(err);
-        } else {
-          showToast(err instanceof Error ? err.message : '生成预测失败，请重试', 'error');
+        }
+      } else {
+        console.error('生成预测失败:', err);
+        if (isMountedRef.current) {
+          showToast('生成预测失败，请稍后重试。', 'error');
         }
       }
     } finally {
@@ -278,7 +317,7 @@ const NewStep1: React.FC = () => {
                 本实验使用预测负荷作为产能规划基准：预测负荷 = 预测需求 + 安全库存。月产能上限表示每期最多能完成的产出量，不代表每期固定生产这么多。
               </p>
               <p className="mt-1 text-xs text-slate-500 leading-relaxed">
-                第 1 期按标准化规则取安全库存 0；从第 2 期起，系统按所选服务水平对应的 Z 值计算安全库存。
+                第1期按标准化规则取安全库存 0；从第2期起，系统按所选目标服务水平对应的 Z 值计算安全库存。
               </p>
             </div>
             <div className="rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-700">
@@ -363,7 +402,7 @@ const NewStep1: React.FC = () => {
       <div className="mt-4 rounded-lg border border-indigo-200 bg-indigo-50 p-4">
         <h4 className="font-semibold text-indigo-950">选择目标服务水平</h4>
         <p className="mt-1 text-sm leading-relaxed text-indigo-800">
-          这是安全库存公式中的规划参数。选择越高，Z 值和库存缓冲越大；它不保证最终实际服务水平一定达到该数值。
+          这是安全库存公式中的规划参数。选择越高，Z 值和库存缓冲越大；它不保证未来真实服务水平一定达到该数值。
         </p>
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
           {SERVICE_LEVEL_OPTIONS.map((option) => {
@@ -396,7 +435,12 @@ const NewStep1: React.FC = () => {
           })}
         </div>
         <p className="mt-3 text-xs text-indigo-700">
-          客户文档公式：安全库存 = Z × 预测误差标准差 × √提前期；本实验提前期 L = 1 个月。
+          本实验的提前期固定为 1 个月（√L = 1），因此安全库存固定按 Z × 预测误差标准差计算，不提供可变提前期输入。
+        </p>
+        <p className="mt-2 text-xs leading-relaxed text-indigo-700">
+          这里的 90% / 95% / 99% 是<strong>单侧</strong>服务水平，Z 取单侧正态分位数（例如 95% 对应 Z ≈ 1.65），
+          刻画的是“需求不超过供应量”这一侧的概率；模型页预测区间说的 95% 是<strong>双侧</strong>区间（Z ≈ 1.96），
+          两者不是同一个量，数值不同并不矛盾。
         </p>
       </div>
     );
@@ -425,7 +469,7 @@ const NewStep1: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
                   <div className="bg-white rounded-lg p-3 border border-green-200">
                     <div className="text-xs text-gray-600 mb-1">使用模型</div>
-                    <div className="font-semibold text-blue-700">{MODEL_NAME_MAP[state.selectedBestModel] || state.selectedBestModel}</div>
+                    <div className="font-semibold text-blue-700">{selectedModelName}</div>
                   </div>
                   <div className="bg-white rounded-lg p-3 border border-green-200">
                     <div className="text-xs text-gray-600 mb-1">第一期预测需求</div>
@@ -444,11 +488,18 @@ const NewStep1: React.FC = () => {
                   </div>
                 </div>
                 <p className="mt-2 text-xs text-gray-600">
-                  MPS 表第一排已按标准化规则填充：期初库存=0、产出量=需求、期末库存=0、缺货=0、服务水平=100%。下一步开始，所选月产能上限会用于约束每期产出量。
+                  MPS 表第一排已按标准化规则填充：期初库存=0、产出量=预测需求、期末库存=0、模拟缺货=0、计划内模拟服务水平=100%。下一步开始，所选月产能上限会用于约束每期产出量。
                 </p>
+                <ProductionValidationWarnings
+                  className="mt-3"
+                  warnings={validationWarnings}
+                />
                 <ProductionForecastAssumptionNote
                   className="mt-3"
+                  modelType={state.selectedBestModel}
                   predictions={state.predictions ?? []}
+                  usesLstm={productionModelUsesLstm}
+                  mayUseLstm={productionModelMayUseLstm}
                 />
                 <ProductionBiasDiagnostic
                   className="mt-3"
@@ -489,10 +540,10 @@ const NewStep1: React.FC = () => {
               <span>开始预测第一期需求</span>
             </h4>
             <p className="text-sm text-green-800 leading-relaxed">
-              调用已选择的最佳预测模型<strong>（{MODEL_NAME_MAP[state.selectedBestModel] || state.selectedBestModel}）</strong>生成 6 期需求预测，并立即填充 MPS 表第 1 行标准化数据。
+              调用评估页选定的模型<strong>（{selectedModelName}）</strong>生成 6 期需求预测，并立即填充 MPS 表第 1 行标准化数据。
             </p>
             <p className="mt-2 text-xs text-green-700 leading-relaxed">
-              生产计划模块沿用需求预测阶段的目标字段、特征字段和归一化方式；LSTM/融合模型会基于已保存的历史窗口生成基线预测。
+              生成未来预测前，系统会沿用模型选择阶段确定的结构与配置，并用所选历史窗口内、截至外层选择评估期末的全部已观察数据重新拟合生产预测模型；具体规则见下方说明。
             </p>
             {isPredicting && preparationProgress && (
               <p className="mt-3 text-sm font-medium text-green-800" aria-live="polite">
@@ -505,7 +556,10 @@ const NewStep1: React.FC = () => {
               </summary>
               <ProductionForecastAssumptionNote
                 className="mt-3"
+                modelType={state.selectedBestModel}
                 predictions={state.predictions ?? []}
+                usesLstm={productionModelUsesLstm}
+                mayUseLstm={productionModelMayUseLstm}
               />
             </details>
           </div>
@@ -547,7 +601,7 @@ const NewStep1: React.FC = () => {
         </div>
         <div>
           <h3 className="text-xl font-bold text-gray-900">制定生产计划的实验流程介绍</h3>
-          <p className="text-sm text-blue-600">MPS Overview</p>
+          <p className="text-sm text-blue-600">主生产计划概览</p>
         </div>
       </div>
 
@@ -558,12 +612,12 @@ const NewStep1: React.FC = () => {
           <span>什么是生产计划（MPS）</span>
         </h4>
         <p className="text-sm text-blue-800 leading-relaxed mb-4">
-          <strong>生产计划（MPS, Master Production Schedule）</strong>是指企业在给定的时间范围内，根据市场需求预测和实际库存情况，制定出具体的生产任务安排。
+          <strong>主生产计划（MPS）</strong>是指企业在给定的时间范围内，根据市场需求预测和当前库存情况，制定出具体的生产任务安排。
         </p>
         <div className="bg-white/70 rounded-lg p-4 mb-4">
           <h5 className="font-semibold text-blue-900 mb-2">核心目标</h5>
           <p className="text-sm text-blue-800">
-            确保在满足市场需求的同时，最大限度地<strong>减少库存成本</strong>和<strong>避免缺货</strong>情况的发生。
+            在预测和产能假设下，尽量<strong>控制库存成本</strong>并<strong>降低模拟缺货风险</strong>。
           </p>
         </div>
         <div className="bg-white/70 rounded-lg p-4">
@@ -578,31 +632,31 @@ const NewStep1: React.FC = () => {
             <div className="flex items-start space-x-2">
               <span className="font-bold text-blue-600">2.</span>
               <div>
-                <strong>产能规划：</strong>根据生产能力和市场需求，合理安排每月的产出量，确保资源的高效利用。
+                <strong>产能规划：</strong>根据生产能力和预测需求安排每月产出量，支持资源配置决策。
               </div>
             </div>
             <div className="flex items-start space-x-2">
               <span className="font-bold text-blue-600">3.</span>
               <div>
-                <strong>库存与缺货管理：</strong>通过库存与缺货的精确计算，平衡产出与实际需求，确保生产供应链的稳定性。
+                <strong>库存与缺货管理：</strong>在计划假设下计算库存与模拟缺货，观察产出与预测需求的匹配情况。
               </div>
             </div>
             <div className="flex items-start space-x-2">
               <span className="font-bold text-blue-600">4.</span>
               <div>
-                <strong>服务水平评估：</strong>衡量企业在某一时间段内满足市场需求的能力，以此评估和调整生产计划的有效性。
+                <strong>模拟服务水平评估：</strong>衡量当前计划在预测需求情景下的供需匹配程度，为调整生产计划提供参考。
               </div>
             </div>
             <div className="flex items-start space-x-2">
               <span className="font-bold text-blue-600">5.</span>
               <div>
-                <strong>预测量和投入量的计算：</strong>根据需求预测和安全库存，逐步计算投入量，确保未来的生产能够平衡市场需求和库存情况。
+                <strong>预测量和投入量的计算：</strong>根据需求预测和安全库存逐步计算投入量，用于比较生产、库存与需求情景。
               </div>
             </div>
           </div>
         </div>
         <p className="text-sm text-blue-800 mt-4 leading-relaxed">
-          在本流程中，我们将从需求预测、产出、库存、缺货等多个角度，逐步带你了解如何制定一个完整的生产计划表。每一步的计算逻辑都建立在之前的步骤基础上，确保整个计划具有连贯性和可操作性。
+          在本流程中，我们将从需求预测、产出、库存、模拟缺货等多个角度，逐步带您了解如何制定生产计划表。每一步的计算逻辑都建立在之前的步骤基础上，使计划口径保持连贯。
         </p>
       </div>
 
@@ -617,7 +671,7 @@ const NewStep1: React.FC = () => {
             </p>
           </div>
           <div className="bg-purple-50 border border-purple-200 rounded-lg p-4">
-            <h5 className="font-semibold text-purple-900 mb-2">⏱️ 提前期（Lead Time）</h5>
+            <h5 className="font-semibold text-purple-900 mb-2">⏱️ 提前期</h5>
             <p className="text-sm text-purple-800">
               提前期是指从生产开始到产品完成并可供使用所需的时间。在我们的示例中，<strong>提前期设定为 1 个月</strong>，即当前月的投入量将在下个月产生成果。
             </p>
@@ -632,7 +686,7 @@ const NewStep1: React.FC = () => {
             <h5 className="font-semibold text-amber-900 mb-2">🏭 月产能模式</h5>
             <p className="text-sm text-amber-800 leading-relaxed">
               本实验不再使用固定默认产能。生成未来 6 期需求预测后，系统会计算每期<strong>预测负荷 = 预测需求 + 安全库存</strong>，
-              并提供“产能紧张、产能正常、产能充裕”三种模式供你选择。
+              并提供“产能紧张、产能正常、产能充裕”三种模式供您选择。
             </p>
             <p className="mt-2 text-xs text-amber-700 leading-relaxed">
               三种模式代表不同的资源配置策略。月产能上限表示每期最多能完成的产出量，不表示企业每期一定生产这么多；后续计算会使用公式：产出量 = min(上月投入量, 产能上限)。
@@ -645,14 +699,14 @@ const NewStep1: React.FC = () => {
       <div className="bg-gradient-to-r from-amber-50 to-orange-50 border-l-4 border-amber-500 rounded-lg p-5">
         <h4 className="font-semibold text-amber-900 mb-4">逻辑流程与标准化第一个月</h4>
         <p className="text-sm text-amber-800 leading-relaxed mb-4">
-          在正式进入生产计划制定的具体步骤之前，首先需要全面了解整个生产计划制定原理（Master Production Schedule, MPS）的逻辑和结构。这一步骤将有助于清晰地理解后续每一步操作的意义，以及如何将这些步骤整合为一个完整的生产计划表。
+          在正式进入生产计划制定的具体步骤之前，首先需要全面了解主生产计划（MPS）的逻辑和结构。这一步骤将有助于清晰地理解后续每一步操作的意义，以及如何将这些步骤整合为一个完整的生产计划表。
         </p>
 
         {/* 标准化第一个月 */}
         <div className="bg-white rounded-lg p-4 mb-4 border border-amber-200">
           <h5 className="font-semibold text-amber-900 mb-3">📌 标准化第一个月</h5>
           <p className="text-sm text-amber-800 mb-3">
-            在制定生产计划时，我们首先对第一个月进行<strong>"标准化"</strong>处理。这意味着我们假设第一个月的产出量刚好满足市场需求，而库存量和缺货量均为 0。这样的处理有助于简化计算，并为后续的生产计划制定打下基础。
+            在制定生产计划时，我们首先对第一个月进行<strong>“标准化”</strong>处理。这意味着在计划内假设第一期产出量等于预测需求，期末库存和模拟缺货量均为 0。该假设用于简化教学计算，不代表未来真实需求已经得到满足。
           </p>
           <div className="space-y-2 text-sm text-amber-800">
             <div className="flex items-start space-x-2">
@@ -664,7 +718,7 @@ const NewStep1: React.FC = () => {
             <div className="flex items-start space-x-2">
               <span>•</span>
               <div>
-                <strong>产出量：</strong>第一个月的产出量等于需求量。这意味着我们假设生产完全满足市场需求，因而库存量和缺货量均为 0。
+                <strong>产出量：</strong>第一期产出量设为预测需求量，因此在这一标准化情景中，期末库存和模拟缺货量均为 0。
               </div>
             </div>
             <div className="flex items-start space-x-2">
@@ -679,7 +733,7 @@ const NewStep1: React.FC = () => {
             <div className="flex items-start space-x-2">
               <span>•</span>
               <div>
-                <strong>生产计划数（投入量）：</strong>第一个月的生产计划数（即投入量）等于预测量减去上月库存量加上上月缺货量。由于第一个月的库存量和缺货量均为 0，因此投入量直接等于预测量。
+                <strong>生产计划数（投入量）：</strong>第一期投入量等于预测量减去上期计划库存量、再加上上期模拟缺货量。由于第一期将这两项都设为 0，因此投入量直接等于预测量。
               </div>
             </div>
           </div>
@@ -694,7 +748,7 @@ const NewStep1: React.FC = () => {
           <div className="space-y-2 text-sm text-amber-800">
             <div className="flex items-start space-x-2">
               <div className="w-6 h-6 bg-amber-500 text-white rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0">1</div>
-              <div><strong>投入量的确定：</strong>投入量 = 预测量 - 上月库存量 + 上月缺货量。在第二个月，投入量将基于第一个月的预测量和实际需求进行计算。</div>
+              <div><strong>投入量的确定：</strong>投入量 = 预测量 - 上期库存量 + 上期模拟缺货量。第二期投入量基于预测量和上一期计划结果计算。</div>
             </div>
             <div className="flex items-start space-x-2">
               <div className="w-6 h-6 bg-amber-500 text-white rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0">2</div>
@@ -702,11 +756,11 @@ const NewStep1: React.FC = () => {
             </div>
             <div className="flex items-start space-x-2">
               <div className="w-6 h-6 bg-amber-500 text-white rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0">3</div>
-              <div><strong>库存量与缺货量的计算：</strong>期末库存 = 期初库存 + 产出量 - 实际需求量。根据实际需求量和期初库存，计算第二个月的库存或缺货情况。</div>
+              <div><strong>库存量与模拟缺货量的计算：</strong>期末库存 = 期初库存 + 产出量 - 预测需求量。根据预测需求量和期初库存，计算第二期的计划内库存或模拟缺货情况。</div>
             </div>
             <div className="flex items-start space-x-2">
               <div className="w-6 h-6 bg-amber-500 text-white rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0">4</div>
-              <div><strong>服务水平的计算：</strong>服务水平 = 1 - 缺货量 / 实际需求量。服务水平用于评估生产计划的有效性和市场需求的满足程度。</div>
+              <div><strong>模拟服务水平的计算：</strong>计划内模拟服务水平 = 1 - 模拟缺货量 / 预测需求量。该值只评估当前需求预测情景，不是未来真实服务水平。</div>
             </div>
             <div className="flex items-start space-x-2">
               <div className="w-6 h-6 bg-amber-500 text-white rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0">5</div>
@@ -723,14 +777,14 @@ const NewStep1: React.FC = () => {
         <div className="mt-4 p-3 bg-white/70 rounded-lg border border-amber-300">
           <h5 className="font-semibold text-amber-900 mb-2">📊 整体逻辑与最终生产计划表的形成</h5>
           <div className="space-y-1 text-sm text-amber-800">
-            <div>• <strong>标准化第一个月：</strong>通过对第一个月的标准化处理，简化了计算并确保了后续步骤的清晰性和一致性。</div>
+            <div>• <strong>标准化第一个月：</strong>通过第一期标准化假设简化计算，并为后续步骤提供一致的计划起点。</div>
             <div>• <strong>第二个月的计算示例：</strong>第二个月的生产计划制定将作为整个流程的核心示例，奠定基础。</div>
             <div>• <strong>完整生产计划表的形成：</strong>在完成第二个月的计算后，将按同样的逻辑逐步推导出整个需求预测时段内的生产计划表。</div>
           </div>
         </div>
 
         <p className="text-sm text-amber-800 mt-4 leading-relaxed">
-          通过这一原理概述，你现在应当对生产计划制定的整个流程有了一个较为清晰的理解。接下来，我们将按照这个逻辑，一步步展示生产计划制定过程，并最终形成一个完整的生产计划表。
+          通过这一原理概述，您现在应当对生产计划制定的整个流程有了一个较为清晰的理解。接下来，我们将按照这个逻辑，一步步展示生产计划制定过程，并最终形成一个完整的生产计划表。
         </p>
       </div>
 

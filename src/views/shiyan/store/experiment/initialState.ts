@@ -11,6 +11,7 @@ export const buildInitialSessionState = (): ExperimentSessionState => ({
 
 export const buildInitialPersistedState = (): PersistedExperimentState => ({
   experiment_id: null,
+  retry_of_experiment_id: null,
   student_id: null,
   status: "Not Started",
   highest_completed_step: 0,
@@ -85,6 +86,7 @@ export const buildInitialPersistedState = (): PersistedExperimentState => ({
   production_target_service_level: null,
   production_safety_stock_z_score: null,
   production_forecast_results: null,
+  production_forecast_evidence: null,
   production_mps_table: [],
   production_capacity_mode: null,
   production_capacity_scenario: null,
@@ -175,6 +177,7 @@ export const resetModelingFields = (
   target.production_target_service_level = null;
   target.production_safety_stock_z_score = null;
   target.production_forecast_results = null;
+  target.production_forecast_evidence = null;
   target.production_mps_table = [];
   target.production_capacity_mode = null;
   target.production_capacity_scenario = null;
@@ -194,6 +197,7 @@ export const resetProductionPlanFields = (target: ExperimentState) => {
   target.production_target_service_level = null;
   target.production_safety_stock_z_score = null;
   target.production_forecast_results = null;
+  target.production_forecast_evidence = null;
   target.production_mps_table = [];
   target.production_capacity_mode = null;
   target.production_capacity_scenario = null;

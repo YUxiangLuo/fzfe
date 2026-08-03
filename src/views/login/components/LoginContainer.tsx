@@ -75,7 +75,8 @@ export const LoginContainer: React.FC = () => {
           default:
             errorMessage = data.error || "登录失败，请检查您的凭据";
         }
-        throw new Error(errorMessage);
+        setError(errorMessage);
+        return;
       }
 
       const token = typeof data?.data?.token === "string"
@@ -171,7 +172,8 @@ export const LoginContainer: React.FC = () => {
           default:
             errorMessage = data.error || "注册失败，请检查您的信息";
         }
-        throw new Error(errorMessage);
+        setError(errorMessage);
+        return;
       }
 
       // 注册成功，使用 Toast 提示用户并切换到登录模式
@@ -198,8 +200,8 @@ export const LoginContainer: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
-      <div className="w-full flex flex-col items-center justify-center">
+    <div className="min-h-screen flex flex-col p-4">
+      <main className="flex-1 w-full flex flex-col items-center justify-center">
         {/* 系统标题 */}
         <div className="text-center mb-8">
           <div className="flex items-center justify-center space-x-4 mb-4">
@@ -247,13 +249,14 @@ export const LoginContainer: React.FC = () => {
           )}
         </div>
 
-        {/* 底部信息 */}
-        <div className="text-center mt-6">
+      </main>
+
+      {/* 底部信息 */}
+      <footer className="text-center mt-6">
           <p className="text-white/50 text-xs">
             © {currentYear} 北京工业大学经管学院
           </p>
-        </div>
-      </div>
+      </footer>
 
       {/* Toast 通知 */}
       {toast && (

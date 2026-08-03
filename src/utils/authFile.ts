@@ -20,13 +20,17 @@ const readErrorMessage = async (response: Response): Promise<string> => {
   }
 };
 
-export const fetchFileBlob = async (filePath: string): Promise<Blob> => {
+export const fetchFileBlob = async (
+  filePath: string,
+  signal?: AbortSignal,
+): Promise<Blob> => {
   const url = resolveFileUrl(filePath);
   if (!url) throw new Error("无效的文件地址");
 
   const token = getSessionTokenOrThrow();
   const response = await fetch(url, {
     method: "GET",
+    signal,
     headers: {
       Authorization: `Bearer ${token}`,
     },
@@ -43,8 +47,11 @@ export const fetchFileBlob = async (filePath: string): Promise<Blob> => {
   return response.blob();
 };
 
-export const createAuthObjectUrl = async (filePath: string): Promise<string> => {
-  const blob = await fetchFileBlob(filePath);
+export const createAuthObjectUrl = async (
+  filePath: string,
+  signal?: AbortSignal,
+): Promise<string> => {
+  const blob = await fetchFileBlob(filePath, signal);
   return URL.createObjectURL(blob);
 };
 

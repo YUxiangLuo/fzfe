@@ -1,10 +1,8 @@
 import React, { lazy, Suspense } from 'react';
-import { HashRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { HashRouter as Router, Routes, Route, Navigate } from 'react-router';
 import { useExperiment } from './contexts/ExperimentContext.zustand';
 import { ExperimentStoreProvider } from './contexts/ExperimentStoreProvider';
 import { ConfirmProvider } from './shared/contexts/ConfirmContext';
-import { ROUTES, getStepPath } from './constants/routes';
-import { STEPS } from './constants/steps';
 import {
   canAccessModelQuiz,
   canAccessPlanQuiz,

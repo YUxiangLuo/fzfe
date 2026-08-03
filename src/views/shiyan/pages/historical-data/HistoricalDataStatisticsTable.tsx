@@ -10,7 +10,12 @@ export function HistoricalDataStatisticsTable({ statistics }: HistoricalDataStat
   return (
     <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-8">
       <h2 className="text-xl font-semibold text-gray-900 mb-4">统计性表格</h2>
-      <div className="overflow-x-auto">
+      <div
+        className="overflow-x-auto"
+        role="region"
+        tabIndex={0}
+        aria-label="历史数据统计表横向滚动区域"
+      >
         <table className="w-full border-collapse">
           <thead>
             <tr className="bg-gray-50">

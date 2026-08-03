@@ -9,9 +9,13 @@ import {
 } from "./constants";
 
 const normalizeHashPath = (hashPath: string) => {
-  if (!hashPath || hashPath === "/") {
+  if (!hashPath) {
     return "";
   }
+  // HashRouter canonicalizes the root route as `#/`. Treating `/` as an
+  // empty hash makes post-navigation assertions wait for a URL the browser
+  // will never produce.
+  if (hashPath === "/") return "/";
   return hashPath.startsWith("/") ? hashPath : `/${hashPath}`;
 };
 
@@ -146,24 +150,24 @@ export class StudentApp {
 
   async selectIndustry(name = SHIYAN_INDUSTRY) {
     await this.page
-      .getByRole("heading", { level: 3, name })
-      .click({ force: true });
+      .getByRole("button", { name: `选择行业：${name}` })
+      .click();
     await this.clickEnabledButton("下一步");
     await this.expectHash("/company");
   }
 
   async selectCompany(name = SHIYAN_COMPANY) {
     await this.page
-      .getByRole("heading", { level: 3, name })
-      .click({ force: true });
+      .getByRole("button", { name: `选择企业：${name}` })
+      .click();
     await this.clickEnabledButton("下一步");
     await this.expectHash("/product");
   }
 
   async selectProduct(name = SHIYAN_PRIMARY_PRODUCT) {
     await this.page
-      .getByRole("heading", { level: 3, name })
-      .click({ force: true });
+      .getByRole("button", { name: `选择产品：${name}` })
+      .click();
     await this.clickEnabledButton("下一步");
     await this.expectHash("/data");
   }

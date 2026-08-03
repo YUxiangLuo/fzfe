@@ -289,7 +289,7 @@ const ClassManagement: React.FC = () => {
             dataIndex: 'term_label',
             key: 'term_label',
             render: (value: string, record: Class) => (
-                <Tag color={record.is_current_term ? 'green' : 'default'}>{value}</Tag>
+                <Tag color={record.is_current_term ? '#237804' : 'default'} variant={record.is_current_term ? 'solid' : 'filled'}>{value}</Tag>
             ),
         },
         {
@@ -305,7 +305,7 @@ const ClassManagement: React.FC = () => {
             dataIndex: 'created_at',
             key: 'created_at',
             render: (value: string) => (
-                <Tag color="blue">{formatDate(value)}</Tag>
+                <Tag color="#0958d9" variant="solid">{formatDate(value)}</Tag>
             ),
         },
         {
@@ -379,8 +379,8 @@ const ClassManagement: React.FC = () => {
 
     return (
         <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                <Title level={3} style={{ marginBottom: 0 }}>班级管理</Title>
+            <div className="teacher-page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                <Title level={2} style={{ marginBottom: 0, fontSize: 24 }}>班级管理</Title>
                 {canManageClasses && (
                     <Button
                         type="primary"
@@ -445,6 +445,7 @@ const ClassManagement: React.FC = () => {
                         rules={[{ required: true, message: '请选择学年/学期' }]}
                     >
                         <Select
+                            aria-label="创建班级的学年学期"
                             placeholder="请选择学年/学期"
                             options={terms.map(term => ({
                                 value: term.term_id,
@@ -516,6 +517,7 @@ const ClassManagement: React.FC = () => {
                         rules={[{ required: true, message: '请选择学年/学期' }]}
                     >
                         <Select
+                            aria-label="编辑班级的学年学期"
                             placeholder="请选择学年/学期"
                             options={terms.map(term => ({
                                 value: term.term_id,

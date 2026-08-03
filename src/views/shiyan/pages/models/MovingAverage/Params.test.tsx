@@ -13,7 +13,7 @@ describe('MovingAverage Params', () => {
 
   it('uses a plain text input so decimal text is not silently rounded by the browser', () => {
     const view = render(<Params windowSize="" setWindowSize={mock(() => {})} />);
-    const input = view.getByLabelText('请输入时间窗口 n 的取值:') as HTMLInputElement;
+    const input = view.getByLabelText('请输入时间窗口 n 的取值：') as HTMLInputElement;
 
     expect(input.type).toBe('text');
     expect(input.inputMode).toBe('numeric');

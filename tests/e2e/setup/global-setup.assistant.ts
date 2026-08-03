@@ -2,6 +2,7 @@ import type { FullConfig } from "@playwright/test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveE2EBackendDir } from "../helpers/backend-dir";
+import { assertE2EBackendIdentity } from "../helpers/database-safety";
 import {
   cleanupUploadArtifacts,
   resetDatabase,
@@ -24,6 +25,7 @@ export default async function globalSetup(_: FullConfig) {
   const studentUsername = process.env.E2E_STUDENT_USERNAME ?? "20240001";
   const studentPassword = process.env.E2E_STUDENT_PASSWORD ?? "StudentE2E!123";
 
+  await assertE2EBackendIdentity();
   await resetDatabase(BE_DIR);
   await cleanupUploadArtifacts(BE_DIR);
   await resetUserPassword(BE_DIR, adminUsername, adminPassword);

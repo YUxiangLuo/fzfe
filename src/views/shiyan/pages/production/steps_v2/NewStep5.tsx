@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { PlayCircle, ArrowRight, Calculator, Info, Zap } from 'lucide-react';
+import { PlayCircle, ArrowRight, Calculator } from 'lucide-react';
 import { useProductionPlan } from '../ProductionPlanContextV2';
 import { useToast } from '../../../shared/hooks/useToast';
 import { Toast } from '../../../shared/components/common/Toast';
@@ -80,14 +80,14 @@ const NewStep5: React.FC = () => {
         </div>
         <div>
           <h3 className="text-xl font-bold text-gray-900">第5步：投入量</h3>
-          <p className="text-sm text-indigo-600">Planned Production</p>
+          <p className="text-sm text-indigo-600">计划生产投入</p>
         </div>
       </div>
 
       {/* 承上启下 */}
       <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border-l-4 border-indigo-500 rounded-lg p-5">
         <p className="text-sm text-gray-700 leading-relaxed">
-          欢迎来到生产计划制定的<strong>最后一个学习步骤</strong>。在之前的步骤中，我们已经详细讨论了<strong>需求量、产出量、库存量、缺货量、服务水平和预测量</strong>，并逐步构建了生产计划的核心框架。现在，我们将探讨<strong>投入量的计算方法</strong>，这是最终确定生产计划的重要一步。投入量直接决定了未来的产出量和整体生产安排。
+          欢迎来到生产计划制定的<strong>最后一个学习步骤</strong>。此前已讨论<strong>预测需求、产出、库存、模拟缺货、计划内模拟服务水平和预测量</strong>。现在计算<strong>投入量</strong>，作为后续产出和资源安排的计划输入。
         </p>
       </div>
 
@@ -104,7 +104,7 @@ const NewStep5: React.FC = () => {
 
         <div className="space-y-4">
           <p className="text-sm text-gray-700">
-            <strong>投入量</strong>是指在某一时段内，企业计划投入生产的资源或产品数量。它直接决定了未来的产出量，影响着库存水平、市场供给和整体生产效率。准确计算投入量对于确保企业能够按时满足市场需求、避免生产过剩或不足至关重要。
+            <strong>投入量</strong>是某一时段计划投入生产的数量。它会影响未来产出与库存，但最终结果还受产能、执行和真实需求影响，不能据此保证按时满足需求或避免过量、短缺。
           </p>
 
           <div className="space-y-3">
@@ -113,9 +113,9 @@ const NewStep5: React.FC = () => {
                 1
               </div>
               <div className="flex-1">
-                <div className="font-semibold text-gray-800 text-sm">满足市场需求</div>
+                <div className="font-semibold text-gray-800 text-sm">匹配预测需求</div>
                 <p className="text-sm text-gray-700 mt-1">
-                  投入量直接决定了未来的产出量，影响企业是否能够满足市场需求。
+                  投入量与产能共同决定计划产出，影响当前预测情景下的供需匹配。
                 </p>
               </div>
             </div>
@@ -139,7 +139,7 @@ const NewStep5: React.FC = () => {
               <div className="flex-1">
                 <div className="font-semibold text-gray-800 text-sm">资源配置</div>
                 <p className="text-sm text-gray-700 mt-1">
-                  准确的投入量计算可以优化企业的资源配置，提升生产效率和市场竞争力。
+                  投入量计算为资源配置提供参考，实际效率仍取决于执行条件。
                 </p>
               </div>
             </div>
@@ -160,7 +160,7 @@ const NewStep5: React.FC = () => {
 
         <div className="space-y-4">
           <p className="text-sm text-gray-700">
-            在实际操作中，投入量的计算不仅依赖于预测量，还要考虑<strong>上个月的库存量和缺货量</strong>。之前已经计算了预测量，它是生产计划的核心依据。现在，我们将结合上个月的库存量和缺货量，来确定当前月的投入量。
+            本实验的投入量计算同时考虑预测量、<strong>上月计划库存和模拟缺货量</strong>。这些都是计划情景值，用于得到当前月的建议投入量。
           </p>
 
           {/* 核心公式 */}
@@ -170,7 +170,7 @@ const NewStep5: React.FC = () => {
             </div>
             <div className="bg-white p-4 rounded-lg border-2 border-green-400 shadow-md">
               <div className="font-mono text-lg font-bold text-green-900 text-center">
-                投入量 = 预测量 - 上月库存量 + 上月缺货量
+                投入量 = 预测量 - 上月计划库存量 + 上月模拟缺货量
               </div>
             </div>
           </div>
@@ -187,14 +187,14 @@ const NewStep5: React.FC = () => {
             <div className="bg-purple-50 border-l-4 border-purple-400 rounded p-3">
               <div className="font-semibold text-purple-900 text-sm mb-1">• 上月库存量</div>
               <p className="text-sm text-purple-800">
-                这是上个月生产结束后剩余的产品数量，能够在当前月直接用于满足需求。如果上月有库存，当前月的投入量可以相应减少。
+                这是上一期计划情景中的期末库存，可在当前期计划中抵减建议投入量。
               </p>
             </div>
 
             <div className="bg-red-50 border-l-4 border-red-400 rounded p-3">
-              <div className="font-semibold text-red-900 text-sm mb-1">• 上月缺货量</div>
+              <div className="font-semibold text-red-900 text-sm mb-1">• 上月模拟缺货量</div>
               <p className="text-sm text-red-800">
-                上月未能满足的需求量会在当前月被优先考虑，因此需要在当前月的投入量中补充这一部分。
+                当前公式把上月计划情景中的模拟缺口加入本月建议投入量。
               </p>
             </div>
           </div>
@@ -203,17 +203,17 @@ const NewStep5: React.FC = () => {
           <div className="bg-amber-50 border-l-4 border-amber-400 rounded-lg p-4">
             <h5 className="font-semibold text-amber-900 mb-3">📚 实例讲解：</h5>
             <p className="text-sm text-amber-800 mb-3">
-              例如，假设<strong>第二个月</strong>的预测量为 <strong>1200</strong> 单位，上月（即第一个月）的库存量为 <strong>100</strong> 单位，缺货量为 <strong>50</strong> 单位，那么第二个月的投入量计算如下：
+              例如，假设<strong>第二个月</strong>预测量为 <strong>1200</strong> 单位，上月计划库存为 <strong>100</strong> 单位、模拟缺货量为 <strong>50</strong> 单位，则：
             </p>
             <div className="bg-white rounded-lg p-4 border border-amber-300">
               <div className="font-mono text-sm text-gray-800 space-y-1">
-                <div>投入量 = 预测量 - 上月库存量 + 上月缺货量</div>
+                <div>投入量 = 预测量 - 上月计划库存量 + 上月模拟缺货量</div>
                 <div className="ml-4">= 1200 - 100 + 50</div>
                 <div className="ml-4 font-bold text-amber-900">= 1150 单位</div>
               </div>
             </div>
             <p className="text-sm text-amber-800 mt-3">
-              这意味着在第二个月，企业需要投入 <strong>1150</strong> 单位的资源或产品进行生产，以确保未来的市场需求能够得到满足。
+              这表示按当前公式得到的第二个月建议投入量为 <strong>1150</strong> 单位；它不构成未来需求一定得到满足的保证。
             </p>
           </div>
 
@@ -221,10 +221,10 @@ const NewStep5: React.FC = () => {
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
             <div className="text-sm text-blue-800 space-y-2">
               <div>
-                <strong>• 预测量的可靠性：</strong>前一步中计算出的预测量，如果精准可靠，那么当前月的投入量也会更加准确。
+                <strong>• 预测误差的传导：</strong>需求预测和误差尺度的不确定性会传导到建议投入量，应持续复核。
               </div>
               <div>
-                <strong>• 库存与缺货的影响：</strong>通过合理管理库存和缺货，企业可以优化投入量的计算，减少不必要的生产浪费和库存成本。
+                <strong>• 库存与模拟缺口的影响：</strong>公式会用上一期计划库存抵减投入，并把模拟缺口加入建议投入量。
               </div>
             </div>
           </div>
@@ -267,7 +267,7 @@ const NewStep5: React.FC = () => {
               <div className="flex-1">
                 <div className="font-semibold text-gray-800 text-sm">资源优化配置</div>
                 <p className="text-sm text-gray-700 mt-1">
-                  准确的投入量计算可以帮助企业合理配置生产资源，提高生产效率，降低运营成本。
+                  投入量可作为资源配置的量化参考，并与产能和成本约束一起评估。
                 </p>
               </div>
             </div>
@@ -279,7 +279,7 @@ const NewStep5: React.FC = () => {
               <div className="flex-1">
                 <div className="font-semibold text-gray-800 text-sm">风险管理</div>
                 <p className="text-sm text-gray-700 mt-1">
-                  通过合理的投入量规划，企业可以有效应对市场需求的不确定性，减少因过度生产或不足而带来的风险。
+                  可通过不同投入量情景比较过量与不足风险；风险是否下降仍需真实数据验证。
                 </p>
               </div>
             </div>
@@ -287,7 +287,7 @@ const NewStep5: React.FC = () => {
 
           <div className="bg-gradient-to-r from-indigo-50 to-purple-50 border-l-4 border-indigo-400 rounded-lg p-4 mt-4">
             <p className="text-sm text-indigo-800">
-              💡 投入量是生产计划制定的最后一步，也是最终决定生产任务的重要一环。通过准确计算投入量能够确保企业在未来的生产中既能满足市场需求，又能有效控制库存和生产成本，从而提升整体运营效率和市场竞争力。
+              💡 投入量是本实验生产计划的最后一个计算环节。它把预测量、计划库存和模拟缺口汇总为建议值，供后续结合产能、成本和执行条件复核。
             </p>
           </div>
         </div>
@@ -318,9 +318,9 @@ const NewStep5: React.FC = () => {
                 <div className="text-xs text-purple-600 mt-1">上月期末库存</div>
               </div>
               <div className="bg-red-50 p-3 rounded border border-red-200">
-                <div className="text-xs text-red-600">第1期缺货量</div>
+                <div className="text-xs text-red-600">第1期模拟缺货量</div>
                 <div className="text-lg font-bold text-red-900">{period1Stockout}</div>
-                <div className="text-xs text-red-600 mt-1">上月缺货</div>
+                <div className="text-xs text-red-600 mt-1">上月计划情景缺口</div>
               </div>
             </div>
           </div>
@@ -344,7 +344,7 @@ const NewStep5: React.FC = () => {
                 <div className="bg-white border-2 border-indigo-400 rounded-lg p-4 space-y-2">
                   <div className="font-mono text-sm text-gray-800 space-y-1">
                     <div className="font-bold text-indigo-900 mb-2">
-                      第2期投入量 = 预测量 - 上月库存量 + 上月缺货量
+                      第2期投入量 = 预测量 - 上月计划库存量 + 上月模拟缺货量
                     </div>
                     <div className="ml-4">= {period2ForecastQuantity} - {period1EndingInventory} + {period1Stockout}</div>
                     <div className="ml-4 text-lg font-bold text-indigo-900">= {plannedProduction}</div>
@@ -365,11 +365,11 @@ const NewStep5: React.FC = () => {
                     )}
                     {period1Stockout > 0 && (
                       <p>
-                        • 由于第1期有 {period1Stockout} 缺货，需要在本期补充
+                        • 第1期计划情景有 {period1Stockout} 单位模拟缺口，公式将其加入本期投入量
                       </p>
                     )}
                     <p className="pt-2 border-t border-green-200">
-                      💡 这个投入量将帮助企业满足第2期的市场需求，同时考虑了上月的库存和缺货情况，确保生产计划的准确性和有效性。
+                      💡 该建议投入量考虑了第2期预测量、上月计划库存和模拟缺口；真实供需结果仍需后续观测。
                     </p>
                   </div>
                 </div>

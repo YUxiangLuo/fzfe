@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { useExperiment } from '../../contexts/ExperimentContext.zustand';
 import { toastEventBus } from '../../utils/toastEventBus';
 import { AlertTriangle, CalendarRange, CheckCircle2, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -54,7 +54,6 @@ const DataWindowSelection: React.FC = () => {
 
   const [processedSalesData, setProcessedSalesData] = useState<typeof productSalesData>(null);
   const [filledToOriginalIndexMap, setFilledToOriginalIndexMap] = useState<(number | null)[]>([]);
-  const [originalToFilledIndexMap, setOriginalToFilledIndexMap] = useState<Map<number, number>>(new Map());
 
   const [localTrainingRange, setLocalTrainingRange] = useState<RangeSelection>({ startIndex: null, endIndex: null });
   const [localEvaluateRange, setLocalEvaluateRange] = useState<RangeSelection>({ startIndex: null, endIndex: null });
@@ -87,7 +86,6 @@ const DataWindowSelection: React.FC = () => {
       }
 
       setFilledToOriginalIndexMap(indexMap);
-      setOriginalToFilledIndexMap(reverseMap);
       setProcessedSalesData({
         ...productSalesData,
         monthlySales: filledData,
@@ -105,7 +103,6 @@ const DataWindowSelection: React.FC = () => {
     } else {
       setProcessedSalesData(null);
       setFilledToOriginalIndexMap([]);
-      setOriginalToFilledIndexMap(new Map());
     }
   }, [productSalesData, state.data_window_train_start_index, state.data_window_train_end_index, state.data_window_evaluate_start_index, state.data_window_evaluate_end_index]);
 
@@ -211,7 +208,7 @@ const DataWindowSelection: React.FC = () => {
     return (
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-8 flex flex-col items-center justify-center space-y-3">
         <CalendarRange className="w-8 h-8 text-blue-500 animate-pulse" />
-        <p className="text-gray-600">正在加载历史销量数据...</p>
+        <p className="text-gray-600">正在加载历史销量数据…</p>
       </div>
     );
   }
@@ -248,7 +245,7 @@ const DataWindowSelection: React.FC = () => {
   }
 
   const trainingOptions = points.map((record, index) => ({
-    label: `${record.month} (${record.sales != null && !isNaN(record.sales) ? record.sales.toLocaleString() : '空白'} ${meta?.unit ?? ''})`,
+    label: `${record.month}（${record.sales != null && !isNaN(record.sales) ? record.sales.toLocaleString() : '空白'} ${meta?.unit ?? ''}）`,
     value: index,
     isBlank: isBlankValue(record.sales),
   }));
@@ -334,7 +331,7 @@ const DataWindowSelection: React.FC = () => {
           <span>选择历史销量数据时段</span>
         </h2>
         <p className="text-gray-600">
-          请选择用于训练预测模型的历史数据范围，以及用于评估模型表现的对比区间。选择将在点击“下一步”后保存。
+          请选择用于拟合模型的历史范围，以及紧随其后的统一评估区间。评估区间不会参与单个模型的拟合，但会用于比较并选择模型，因此不等同于独立最终测试集。选择将在点击“下一步”后保存。
         </p>
       </header>
 
@@ -359,6 +356,7 @@ const DataWindowSelection: React.FC = () => {
             <label className="block">
               <span className="text-sm text-gray-600">开始月份</span>
               <select
+                aria-label="训练数据开始月份"
                 className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
                 value={localTrainingRange.startIndex ?? ''}
                 onChange={(event) =>
@@ -380,6 +378,7 @@ const DataWindowSelection: React.FC = () => {
             <label className="block">
               <span className="text-sm text-gray-600">结束月份</span>
               <select
+                aria-label="训练数据结束月份"
                 className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
                 value={localTrainingRange.endIndex ?? ''}
                 onChange={(event) =>
@@ -404,12 +403,13 @@ const DataWindowSelection: React.FC = () => {
         <div>
           <h4 className="text-lg font-semibold text-gray-900 mb-3">评估数据区间</h4>
           <p className="text-sm text-gray-600 mb-3">
-            评估区间用于验证模型表现，至少需要 {MIN_EVALUATION_POINTS} 个数据点，且必须在训练区间之后。
+            评估区间用于统一比较模型误差，至少需要 {MIN_EVALUATION_POINTS} 个数据点，且必须紧接训练区间。它不参与单个模型拟合，但会参与胜出模型选择。
           </p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <label className="block">
               <span className="text-sm text-gray-600">开始月份</span>
               <select
+                aria-label="评估数据开始月份"
                 className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
                 value={localEvaluateRange.startIndex ?? ''}
                 onChange={(event) =>
@@ -431,6 +431,7 @@ const DataWindowSelection: React.FC = () => {
             <label className="block">
               <span className="text-sm text-gray-600">结束月份</span>
               <select
+                aria-label="评估数据结束月份"
                 className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
                 value={localEvaluateRange.endIndex ?? ''}
                 onChange={(event) =>

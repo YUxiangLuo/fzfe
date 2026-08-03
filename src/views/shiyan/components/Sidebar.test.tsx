@@ -5,7 +5,7 @@ import { resolve } from "path";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { act, render } from "@testing-library/react";
 import type { RenderResult } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter } from "react-router";
 import { createMockExperimentValue } from "../test-utils/mockExperiment";
 
 mock.restore();
@@ -79,6 +79,10 @@ describe("Sidebar", () => {
     expect(linkedTexts).toContain("步骤3选择产品");
     expect(linkedTexts).toContain("步骤4历史数据");
     expect(linkedTexts.some((text) => text.includes("步骤5需求预测"))).toBe(false);
+    expect(view.container.querySelector(".opacity-60")).toBeNull();
+    expect(view.getByText("需求预测").parentElement?.parentElement?.className).toContain(
+      "text-gray-600",
+    );
 
     const progressBar = view.container.querySelector(
       ".bg-gradient-to-r.from-blue-400.to-blue-600",

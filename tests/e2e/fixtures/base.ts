@@ -32,7 +32,7 @@ export class LoginPage {
   }
 
   async selectRole(role: "student" | "teacher" | "assistant" | "admin") {
-    const roleNames: Record<string, string> = {
+    const roleNames: Record<UserContext["role"], string> = {
       student: "学生",
       teacher: "教师",
       assistant: "助教",

@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { HashRouter } from 'react-router-dom';
+import { useEffect } from 'react';
+import { HashRouter } from 'react-router';
 import { RoleProvider, useRole } from './contexts/RoleContext';
 import { getRoleById } from '../../config/roles';
 import TeacherLayout from './components/Layout/TeacherLayout';

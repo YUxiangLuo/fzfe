@@ -5,7 +5,10 @@ import {
   prepareModelStageExperiment,
   seedAuthoritativeTrainingFixture,
 } from "./support/model-training";
-import { completeGuidedTraining } from "./support/ui-flow";
+import {
+  completeGuidedTraining,
+  GUIDED_TRAINING_ACTION_BUTTON,
+} from "./support/ui-flow";
 
 const advanceBaseModelIntroToSelection = async (
   clickEnabledButton: (name: string | RegExp, timeout?: number) => Promise<void>,
@@ -26,6 +29,33 @@ const advanceEnsembleIntroToSelection = async (
 const expectJsonFeatureList = (value: unknown, expectedFeatures: string[]) => {
   expect(typeof value).toBe("string");
   expect(JSON.parse(value as string)).toEqual(expectedFeatures);
+};
+
+const requireCapturedRequest = (
+  value: Record<string, unknown> | null,
+): Record<string, unknown> => {
+  if (value === null) {
+    throw new Error("Expected the guided-training request to be captured");
+  }
+  return value;
+};
+
+const createDeferred = () => {
+  const state: { resolve?: () => void } = {};
+  const promise = new Promise<void>((resolve) => {
+    state.resolve = resolve;
+  });
+
+  return {
+    promise,
+    resolve: () => {
+      const resolve = state.resolve;
+      if (!resolve) {
+        throw new Error("Deferred training gate was not initialized");
+      }
+      resolve();
+    },
+  };
 };
 
 type GuidedModelType = "ma" | "es" | "arima" | "lstm" | "weighted_avg" | "stacking" | "boosting";
@@ -174,14 +204,16 @@ const mockGuidedTraining = async (
 };
 
 const runGuidedTrainingAttempt = async (page: Page) => {
-  const initializeButton = page.getByRole("button", { name: "进入分阶段训练" });
+  const initializeButton = page.getByRole("button", {
+    name: /(?:进入|开始)分阶段训练/,
+  });
   if (await initializeButton.isVisible().catch(() => false)) {
     await expect(initializeButton).toBeEnabled();
     await initializeButton.click();
   }
 
   const runButton = page.getByRole("button", {
-    name: /校验数据|准备窗口|生成预测|估计残差|计算指标|保存结果|拟合模型|准备搜索|运行 AIC|运行 BIC|选择模型|解析数据|构造样本|构建网络|训练模型|划分数据|训练并预测|计算权重|生成评估预测|组合评估|划分层级|生成二层特征|拟合元模型|初始化残差|评估候选|重训模型链/,
+    name: GUIDED_TRAINING_ACTION_BUTTON,
   }).last();
   await expect(runButton).toBeVisible({ timeout: 30_000 });
   await expect(runButton).toBeEnabled();
@@ -194,7 +226,9 @@ test.describe("@shiyan model training step", () => {
     studentApi,
     studentApp,
   }) => {
-    await prepareModelStageExperiment(studentApi);
+    await prepareModelStageExperiment(studentApi, {
+      selected_base_models: [],
+    });
 
     await studentApp.open("/model/model-intro");
     await studentApp.expectHash("/model/model-intro");
@@ -217,7 +251,9 @@ test.describe("@shiyan model training step", () => {
     await expect(page.getByText("请完成您选择的基础模型")).toBeVisible();
     await expect(page.getByText("移动平均法")).toBeVisible();
     await expect(page.getByText("指数平滑法")).toBeVisible();
-    await expect(page.getByText("ARIMA模型")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: /进入ARIMA 模型/ }),
+    ).toHaveCount(0);
   });
 
   test("ensemble-model selection requires at least one ensemble before entering training", async ({
@@ -225,7 +261,9 @@ test.describe("@shiyan model training step", () => {
     studentApi,
     studentApp,
   }) => {
-    await prepareEnsembleReadyExperiment(studentApi);
+    await prepareEnsembleReadyExperiment(studentApi, {
+      selected_ensemble_models: [],
+    });
 
     await studentApp.open("/model/ensemble-intro");
     await studentApp.expectHash("/model/ensemble-intro");
@@ -244,7 +282,7 @@ test.describe("@shiyan model training step", () => {
     await studentApp.expectHash("/model/ensemble-select");
     await expect(page.getByText("请完成您选择的融合模型")).toBeVisible();
     await expect(page.getByText("加权平均融合")).toBeVisible();
-    await expect(page.getByText("Boosting融合")).toHaveCount(0);
+    await expect(page.getByText("Boosting 融合", { exact: true })).toHaveCount(0);
   });
 
   test("weighted-ensemble training locks navigation until the in-flight job finishes", async ({
@@ -254,14 +292,11 @@ test.describe("@shiyan model training step", () => {
   }) => {
     await prepareEnsembleReadyExperiment(studentApi);
 
-    let releaseTraining: (() => void) | null = null;
-    const trainingGate = new Promise<void>((resolve) => {
-      releaseTraining = resolve;
-    });
+    const trainingGate = createDeferred();
 
     await mockGuidedTraining(page, "weighted_avg", {
       beforeRun: async () => {
-        await trainingGate;
+        await trainingGate.promise;
       },
       result: {
         status: "success",
@@ -296,7 +331,7 @@ test.describe("@shiyan model training step", () => {
       await profileLink.click({ force: true });
       await studentApp.expectHash("/model/weighted-ensemble/results");
     } finally {
-      releaseTraining?.();
+      trainingGate.resolve();
     }
 
     await expect(page.getByText("加权平均融合 - 计算结果")).toBeVisible({
@@ -336,7 +371,7 @@ test.describe("@shiyan model training step", () => {
     await retryButton.click();
 
     await expect(
-      page.getByText("我们已经重试一次，但仍然无法成功计算。"),
+      page.getByText(/再次尝试后仍未完成计算/),
     ).toBeVisible({ timeout: 30_000 });
     expect(guidedMock.attempts).toBe(2);
 
@@ -358,7 +393,9 @@ test.describe("@shiyan model training step", () => {
     await studentApp.clickEnabledButton("下一步");
 
     await studentApp.expectHash("/model/moving-average/validation");
-    await expect(page.getByText("未通过合法性检验")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "参数校验未通过" }),
+    ).toBeVisible();
     await expect(
       page.getByText("时间窗口大小不能超过训练数据长度（28）"),
     ).toBeVisible();
@@ -382,7 +419,9 @@ test.describe("@shiyan model training step", () => {
     await studentApp.clickEnabledButton("下一步");
 
     await studentApp.expectHash("/model/moving-average/validation");
-    await expect(page.getByText("未通过合法性检验")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "参数校验未通过" }),
+    ).toBeVisible();
     await expect(page.getByText("时间窗口大小至少为 2")).toBeVisible();
     await expect(page.getByRole("button", { name: "下一步" })).toBeDisabled();
   });
@@ -419,23 +458,23 @@ test.describe("@shiyan model training step", () => {
       timeout: 30_000,
     });
 
-    await page.getByRole("button", { name: "重试" }).click();
+    await page.getByRole("button", { name: "重新同步" }).click();
     await expect(page.getByText(/模型服务当前繁忙/)).toBeVisible({
       timeout: 30_000,
     });
 
-    await page.getByRole("button", { name: "重试" }).click();
+    await page.getByRole("button", { name: "重新同步" }).click();
     await expect(page.getByText(/模型服务当前繁忙/)).toBeVisible({
       timeout: 30_000,
     });
 
-    await page.getByRole("button", { name: "重试" }).click();
+    await page.getByRole("button", { name: "重新同步" }).click();
 
     await expect(
       page.getByRole("heading", { name: "移动平均法 - 计算结果" }),
     ).toBeVisible({ timeout: 30_000 });
     await expect(
-      page.getByText("我们已经重试一次，但仍然无法成功计算。"),
+      page.getByText(/再次尝试后仍未完成计算/),
     ).toHaveCount(0);
     await expect(page.getByRole("button", { name: "下一步" })).toBeEnabled();
     expect(guidedMock.attempts).toBe(4);
@@ -459,8 +498,8 @@ test.describe("@shiyan model training step", () => {
           eval_predictions: [99, 111, 121, 129, 141, 149, 161, 168],
         },
       },
-      failRun: (_attempt, body) =>
-        body.moving_average_window === 6
+      failRun: (attempt) =>
+        attempt === 1
           ? { error: "forced ma failure for window 6" }
           : null,
     });
@@ -468,22 +507,24 @@ test.describe("@shiyan model training step", () => {
     await studentApp.open("/model/moving-average/results");
     await studentApp.expectHash("/model/moving-average/results");
     await runGuidedTrainingAttempt(page);
-    await expect(page.getByText("forced ma failure for window 6")).toBeVisible({
-      timeout: 30_000,
-    });
+    const safeTrainingError = page.getByText(
+      "模型训练失败，请检查数据窗口和参数后重试。",
+    );
+    await expect(safeTrainingError).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("forced ma failure for window 6")).toHaveCount(0);
 
     await studentApp.clickEnabledButton("上一步");
     await studentApp.expectHash("/model/moving-average/params");
 
     await page.locator("#window-size").fill("4");
-    await expect(page.getByText("forced ma failure for window 6")).toHaveCount(0);
+    await expect(safeTrainingError).toHaveCount(0);
     await studentApp.clickEnabledButton("下一步");
     await studentApp.expectHash("/model/moving-average/validation");
     await studentApp.clickEnabledButton("下一步");
     await studentApp.expectHash("/model/moving-average/results");
 
     await completeGuidedTraining(page, "移动平均法 - 计算结果", 120_000);
-    await expect(page.getByText("forced ma failure for window 6")).toHaveCount(0);
+    await expect(safeTrainingError).toHaveCount(0);
     expect(guidedMock.attempts).toBe(2);
   });
 
@@ -533,8 +574,8 @@ test.describe("@shiyan model training step", () => {
     await studentApp.clickEnabledButton("完成");
     await studentApp.expectHash("/model/model-select");
 
-    expect(capturedRequest).not.toBeNull();
-    expect(capturedRequest?.moving_average_window).toBe(6);
+    const capturedRequestBody = requireCapturedRequest(capturedRequest);
+    expect(capturedRequestBody.moving_average_window).toBe(6);
 
     const activeExperiment = await studentApi.getActiveExperiment();
     expect(activeExperiment).not.toBeNull();
@@ -559,7 +600,9 @@ test.describe("@shiyan model training step", () => {
     await studentApp.clickEnabledButton("下一步");
 
     await studentApp.expectHash("/model/exponential-smoothing/validation");
-    await expect(page.getByText("未通过合法性检验")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "参数校验未通过" }),
+    ).toBeVisible();
     await expect(page.getByText("平滑系数不能大于 1")).toBeVisible();
     await expect(page.getByRole("button", { name: "下一步" })).toBeDisabled();
 
@@ -581,7 +624,9 @@ test.describe("@shiyan model training step", () => {
     await studentApp.clickEnabledButton("下一步");
 
     await studentApp.expectHash("/model/exponential-smoothing/validation");
-    await expect(page.getByText("未通过合法性检验")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "参数校验未通过" }),
+    ).toBeVisible();
     await expect(
       page.getByText("请输入一个有效的平滑系数（α > 0）"),
     ).toBeVisible();
@@ -634,8 +679,8 @@ test.describe("@shiyan model training step", () => {
     await studentApp.clickEnabledButton("完成");
     await studentApp.expectHash("/model/model-select");
 
-    expect(capturedRequest).not.toBeNull();
-    expect(capturedRequest?.exponential_smoothing_alpha).toBe(0.35);
+    const capturedRequestBody = requireCapturedRequest(capturedRequest);
+    expect(capturedRequestBody.exponential_smoothing_alpha).toBe(0.35);
 
     const activeExperiment = await studentApi.getActiveExperiment();
     expect(activeExperiment).not.toBeNull();
@@ -646,7 +691,7 @@ test.describe("@shiyan model training step", () => {
     expect(activeExperiment?.exponential_smoothing_metrics_r2).toBe(0.9);
   });
 
-  test("ARIMA blocks progression when every differencing order remains non-stationary", async ({
+  test("ARIMA keeps ADF advisory when every differencing order lacks evidence", async ({
     page,
     studentApi,
     studentApp,
@@ -699,15 +744,18 @@ test.describe("@shiyan model training step", () => {
     await studentApp.open("/model/arima/stationarity-table");
     await studentApp.expectHash("/model/arima/stationarity-table");
     await expect(page.getByRole("heading", { name: "ADF 单位根检验表" })).toBeVisible();
-
-    await studentApp.clickEnabledButton("下一步");
-
     await expect(
-      page.getByText("所有差分阶数均未通过当前ADF门槛，无法继续进行ARIMA建模。请尝试调整数据窗口或选择其他产品。"),
+      page.getByText("当前没有差分阶数在 5% 水平提供足够的反单位根证据"),
     ).toBeVisible();
 
-    await page.getByRole("button", { name: "重新选择数据时段" }).click();
-    await studentApp.expectHash("/model/window");
+    await studentApp.clickEnabledButton("下一步");
+    await studentApp.expectHash("/model/arima/differencing");
+
+    await page.locator("#diff-order").fill("0");
+    await studentApp.clickEnabledButton("下一步");
+    await studentApp.expectHash("/model/arima/differencing-validation");
+    await expect(page.getByText("ADF 对差分阶数 d = 0 的证据不足")).toBeVisible();
+    await expect(page.getByRole("button", { name: "下一步" })).toBeEnabled();
   });
 
   test("ARIMA recovers when ADF succeeds after a retry", async ({
@@ -780,13 +828,13 @@ test.describe("@shiyan model training step", () => {
     await retryButton.click();
 
     await expect(page.getByRole("heading", { name: "ADF 单位根检验表" })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("d = 1")).toBeVisible();
+    await expect(page.getByText("d = 1", { exact: true })).toBeVisible();
     await expect(page.getByText("1 / 13")).toBeVisible();
     await expect(
       page
         .getByRole("row")
-        .filter({ has: page.getByText("d = 1") })
-        .getByText("通过", { exact: true }),
+        .filter({ has: page.getByText("d = 1", { exact: true }) })
+        .getByText("有较强证据", { exact: true }),
     ).toBeVisible();
     expect(attempts).toBe(2);
   });
@@ -799,6 +847,7 @@ test.describe("@shiyan model training step", () => {
     await prepareModelStageExperiment(studentApi);
 
     let attempts = 0;
+    let allowSuccess = false;
     await page.route("**/api/v1/tools/adf", async (route) => {
       if (route.request().method() !== "POST") {
         await route.continue();
@@ -806,40 +855,39 @@ test.describe("@shiyan model training step", () => {
       }
 
       attempts += 1;
-      if (attempts <= 2) {
+      if (allowSuccess) {
         await route.fulfill({
-          status: 500,
+          status: 200,
           contentType: "application/json",
-          body: JSON.stringify({ error: `forced adf failure ${attempts}` }),
+          body: JSON.stringify({
+            result: [
+              {
+                diff_order: 0,
+                statistic: -1.12,
+                p_value: 0.71,
+                used_lags: 0,
+                n_obs: 14,
+                stationary: false,
+                critical_values: { "1%": -3.75, "5%": -2.99, "10%": -2.64 },
+              },
+              {
+                diff_order: 1,
+                statistic: -3.84,
+                p_value: 0.018,
+                used_lags: 1,
+                n_obs: 13,
+                stationary: true,
+                critical_values: { "1%": -3.75, "5%": -2.99, "10%": -2.64 },
+              },
+            ],
+          }),
         });
         return;
       }
-
       await route.fulfill({
-        status: 200,
+        status: 500,
         contentType: "application/json",
-        body: JSON.stringify({
-          result: [
-            {
-              diff_order: 0,
-              statistic: -1.12,
-              p_value: 0.71,
-              used_lags: 0,
-              n_obs: 14,
-              stationary: false,
-              critical_values: { "1%": -3.75, "5%": -2.99, "10%": -2.64 },
-            },
-            {
-              diff_order: 1,
-              statistic: -3.84,
-              p_value: 0.018,
-              used_lags: 1,
-              n_obs: 13,
-              stationary: true,
-              critical_values: { "1%": -3.75, "5%": -2.99, "10%": -2.64 },
-            },
-          ],
-        }),
+        body: JSON.stringify({ error: `forced adf failure ${attempts}` }),
       });
     });
 
@@ -855,12 +903,14 @@ test.describe("@shiyan model training step", () => {
     await studentApp.clickEnabledButton("下一步");
     await studentApp.expectHash("/model/arima/stationarity-table");
     await expect(retryButton).toBeVisible();
-
+    const attemptsBeforeRetry = attempts;
+    allowSuccess = true;
     await retryButton.click();
-
-    await expect(page.getByRole("heading", { name: "ADF 单位根检验表" })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("d = 1")).toBeVisible();
-    expect(attempts).toBe(3);
+    await expect(page.getByRole("heading", { name: "ADF 单位根检验表" })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByText("d = 1", { exact: true })).toBeVisible();
+    expect(attempts).toBeGreaterThan(attemptsBeforeRetry);
   });
 
   test("ARIMA falls back after the single allowed ADF retry fails", async ({
@@ -894,7 +944,7 @@ test.describe("@shiyan model training step", () => {
     await retryButton.click();
 
     await expect(
-      page.getByText("我们已经重试一次，但仍然无法成功计算。"),
+      page.getByText(/再次尝试后仍未完成计算/),
     ).toBeVisible({ timeout: 30_000 });
     expect(attempts).toBe(2);
 
@@ -955,7 +1005,7 @@ test.describe("@shiyan model training step", () => {
     await retryButton.click();
 
     await expect(
-      page.getByText("我们已经重试一次，但仍然无法成功计算。"),
+      page.getByText(/再次尝试后仍未完成计算/),
     ).toBeVisible({ timeout: 30_000 });
     expect(guidedMock.attempts).toBe(2);
 
@@ -1033,12 +1083,12 @@ test.describe("@shiyan model training step", () => {
     await studentApp.open("/model/arima/stationarity-table");
     await studentApp.expectHash("/model/arima/stationarity-table");
     await expect(page.getByRole("heading", { name: "ADF 单位根检验表" })).toBeVisible();
-    await expect(page.getByText("d = 1")).toBeVisible();
+    await expect(page.getByText("d = 1", { exact: true })).toBeVisible();
     await expect(
       page
         .getByRole("row")
-        .filter({ has: page.getByText("d = 1") })
-        .getByText("通过", { exact: true }),
+        .filter({ has: page.getByText("d = 1", { exact: true }) })
+        .getByText("有较强证据", { exact: true }),
     ).toBeVisible();
 
     await studentApp.clickEnabledButton("下一步");
@@ -1047,8 +1097,8 @@ test.describe("@shiyan model training step", () => {
     await page.locator("#diff-order").fill("0");
     await studentApp.clickEnabledButton("下一步");
     await studentApp.expectHash("/model/arima/differencing-validation");
-    await expect(page.getByText("差分阶数 d=0 未通过当前ADF门槛")).toBeVisible();
-    await expect(page.getByRole("button", { name: "下一步" })).toBeDisabled();
+    await expect(page.getByText("ADF 对差分阶数 d = 0 的证据不足")).toBeVisible();
+    await expect(page.getByRole("button", { name: "下一步" })).toBeEnabled();
 
     await studentApp.clickEnabledButton("上一步");
     await studentApp.expectHash("/model/arima/differencing");
@@ -1056,20 +1106,24 @@ test.describe("@shiyan model training step", () => {
     await page.locator("#diff-order").fill("1");
     await studentApp.clickEnabledButton("下一步");
     await studentApp.expectHash("/model/arima/differencing-validation");
-    await expect(page.getByText("差分阶数 d=1 通过当前ADF门槛")).toBeVisible();
+    await expect(
+      page.getByText("d = 1 后的序列可拒绝单位根，且这是最小满足阈值的阶数"),
+    ).toBeVisible();
 
     await studentApp.clickEnabledButton("下一步");
     await studentApp.expectHash("/model/arima/autoparams");
-    await completeGuidedTraining(page, /ARIMA 法 - 自动参数寻优计算/, 180_000);
+    await completeGuidedTraining(page, /ARIMA 模型 - p、q 逐步搜索结果/, 180_000);
     await expect(page.getByText(/ARIMA\(2,\s*1,\s*1\)/)).toBeVisible();
 
-    await page.getByRole("button", { name: "信息准则函数法" }).click();
+    await page.getByRole("button", { name: "了解 AIC、AICc 与 BIC" }).click();
     await studentApp.expectHash("/model/arima/information-criteria-info");
     await studentApp.clickEnabledButton("上一步");
     await studentApp.expectHash("/model/arima/autoparams");
 
     await studentApp.clickEnabledButton("下一步");
-    await expect(page.getByText("ARIMA 法 - 预测结果")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "ARIMA 模型 - 预测结果" }),
+    ).toBeVisible();
 
     await page.getByRole("button", { name: "图表" }).click();
     await page.getByRole("button", { name: "表格" }).click();
@@ -1077,13 +1131,15 @@ test.describe("@shiyan model training step", () => {
     await studentApp.clickEnabledButton("下一步");
     await studentApp.expectHash("/model/arima/comparison");
     await expect(page.getByText("模型指标对比")).toBeVisible();
-    await expect(page.getByText("ARIMA模型")).toBeVisible();
+    await expect(
+      page.getByRole("cell", { name: "ARIMA 模型" }),
+    ).toBeVisible();
 
     await studentApp.clickEnabledButton("完成");
     await studentApp.expectHash("/model/model-select");
 
-    expect(capturedRequest).not.toBeNull();
-    expect(capturedRequest?.arimaD).toBe(1);
+    const capturedRequestBody = requireCapturedRequest(capturedRequest);
+    expect(capturedRequestBody.arimaD).toBe(1);
 
     const activeExperiment = await studentApi.getActiveExperiment();
     expect(activeExperiment).not.toBeNull();
@@ -1125,7 +1181,9 @@ test.describe("@shiyan model training step", () => {
     await studentApp.clickEnabledButton("下一步");
 
     await studentApp.expectHash("/model/lstm/build");
-    await expect(page.getByText("请选择需求预测时所使用的特征")).toBeVisible();
+    await expect(
+      page.getByText(/请选择需求预测时所使用的附加特征（可选）/),
+    ).toBeVisible();
 
     const selectedFeatureNames: string[] = [];
     for (const featureName of ["年份", "月份", "促销投入", "价格指数", "产能利用率"]) {
@@ -1144,16 +1202,16 @@ test.describe("@shiyan model training step", () => {
 
     await studentApp.clickEnabledButton("下一步");
     await studentApp.expectHash("/model/lstm/results");
-    await completeGuidedTraining(page, "LSTM 法 - 计算结果", 240_000);
+    await completeGuidedTraining(page, "LSTM 模型 - 计算结果", 240_000);
 
     await studentApp.clickEnabledButton("下一步");
     await studentApp.expectHash("/model/lstm/comparison");
     await expect(page.getByText("模型指标对比")).toBeVisible();
 
-    expect(capturedRequest).not.toBeNull();
-    expect(capturedRequest?.lstmNormalization).toBe("minmax");
-    expectJsonFeatureList(capturedRequest?.lstmFeatures, selectedFeatureNames);
-    expect(String(capturedRequest?.lstmTargetFeature ?? "")).toContain("销售数量");
+    const capturedRequestBody = requireCapturedRequest(capturedRequest);
+    expect(capturedRequestBody.lstmNormalization).toBe("minmax");
+    expectJsonFeatureList(capturedRequestBody.lstmFeatures, selectedFeatureNames);
+    expect(String(capturedRequestBody.lstmTargetFeature ?? "")).toContain("销售数量");
 
     const activeExperiment = await studentApi.getActiveExperiment();
     expect(activeExperiment).not.toBeNull();
@@ -1166,7 +1224,7 @@ test.describe("@shiyan model training step", () => {
     expect(activeExperiment?.lstm_metrics_r2).toBe(0.93);
   });
 
-  test("LSTM gates navigation until normalization and features are selected, while keeping the target field excluded", async ({
+  test("LSTM requires normalization, allows zero optional features, and keeps the target field excluded", async ({
     page,
     studentApi,
     studentApp,
@@ -1179,7 +1237,7 @@ test.describe("@shiyan model training step", () => {
     const nextButton = page.getByRole("button", { name: "下一步" });
     await expect(nextButton).toBeDisabled();
 
-    await page.getByRole("button", { name: "什么是标准化？" }).click();
+    await page.getByRole("button", { name: "了解数值缩放方式" }).click();
     await studentApp.expectHash("/model/lstm/normalization-info");
     await expect(nextButton).toBeDisabled();
 
@@ -1191,19 +1249,21 @@ test.describe("@shiyan model training step", () => {
     await nextButton.click();
 
     await studentApp.expectHash("/model/lstm/build");
-    await expect(page.getByText("请选择需求预测时所使用的特征")).toBeVisible();
+    await expect(
+      page.getByText(/请选择需求预测时所使用的附加特征（可选）/),
+    ).toBeVisible();
 
-    await page.getByRole("button", { name: "构建LSTM方法" }).click();
+    await page.getByRole("button", { name: "了解 LSTM 构建方法" }).click();
     await studentApp.expectHash("/model/lstm/lstm-method-info");
-    await expect(nextButton).toBeDisabled();
+    await expect(nextButton).toBeEnabled();
 
     await studentApp.clickEnabledButton("上一步");
     await studentApp.expectHash("/model/lstm/build");
 
     const targetCheckbox = page.locator("#feature-销售数量");
     await expect(targetCheckbox).toBeDisabled();
-    await expect(page.getByText("(目标字段)")).toBeVisible();
-    await expect(nextButton).toBeDisabled();
+    await expect(page.getByText("（目标字段）", { exact: true })).toBeVisible();
+    await expect(nextButton).toBeEnabled();
 
     await page.getByRole("checkbox", { name: "价格指数" }).check({ force: true });
     await expect(nextButton).toBeEnabled();
@@ -1243,7 +1303,7 @@ test.describe("@shiyan model training step", () => {
     await retryButton.click();
 
     await expect(
-      page.getByText("我们已经重试一次，但仍然无法成功计算。"),
+      page.getByText(/再次尝试后仍未完成计算/),
     ).toBeVisible({ timeout: 30_000 });
     expect(guidedMock.attempts).toBe(2);
 
@@ -1270,6 +1330,9 @@ test.describe("@shiyan model training step", () => {
           metrics: { rmse: 8.8, mae: 6.9, r2: 0.92 },
           eval_y_true: [100, 110, 120, 130, 140, 150, 160, 170],
           eval_predictions: [101, 109, 121, 128, 141, 149, 161, 169],
+          model_names: ["ma", "es"],
+          stage_coefficients: [0.55, 0.45],
+          baseline: { kind: "mean" },
         },
       },
     });
@@ -1289,15 +1352,15 @@ test.describe("@shiyan model training step", () => {
 
     await studentApp.clickEnabledButton("下一步");
     await studentApp.expectHash("/model/boosting-ensemble/model-metrics-comparison");
-    await expect(page.getByText("Boosting融合模型")).toBeVisible();
+    await expect(page.getByText("Boosting 融合模型")).toBeVisible();
     await expect(page.getByText("移动平均法")).toBeVisible();
     await expect(page.getByText("指数平滑法")).toBeVisible();
 
     await studentApp.clickEnabledButton("完成");
     await studentApp.expectHash("/model/ensemble-select");
 
-    expect(capturedRequest).not.toBeNull();
-    expect(capturedRequest?.models).toBe("ma,es");
+    const capturedRequestBody = requireCapturedRequest(capturedRequest);
+    expect(capturedRequestBody.models).toBe("ma,es");
 
     const activeExperiment = await studentApi.getActiveExperiment();
     expect(activeExperiment).not.toBeNull();
@@ -1333,6 +1396,7 @@ test.describe("@shiyan model training step", () => {
           meta_model: {
             intercept: 0.75,
             coefficients: [0.6, 0.4],
+            model_names: ["ma", "es"],
           },
         },
       },
@@ -1353,15 +1417,15 @@ test.describe("@shiyan model training step", () => {
 
     await studentApp.clickEnabledButton("下一步");
     await studentApp.expectHash("/model/stacking-ensemble/model-metrics-comparison");
-    await expect(page.getByText("Stacking融合模型")).toBeVisible();
+    await expect(page.getByText("Stacking 融合模型")).toBeVisible();
     await expect(page.getByText("移动平均法")).toBeVisible();
     await expect(page.getByText("指数平滑法")).toBeVisible();
 
     await studentApp.clickEnabledButton("完成");
     await studentApp.expectHash("/model/ensemble-select");
 
-    expect(capturedRequest).not.toBeNull();
-    expect(capturedRequest?.models).toBe("ma,es");
+    const capturedRequestBody = requireCapturedRequest(capturedRequest);
+    expect(capturedRequestBody.models).toBe("ma,es");
 
     const activeExperiment = await studentApi.getActiveExperiment();
     expect(activeExperiment).not.toBeNull();
@@ -1381,6 +1445,8 @@ test.describe("@shiyan model training step", () => {
     studentApp,
   }) => {
     await prepareModelStageExperiment(studentApi, {
+      selected_base_models: ["arima", "lstm"],
+      selected_ensemble_models: ["stacking_ensemble"],
       arima_d: 1,
       arima_completed: true,
       arima_metrics_rmse: 9.4,
@@ -1410,6 +1476,7 @@ test.describe("@shiyan model training step", () => {
           meta_model: {
             intercept: 0.5,
             coefficients: [0.55, 0.45],
+            model_names: ["arima", "lstm"],
           },
         },
       },
@@ -1418,8 +1485,8 @@ test.describe("@shiyan model training step", () => {
     await studentApp.open("/model/stacking-ensemble/select-models");
     await studentApp.expectHash("/model/stacking-ensemble/select-models");
 
-    await page.getByRole("checkbox", { name: "ARIMA模型" }).check();
-    await page.getByRole("checkbox", { name: "LSTM模型" }).check();
+    await page.getByRole("checkbox", { name: "ARIMA 模型" }).check();
+    await page.getByRole("checkbox", { name: "LSTM 模型" }).check();
     await studentApp.clickEnabledButton("下一步");
 
     await studentApp.expectHash("/model/stacking-ensemble/results");
@@ -1430,12 +1497,12 @@ test.describe("@shiyan model training step", () => {
     await studentApp.clickEnabledButton("完成");
     await studentApp.expectHash("/model/ensemble-select");
 
-    expect(capturedRequest).not.toBeNull();
-    expect(capturedRequest?.models).toBe("arima,lstm");
-    expect(capturedRequest?.arimaD).toBe(1);
-    expect(capturedRequest?.lstmNormalization).toBe("minmax");
-    expectJsonFeatureList(capturedRequest?.lstmFeatures, ["价格指数", "产能利用率"]);
-    expect(capturedRequest?.lstmTargetFeature).toBe("销售数量");
+    const capturedRequestBody = requireCapturedRequest(capturedRequest);
+    expect(capturedRequestBody.models).toBe("arima,lstm");
+    expect(capturedRequestBody.arimaD).toBe(1);
+    expect(capturedRequestBody.lstmNormalization).toBe("minmax");
+    expectJsonFeatureList(capturedRequestBody.lstmFeatures, ["价格指数", "产能利用率"]);
+    expect(capturedRequestBody.lstmTargetFeature).toBe("销售数量");
   });
 
   test("weighted-ensemble completes hidden comparison pages and persists selected base models", async ({
@@ -1504,8 +1571,8 @@ test.describe("@shiyan model training step", () => {
     await studentApp.clickEnabledButton("完成");
     await studentApp.expectHash("/model/ensemble-select");
 
-    expect(capturedRequest).not.toBeNull();
-    expect(capturedRequest?.models).toBe("ma,es");
+    const capturedRequestBody = requireCapturedRequest(capturedRequest);
+    expect(capturedRequestBody.models).toBe("ma,es");
 
     const activeExperiment = await studentApi.getActiveExperiment();
     expect(activeExperiment).not.toBeNull();
@@ -1519,7 +1586,7 @@ test.describe("@shiyan model training step", () => {
     expect(activeExperiment?.ensemble_weighted_metrics_r2).toBe(0.9);
   });
 
-  test("weighted-ensemble select page shows the empty-state warning when no completed base models are available", async ({
+  test("weighted-ensemble deep link returns to base-model training when selected models are incomplete", async ({
     page,
     studentApi,
     studentApp,
@@ -1527,13 +1594,12 @@ test.describe("@shiyan model training step", () => {
     await prepareModelStageExperiment(studentApi);
 
     await studentApp.open("/model/weighted-ensemble/select-models");
-    await studentApp.expectHash("/model/weighted-ensemble/select-models");
+    await studentApp.expectHash("/model/model-select");
 
     await expect(
-      page.getByText("没有已完成的基础模型可供选择。请先完成至少两个基础模型的训练。"),
+      page.getByText("请完成您选择的基础模型"),
     ).toBeVisible();
-    await expect(page.locator('input[name="basemodel"]')).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "下一步" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /进入移动平均法/ })).toBeVisible();
   });
 
   test("weighted-ensemble lets users switch to another valid model set after a failed run", async ({
@@ -1584,16 +1650,18 @@ test.describe("@shiyan model training step", () => {
     await studentApp.clickEnabledButton("下一步");
     await studentApp.expectHash("/model/weighted-ensemble/results");
     await runGuidedTrainingAttempt(page);
-    await expect(page.getByText("forced weighted failure for ma,es")).toBeVisible({
-      timeout: 30_000,
-    });
+    const safeTrainingError = page.getByText(
+      "模型训练失败，请检查数据窗口和参数后重试。",
+    );
+    await expect(safeTrainingError).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("forced weighted failure for ma,es")).toHaveCount(0);
 
     await studentApp.clickEnabledButton("上一步");
     await studentApp.expectHash("/model/weighted-ensemble/select-models");
 
     await page.getByRole("checkbox", { name: "指数平滑法" }).uncheck();
-    await page.getByRole("checkbox", { name: "ARIMA模型" }).check();
-    await expect(page.getByText("forced weighted failure for ma,es")).toHaveCount(0);
+    await page.getByRole("checkbox", { name: "ARIMA 模型" }).check();
+    await expect(safeTrainingError).toHaveCount(0);
 
     const nextButton = page.getByRole("button", { name: "下一步" });
     await expect(nextButton).toBeEnabled();
@@ -1603,7 +1671,9 @@ test.describe("@shiyan model training step", () => {
     await completeGuidedTraining(page, "加权平均融合 - 计算结果", 240_000);
     await page.getByRole("button", { name: "表格" }).click();
     await expect(page.getByText("移动平均法")).toBeVisible();
-    await expect(page.getByText("ARIMA模型")).toBeVisible();
+    await expect(
+      page.getByRole("cell", { name: "ARIMA 模型" }),
+    ).toBeVisible();
     expect(seenModelSets).toEqual(["ma,es", "ma,arima"]);
   });
 
@@ -1641,7 +1711,7 @@ test.describe("@shiyan model training step", () => {
     await retryButton.click();
 
     await expect(
-      page.getByText("我们已经重试一次，但仍然无法成功计算。"),
+      page.getByText(/再次尝试后仍未完成计算/),
     ).toBeVisible({ timeout: 30_000 });
     expect(guidedMock.attempts).toBe(2);
 

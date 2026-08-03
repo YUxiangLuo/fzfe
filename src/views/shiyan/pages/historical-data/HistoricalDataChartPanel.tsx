@@ -107,7 +107,7 @@ export function HistoricalDataChartPanel({
             />
             <Legend />
             <Bar dataKey="sales" name={`${productInfo.name} 月销量`} fill="#10b981">
-              {filteredData.map((entry, index) => (
+              {filteredData.map((_entry, index) => (
                 <Cell key={`cell-${index}`} fill={`hsl(${(index * 360) / filteredData.length}, 70%, 50%)`} />
               ))}
             </Bar>
@@ -138,7 +138,7 @@ export function HistoricalDataChartPanel({
                 if (name === '销量') return [`${Number(value).toLocaleString()} ${productInfo.unit}`, name];
                 return [value, name];
               }}
-              labelFormatter={(value, payload) => {
+              labelFormatter={(_value, payload) => {
                 const data = payload?.[0]?.payload;
                 return data ? `${data.month} (第${data.index}个月)` : '';
               }}
@@ -162,6 +162,7 @@ export function HistoricalDataChartPanel({
         </h2>
         <div className="flex items-center gap-4">
           <select
+            aria-label="图表时间范围"
             value={selectedPeriod}
             onChange={(e) => onSelectedPeriodChange(e.target.value as HistoricalPeriod)}
             className="border border-gray-300 rounded-lg px-4 py-2 bg-white"
@@ -172,6 +173,7 @@ export function HistoricalDataChartPanel({
           </select>
 
           <select
+            aria-label="图表类型"
             value={chartType}
             onChange={(e) => onChartTypeChange(e.target.value as ChartType)}
             className="border border-gray-300 rounded-lg px-4 py-2 bg-white"
@@ -185,7 +187,7 @@ export function HistoricalDataChartPanel({
 
           <button
             onClick={onSaveChart}
-            className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
+            className="flex items-center gap-2 px-4 py-2 bg-green-700 text-white rounded-lg hover:bg-green-800 transition-colors"
           >
             <Download className="w-4 h-4" />
             <span>保存图表</span>
@@ -203,7 +205,11 @@ export function HistoricalDataChartPanel({
       </div>
 
       <div ref={chartRef} className="h-96 bg-gray-50 rounded-lg p-4">
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer
+          width="100%"
+          height="100%"
+          initialDimension={{ width: 320, height: 384 }}
+        >
           {renderChart()}
         </ResponsiveContainer>
       </div>

@@ -4,7 +4,7 @@
 import { resolve } from 'path';
 import { describe, expect, it, mock } from 'bun:test';
 import { act, render } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import type { ReactNode } from 'react';
 
 mock.restore();
@@ -51,7 +51,7 @@ describe('ProductionPlanSteps hook ordering', () => {
       </MemoryRouter>,
     );
 
-    expect(view.getByText('请先完成最佳模型选择')).toBeDefined();
+    expect(view.getByText('请先选择后续使用的模型')).toBeDefined();
 
     experimentValue = {
       ...experimentValue,

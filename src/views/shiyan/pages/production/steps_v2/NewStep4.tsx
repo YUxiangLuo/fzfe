@@ -84,7 +84,7 @@ const NewStep4: React.FC = () => {
         </div>
         <div>
           <h3 className="text-xl font-bold text-gray-900">第4步：预测量</h3>
-          <p className="text-sm text-amber-600">Forecast Quantity</p>
+          <p className="text-sm text-amber-600">需求预测与库存缓冲</p>
         </div>
       </div>
 
@@ -96,10 +96,10 @@ const NewStep4: React.FC = () => {
         </h4>
         <div className="space-y-3 text-sm text-amber-800">
           <p>
-            <strong>目的：</strong>帮助你们准确计算预测量，为生产计划的下一步提供明确的指导依据。
+            <strong>目的：</strong>按本实验公式计算预测量，为下一步投入量规划提供一致的计算依据。
           </p>
           <p>
-            <strong>重要性：</strong>预测量结合了需求预测和安全库存，是生产计划制定的核心数据。准确的预测量能够帮助企业合理安排生产任务，避免过度生产或不足，进而优化库存管理和生产资源配置。
+            <strong>重要性：</strong>预测量结合需求点预测和安全库存，是生产计划的重要输入。它可用于比较资源与库存方案，但不能消除预测误差或保证不会过量、短缺。
           </p>
         </div>
       </div>
@@ -107,7 +107,7 @@ const NewStep4: React.FC = () => {
       {/* 承上启下 */}
       <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
         <p className="text-sm text-blue-900">
-          在前几步中，我们已经详细讨论了<strong>需求量、产出量、库存量、缺货量和服务水平</strong>之间的关系，并了解了如何通过这些关键量的计算来衡量企业满足市场需求的能力。现在，我们将进一步探讨<strong>预测量</strong>的概念及其在生产计划中的核心作用。
+          前几步讨论了<strong>预测需求、产出、库存、模拟缺货和计划内模拟服务水平</strong>。现在进一步计算<strong>预测量</strong>，即需求点预测与库存缓冲之和。
         </p>
       </div>
 
@@ -124,7 +124,7 @@ const NewStep4: React.FC = () => {
           {/* 定义 */}
           <div>
             <p className="text-sm text-gray-700 mb-3">
-              <strong>预测量</strong>是指企业在未来某一时段内，预计需要生产的产品数量。它是生产计划的核心，因为它直接决定了企业在未来一段时间内的生产安排。准确的预测量不仅能够帮助企业合理安排生产，满足市场需求，还能有效控制库存，避免过度生产或缺货。
+              本实验中的<strong>预测量</strong>等于需求点预测加安全库存，是后续投入量计算的计划参考值。最终生产安排还需考虑期初库存、历史缺口、产能和执行约束。
             </p>
           </div>
 
@@ -135,9 +135,9 @@ const NewStep4: React.FC = () => {
               <div className="flex items-start space-x-3">
                 <div className="w-6 h-6 bg-blue-500 text-white rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0">1</div>
                 <div className="flex-1">
-                  <div className="font-semibold text-gray-800 text-sm">精准生产安排</div>
+                  <div className="font-semibold text-gray-800 text-sm">形成生产参考</div>
                   <p className="text-sm text-gray-700 mt-1">
-                    预测量为企业提供了生产计划的基础数据，有助于精准安排生产任务。
+                    预测量为生产计划提供统一的需求与缓冲口径。
                   </p>
                 </div>
               </div>
@@ -147,7 +147,7 @@ const NewStep4: React.FC = () => {
                 <div className="flex-1">
                   <div className="font-semibold text-gray-800 text-sm">库存管理</div>
                   <p className="text-sm text-gray-700 mt-1">
-                    通过准确的预测量，企业可以避免库存积压或不足，从而提高运营效率。
+                    结合库存与成本约束，可用预测量比较不同库存缓冲方案。
                   </p>
                 </div>
               </div>
@@ -157,7 +157,7 @@ const NewStep4: React.FC = () => {
                 <div className="flex-1">
                   <div className="font-semibold text-gray-800 text-sm">风险控制</div>
                   <p className="text-sm text-gray-700 mt-1">
-                    预测量还可以帮助企业应对市场需求的不确定性，降低因需求波动带来的风险。
+                    安全库存提供计划缓冲，但风险是否降低仍取决于误差分布和真实执行情况。
                   </p>
                 </div>
               </div>
@@ -199,15 +199,15 @@ const NewStep4: React.FC = () => {
             </h5>
             <div className="bg-white p-3 rounded border border-purple-300 mb-3">
               <div className="font-mono text-sm text-gray-800 text-center">
-                安全库存 = Z × 预测误差标准差 × √提前期
+                安全库存 = max(0, round(Z × 预测误差标准差))
               </div>
             </div>
             <div className="text-xs text-purple-800 space-y-1">
-              <div>• <strong>目标服务水平</strong>：你在第1步选择了 {targetServiceLevel == null ? '—' : `${(targetServiceLevel * 100).toFixed(0)}%`}，对应 Z = {safetyStockZScore ?? '—'}。</div>
+              <div>• <strong>目标服务水平</strong>：您在第1步选择了 {targetServiceLevel == null ? '未设置' : `${(targetServiceLevel * 100).toFixed(0)}%`}，对应 Z = {safetyStockZScore ?? '未设置'}。</div>
               <div>• <strong>预测误差标准差</strong>：模型用历史校准误差估计需求预测的不确定程度。</div>
-              <div>• <strong>提前期</strong>：本实验 L = 1 个月，因此 √L = 1。</div>
+              <div>• <strong>提前期</strong>：本实验固定为 1 个月（√L = 1），不作为可变计算输入。</div>
               <div className="mt-2 text-xs bg-purple-100 border-l-4 border-purple-400 pl-3 py-2 rounded">
-                这是客户需求文档指定的简化公式。目标服务水平是规划参数，不等同于对最终实际服务水平作保证。
+                这是客户需求文档指定的简化公式。目标服务水平是规划参数，不等同于对未来真实服务水平作保证。
               </div>
             </div>
           </div>
@@ -225,7 +225,7 @@ const NewStep4: React.FC = () => {
               <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
                 <div className="font-semibold text-amber-900 text-sm mb-1">安全库存</div>
                 <p className="text-xs text-amber-800">
-                  前面提到，安全库存用于应对需求的不确定性。它是在需求预测结果的基础上额外增加的一部分库存，以防止因需求超出预期而出现的缺货情况。
+                  安全库存是在需求点预测之外增加的计划缓冲，用于降低预测偏高或偏低带来的供需风险，但不能保证不发生真实缺货。
                 </p>
               </div>
             </div>
@@ -245,7 +245,7 @@ const NewStep4: React.FC = () => {
               </div>
             </div>
             <p className="text-sm text-green-800 mt-3">
-              这意味着，为了确保能够应对可能的需求波动，我们预计在该月份需要生产 <strong>1200</strong> 单位的产品。
+              这表示该月份的计划参考量为 <strong>1200</strong> 单位；实际投入与产出还要结合库存、产能和执行约束确定。
             </p>
           </div>
 
@@ -269,7 +269,7 @@ const NewStep4: React.FC = () => {
 
         <div className="space-y-4">
           <p className="text-sm text-gray-700">
-            一旦确定了预测量，它将作为制定生产计划的核心依据。预测量决定了企业在未来时段内的生产目标，直接影响投入量的计算和生产资源的配置。
+            预测量是制定生产计划的一项输入，会影响投入量计算和资源配置，但不是对未来需求或最终产出的确定性结论。
           </p>
 
           <div className="space-y-3">
@@ -278,7 +278,7 @@ const NewStep4: React.FC = () => {
               <div className="flex-1">
                 <div className="font-semibold text-gray-800 text-sm">指导生产投入</div>
                 <p className="text-sm text-gray-700 mt-1">
-                  预测量为企业提供了未来的生产目标，企业可以根据预测量来安排生产任务、调配资源。
+                  预测量提供计划参考，企业可结合库存、产能和成本约束安排任务与资源。
                 </p>
               </div>
             </div>
@@ -288,7 +288,7 @@ const NewStep4: React.FC = () => {
               <div className="flex-1">
                 <div className="font-semibold text-gray-800 text-sm">控制库存与成本</div>
                 <p className="text-sm text-gray-700 mt-1">
-                  通过预测量的精确计算，企业能够有效控制库存水平，避免过度生产或不足，减少库存成本。
+                  通过情景比较评估库存与缺口，有助于在库存成本和供需风险之间做权衡。
                 </p>
               </div>
             </div>
@@ -310,8 +310,8 @@ const NewStep4: React.FC = () => {
             <div className="grid grid-cols-2 gap-3">
               <div className="bg-white p-3 rounded border border-gray-300">
                 <div className="text-xs text-gray-600">目标服务水平</div>
-                <div className="text-lg font-bold text-gray-900">{targetServiceLevel == null ? '—' : `${(targetServiceLevel * 100).toFixed(0)}%`}</div>
-                <div className="text-xs text-gray-500">Z = {safetyStockZScore ?? '—'}</div>
+                <div className="text-lg font-bold text-gray-900">{targetServiceLevel == null ? '未设置' : `${(targetServiceLevel * 100).toFixed(0)}%`}</div>
+                <div className="text-xs text-gray-500">Z = {safetyStockZScore ?? '未设置'}</div>
               </div>
               <div className="bg-blue-50 p-3 rounded border border-blue-200">
                 <div className="text-xs text-blue-700">第2期需求预测</div>
@@ -348,7 +348,7 @@ const NewStep4: React.FC = () => {
                   <div className="font-mono text-sm text-gray-700 space-y-1">
                     <div>目标服务水平对应 Z = {safetyStockZScore}</div>
                     <div>预测误差标准差 σ = {period2StdDev.toFixed(1)}</div>
-                    <div>提前期 L = 1 个月</div>
+                    <div>固定提前期 L = 1 个月</div>
                   </div>
                 </div>
 
@@ -356,8 +356,8 @@ const NewStep4: React.FC = () => {
                 <div className="bg-purple-50 border border-purple-300 rounded-lg p-4 mb-3">
                   <div className="text-sm font-semibold text-purple-900 mb-2">步骤2：计算安全库存</div>
                   <div className="font-mono text-sm text-purple-800 space-y-1">
-                    <div>安全库存 = max(0, round(Z × σ × √L))</div>
-                    <div className="ml-4">= max(0, round({safetyStockZScore} × {period2StdDev.toFixed(1)} × √1))</div>
+                    <div>安全库存 = max(0, round(Z × σ))</div>
+                    <div className="ml-4">= max(0, round({safetyStockZScore} × {period2StdDev.toFixed(1)}))</div>
                     <div className="ml-4 font-bold text-purple-900">≈ {safetyStock}（取整）</div>
                   </div>
                 </div>

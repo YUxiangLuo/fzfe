@@ -22,6 +22,7 @@ describe("experiment transitions", () => {
       quiz_about_model_completed: true,
       quiz_about_plan_completed: true,
       production_plan_completed: true,
+      production_forecast_evidence: "stale-evidence",
     };
 
     const nextState = applyIndustryChangeTransition(state, "new-industry");
@@ -33,6 +34,7 @@ describe("experiment transitions", () => {
     expect(nextState.current_step).toBe(STEPS.COMPANY);
     expect(nextState.moving_average_completed).toBeFalse();
     expect(nextState.production_plan_completed).toBeFalse();
+    expect(nextState.production_forecast_evidence).toBeNull();
     expect(nextState.quiz_about_model_completed).toBeFalse();
     expect(nextState.quiz_about_plan_completed).toBeFalse();
   });
@@ -69,6 +71,7 @@ describe("experiment transitions", () => {
       ...buildInitialState(),
       selected_best_model: "ma" as const,
       production_plan_completed: true,
+      production_forecast_evidence: "stale-evidence",
       production_capacity: 123,
       quiz_about_plan_completed: true,
     };
@@ -77,6 +80,7 @@ describe("experiment transitions", () => {
 
     expect(nextState.selected_best_model).toBe("ensemble_stacking");
     expect(nextState.production_plan_completed).toBeFalse();
+    expect(nextState.production_forecast_evidence).toBeNull();
     expect(nextState.production_capacity).toBeNull();
     expect(nextState.quiz_about_plan_completed).toBeFalse();
     expect(nextState.highest_completed_step).toBe(STEPS.EVALUATION);

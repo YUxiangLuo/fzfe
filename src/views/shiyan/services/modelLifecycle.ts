@@ -1,6 +1,16 @@
 import { apiClient, MODEL_API_TIMEOUTS } from '@/utils/apiClient';
-import type { SelectedBestModel } from '../store/experiment/types';
+import type {
+  CurrentProductionPredictionPoint,
+  LegacyProductionPredictionPoint,
+  SelectedBestModel,
+  WritableProductionPredictionPoint,
+} from '../store/experiment/types';
 import { BEST_MODEL_TO_BACKEND_MODEL_TYPE } from '../utils/modelCatalog';
+import {
+  getPredictionIntervalContractVersion,
+  isPredictionIntervalKind,
+} from '../utils/predictionInterval';
+import { normalizeProductionForecastEvidence } from '../utils/productionPlanContract';
 
 export type ProductionRequestStage = 'prepare' | 'predict';
 export type ProductionRequestErrorKind =
@@ -18,25 +28,29 @@ type ApiRequestError = Error & {
   code?: string;
 };
 
-export interface ModelPredictionPoint {
-  prediction: number;
-  std_dev: number;
-  upper_error_p99: number;
-  uncertainty_source: 'model' | 'empirical' | 'fallback';
-  uncertainty_reason?: string;
-  calibration_mean_error: number | null;
-  calibration_count: number | null;
+export type ModelPredictionPoint = WritableProductionPredictionPoint;
+
+interface ModelPredictionMetadata {
+  method_name?: string;
+  forecast_strategy?: string;
+  implementation_notes?: string[];
 }
 
-export interface ModelPredictionResponse {
-  status: string;
-  results: {
-    predictions: ModelPredictionPoint[];
-    method_name?: string;
-    forecast_strategy?: string;
-    implementation_notes?: string[];
+export type ModelPredictionResponse =
+  | {
+    status: 'success';
+    results: ModelPredictionMetadata & {
+      predictions: LegacyProductionPredictionPoint[];
+      forecast_evidence?: never;
+    };
+  }
+  | {
+    status: 'success';
+    results: ModelPredictionMetadata & {
+      predictions: CurrentProductionPredictionPoint[];
+      forecast_evidence: string;
+    };
   };
-}
 
 type ProductionPreparationStatus = 'ready' | 'running' | 'failed' | 'completed' | 'superseded';
 
@@ -70,6 +84,7 @@ export class ProductionPredictionError extends Error {
   readonly stage: ProductionRequestStage;
   readonly kind: ProductionRequestErrorKind;
   readonly code?: string;
+  readonly retrainModelType?: string;
   readonly recoveryAction: ProductionRecoveryAction;
   readonly originalError: unknown;
 
@@ -80,6 +95,7 @@ export class ProductionPredictionError extends Error {
       stage: ProductionRequestStage;
       kind: ProductionRequestErrorKind;
       code?: string;
+      retrainModelType?: string;
       recoveryAction: ProductionRecoveryAction;
       originalError: unknown;
     },
@@ -90,6 +106,7 @@ export class ProductionPredictionError extends Error {
     this.stage = options.stage;
     this.kind = options.kind;
     this.code = options.code;
+    this.retrainModelType = options.retrainModelType;
     this.recoveryAction = options.recoveryAction;
     this.originalError = options.originalError;
   }
@@ -156,6 +173,21 @@ const extractPayloadRequiredAction = (payload: unknown): string | null => {
   return typeof requiredAction === 'string' ? requiredAction : null;
 };
 
+const extractPayloadRetrainModelType = (payload: unknown): string | null => {
+  if (typeof payload !== 'object' || payload === null) {
+    return null;
+  }
+  const payloadRecord = payload as Record<string, unknown>;
+  // A base-model dependency is more specific than the surrounding ensemble.
+  for (const key of ['base_model', 'model_type'] as const) {
+    const value = payloadRecord[key];
+    if (typeof value === 'string' && value.trim().length > 0) {
+      return value.trim();
+    }
+  }
+  return null;
+};
+
 const getProductionRecoveryAction = (
   error: ApiRequestError,
   code: string | undefined,
@@ -196,9 +228,25 @@ const appendErrorDetail = (baseMessage: string, detail: string | null): string =
 
 const buildProductionErrorMessage = (error: ApiRequestError): string => {
   const detail = extractErrorDetail(error);
+  const code = error.code ?? extractPayloadCode(error.payload);
+  const requiredAction = extractPayloadRequiredAction(error.payload);
+  const shouldRetrain = requiredAction === 'retrain' || code === 'MODEL_ARTIFACT_INVALID';
 
   if (error.code === 'CLIENT_TIMEOUT') {
     return appendErrorDetail('生成需求预测超时，请稍后重试。', detail);
+  }
+
+  if (shouldRetrain) {
+    if (code === 'MODEL_ARTIFACT_INVALID') {
+      return appendErrorDetail(
+        '已训练模型的产物已损坏或与当前环境不兼容。请返回对应模型的训练页面重新训练，再生成生产计划。',
+        detail,
+      );
+    }
+    return appendErrorDetail(
+      '当前模型缺少可用于生产预测的有效训练版本。请返回对应模型的训练页面重新训练，再生成生产计划。',
+      detail,
+    );
   }
 
   switch (error.status) {
@@ -213,18 +261,11 @@ const buildProductionErrorMessage = (error: ApiRequestError): string => {
         detail,
       );
     case 409: {
-      const code = error.code ?? extractPayloadCode(error.payload);
       if (code === 'PRODUCTION_PREPARATION_STALE') {
         return '生产模型版本已更新，请再次点击“重试”重新生成需求预测。';
       }
       if (code === 'PRODUCTION_PREPARATION_REQUIRED') {
         return '生产预测模型尚未准备好，请再次点击“重试”重新生成需求预测。';
-      }
-      if (code === 'MODEL_ARTIFACT_INVALID') {
-        return appendErrorDetail(
-          '已训练模型的产物已损坏或与当前环境不兼容。请返回对应模型的训练页面重新训练，再生成生产计划。',
-          detail,
-        );
       }
       return '当前模型已有训练或预测任务在执行，请稍后再次点击“重试”。';
     }
@@ -254,6 +295,7 @@ const normalizeProductionRequestError = (
       stage,
       kind: getProductionErrorKind(requestError),
       code,
+      retrainModelType: extractPayloadRetrainModelType(requestError.payload) ?? undefined,
       recoveryAction: getProductionRecoveryAction(requestError, code),
       originalError: error,
     },
@@ -265,6 +307,52 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isFiniteNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
+
+type PredictionResponseIntervalShape =
+  | 'v1-core'
+  | 'v1-interval4'
+  | 'v2'
+  | 'invalid';
+
+const LEGACY_RESPONSE_INTERVAL_FIELDS = [
+  'interval_lower',
+  'interval_upper',
+  'interval_level',
+  'interval_kind',
+] as const;
+
+/**
+ * The old backend has two real response shapes: some runners return no
+ * interval fields, while newer runners on that same backend return the old
+ * four-field tuple without v2's coverage_claim. The latter is validated here
+ * and downgraded to v1 before it reaches any persistence boundary.
+ */
+const getPredictionResponseIntervalShape = (
+  point: Record<string, unknown>,
+): PredictionResponseIntervalShape => {
+  const currentVersion = getPredictionIntervalContractVersion(point);
+  if (currentVersion === 'v1') return 'v1-core';
+  if (currentVersion === 'v2') return 'v2';
+
+  const presentLegacyFields = LEGACY_RESPONSE_INTERVAL_FIELDS.filter((field) =>
+    Object.prototype.hasOwnProperty.call(point, field),
+  );
+  if (
+    presentLegacyFields.length !== LEGACY_RESPONSE_INTERVAL_FIELDS.length
+    || Object.prototype.hasOwnProperty.call(point, 'coverage_claim')
+  ) {
+    return 'invalid';
+  }
+
+  return isFiniteNumber(point.interval_lower)
+    && isFiniteNumber(point.interval_upper)
+    && point.interval_lower <= point.interval_upper
+    && isFiniteNumber(point.interval_level)
+    && Math.abs(point.interval_level - 0.95) <= 1e-9
+    && isPredictionIntervalKind(point.interval_kind)
+    ? 'v1-interval4'
+    : 'invalid';
+};
 
 const invalidProductionResponse = (
   stage: ProductionRequestStage,
@@ -362,6 +450,7 @@ const parseModelPredictionResponse = (
     );
   }
 
+  const intervalShapes = new Set<Exclude<PredictionResponseIntervalShape, 'invalid'>>();
   const predictions = rawPredictions.map((point, index) => {
     if (
       !isRecord(point)
@@ -391,6 +480,24 @@ const parseModelPredictionResponse = (
         response,
       );
     }
+    if (point.calibration_source !== undefined && (
+      typeof point.calibration_source !== 'string' || point.calibration_source.length === 0
+    )) {
+      throw invalidProductionResponse(
+        'predict',
+        `需求预测第 ${index + 1} 期校准来源无效，请重试。`,
+        response,
+      );
+    }
+    if (point.bias_diagnostic_source !== undefined && point.bias_diagnostic_source !== null && (
+      typeof point.bias_diagnostic_source !== 'string' || point.bias_diagnostic_source.length === 0
+    )) {
+      throw invalidProductionResponse(
+        'predict',
+        `需求预测第 ${index + 1} 期偏差诊断来源无效，请重试。`,
+        response,
+      );
+    }
     const hasValidCalibrationDiagnostics = (
       point.calibration_mean_error === null
       && point.calibration_count === null
@@ -406,7 +513,16 @@ const parseModelPredictionResponse = (
         response,
       );
     }
-    return {
+    const intervalShape = getPredictionResponseIntervalShape(point);
+    if (intervalShape === 'invalid') {
+      throw invalidProductionResponse(
+        'predict',
+        `需求预测第 ${index + 1} 期区间元数据不完整或无效，请重试。`,
+        response,
+      );
+    }
+    intervalShapes.add(intervalShape);
+    const predictionCore = {
       prediction: point.prediction,
       std_dev: point.std_dev,
       upper_error_p99: point.upper_error_p99,
@@ -416,8 +532,34 @@ const parseModelPredictionResponse = (
       ...(typeof point.uncertainty_reason === 'string'
         ? { uncertainty_reason: point.uncertainty_reason }
         : {}),
+      ...(typeof point.calibration_source === 'string'
+        ? { calibration_source: point.calibration_source }
+        : {}),
+      ...(typeof point.bias_diagnostic_source === 'string'
+        ? { bias_diagnostic_source: point.bias_diagnostic_source }
+        : point.bias_diagnostic_source === null
+          ? { bias_diagnostic_source: null }
+          : {}),
     };
+    if (intervalShape !== 'v2') {
+      return predictionCore as LegacyProductionPredictionPoint;
+    }
+    return {
+      ...predictionCore,
+      interval_lower: point.interval_lower as number,
+      interval_upper: point.interval_upper as number,
+      interval_level: point.interval_level as 0.95,
+      interval_kind: point.interval_kind as ModelPredictionPoint['interval_kind'],
+      coverage_claim: point.coverage_claim as ModelPredictionPoint['coverage_claim'],
+    } as CurrentProductionPredictionPoint;
   });
+  if (intervalShapes.size !== 1) {
+    throw invalidProductionResponse(
+      'predict',
+      '同一批需求预测不能混用新旧协议版本，请重试。',
+      response,
+    );
+  }
 
   const methodName = response.results.method_name;
   const forecastStrategy = response.results.forecast_strategy;
@@ -432,14 +574,41 @@ const parseModelPredictionResponse = (
   ) {
     throw invalidProductionResponse('predict', '需求预测结果元数据格式无效，请重试。', response);
   }
+  const metadata = {
+    ...(methodName !== undefined ? { method_name: methodName } : {}),
+    ...(forecastStrategy !== undefined ? { forecast_strategy: forecastStrategy } : {}),
+    ...(implementationNotes !== undefined ? { implementation_notes: implementationNotes } : {}),
+  };
+  const intervalShape = [...intervalShapes][0]!;
+  if (intervalShape !== 'v2') {
+    if (Object.prototype.hasOwnProperty.call(response.results, 'forecast_evidence')) {
+      throw invalidProductionResponse(
+        'predict',
+        '旧版需求预测不能混入新版签名凭证，请重试。',
+        response,
+      );
+    }
+    return {
+      status: 'success',
+      results: {
+        predictions: predictions as LegacyProductionPredictionPoint[],
+        ...metadata,
+      },
+    };
+  }
 
+  const forecastEvidence = normalizeProductionForecastEvidence(
+    response.results.forecast_evidence,
+  );
+  if (!forecastEvidence) {
+    throw invalidProductionResponse('predict', '需求预测结果缺少有效签名凭证，请重试。', response);
+  }
   return {
     status: 'success',
     results: {
-      predictions,
-      ...(methodName !== undefined ? { method_name: methodName } : {}),
-      ...(forecastStrategy !== undefined ? { forecast_strategy: forecastStrategy } : {}),
-      ...(implementationNotes !== undefined ? { implementation_notes: implementationNotes } : {}),
+      predictions: predictions as CurrentProductionPredictionPoint[],
+      forecast_evidence: forecastEvidence,
+      ...metadata,
     },
   };
 };

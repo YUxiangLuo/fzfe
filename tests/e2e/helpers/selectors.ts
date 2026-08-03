@@ -111,9 +111,9 @@ export const AssistantManagementSelectors = {
 
 export const ExperimentReportSelectors = {
   searchInput: { placeholder: "学号或姓名" },
-  reviewBtn: { role: "button", name: "评阅" },
+  reviewBtn: { role: "button", name: /^(评阅|查看|查看原报告)$/ },
   exportCsvBtn: { role: "button", name: "导出 CSV" },
-  exportAllBtn: { role: "button", name: "导出所有报告" },
+  exportAllBtn: { role: "button", name: "导出当前有效报告" },
   downloadCsvLink: { role: "link", name: "下载 CSV" },
   downloadReportLink: { role: "link", name: "下载报告文件" },
   reportScoreInput: { placeholder: "请输入报告得分" },
@@ -123,6 +123,9 @@ export const ExperimentReportSelectors = {
   statusSubmitted: "待评分",
   statusGraded: "已评分",
   statusRejected: "已驳回",
+  statusRedoInProgress: "重做中",
+  rejectAndRedoBtn: { role: "button", name: "驳回并要求重做" },
+  confirmRejectAndRedoBtn: { role: "button", name: "确认驳回并要求重做" },
 } as const;
 
 export const ExperimentProgressSelectors = {
@@ -292,7 +295,7 @@ export const ModalTitles = {
   createAssistant: "创建助教",
   reassignAssistant: /重新分配/,
   selectAssistant: "从库中选择助教",
-  reviewReport: /评阅报告/,
+  reviewReport: /评阅报告|查看已驳回报告|查看重做前原报告/,
   editPersonalInfo: "编辑个人信息",
   logoutConfirm: "确认退出",
   deleteConfirm: /确认删除/,
@@ -305,7 +308,7 @@ export const ModalTitles = {
   addAssistant: "添加助教",
   batchAddTeacher: "批量添加教师",
   batchAddAssistant: "批量添加助教",
-  resetUserPassword: "修改用户",
+  resetUserPassword: /^修改用户 ".+" 的密码$/,
   classDetail: /班级详情/,
 } as const;
 

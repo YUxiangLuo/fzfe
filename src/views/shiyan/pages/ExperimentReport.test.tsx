@@ -5,27 +5,31 @@ import React from "react";
 import { resolve } from "path";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { act, fireEvent, render, waitFor, type RenderResult } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter } from "react-router";
+import { buildInitialState } from "../store/experiment/initialState";
 
 mock.restore();
 
 const r = (p: string) => resolve(import.meta.dir, p);
 
-const apiGet = mock(async (path: string): Promise<unknown> => {
+const defaultApiGet = async (path: string, _options?: unknown): Promise<unknown> => {
   if (path === "/users/me") {
     return { username: "20240002", full_name: "测试学生" };
   }
   return [];
-});
-const submitExperimentReport = mock(async () => ({ report_id: 1 }));
+};
+const apiGet = mock(defaultApiGet);
+const submitExperimentReport = mock(async (_experimentId: number, _markdown: string) => ({
+  report_id: 1,
+}));
 const updateState = mock(async () => {});
 const clearSession = mock(() => {});
 const clearSessionAndRedirect = mock(() => {});
 const redirectToLogin = mock(() => {});
 const validateAnalyses = mock(() => true);
 
-const experimentValue = {
-  state: {
+const buildExperimentState = () => ({
+    ...buildInitialState(),
     experiment_id: 17,
     status: "In Progress",
     selected_industry: "E2E智能制造业",
@@ -34,8 +38,11 @@ const experimentValue = {
     selected_best_model: "ensemble_weighted",
     current_step: 8,
     highest_completed_step: 7,
-  },
-  productSalesData: [],
+});
+
+const experimentValue = {
+  state: buildExperimentState(),
+  productSalesData: null,
   updateState,
 };
 
@@ -43,19 +50,28 @@ const makeAnalysisSection = (label: string, key: string) => {
   return function AnalysisSection({
     getAnalysisValue,
     getAnalysisSetter,
+    allModels,
   }: {
     getAnalysisValue: (key: string) => string;
     getAnalysisSetter: (key: string) => React.Dispatch<React.SetStateAction<string>>;
+    allModels?: Array<{ name: string; params: string }>;
   }) {
     return (
-      <label>
-        {label}
-        <textarea
-          aria-label={label}
-          value={getAnalysisValue(key)}
-          onChange={(event) => getAnalysisSetter(key)(event.currentTarget.value)}
-        />
-      </label>
+      <>
+        <label>
+          {label}
+          <textarea
+            aria-label={label}
+            value={getAnalysisValue(key)}
+            onChange={(event) => getAnalysisSetter(key)(event.currentTarget.value)}
+          />
+        </label>
+        {allModels && (
+          <output data-testid={`${key}-models`}>
+            {allModels.map((model) => `${model.name}：${model.params}`).join('\n')}
+          </output>
+        )}
+      </>
     );
   };
 };
@@ -82,17 +98,6 @@ mock.module(r("../services/reportSubmission.ts"), () => ({
 
 mock.module(r("../utils/reportValidation.ts"), () => ({
   validateAnalyses,
-}));
-
-mock.module(r("../utils/reportBuilder.ts"), () => ({
-  buildReportViewModel: () => ({
-    trainingData: [],
-    evaluationData: [],
-    allModels: [],
-    bestModelMetrics: null,
-    planSummary: null,
-  }),
-  buildExperimentReportMarkdown: () => "# 测试学生的实验报告",
 }));
 
 mock.module(r("./report_components/ExperimentOverview.tsx"), () => ({
@@ -132,7 +137,9 @@ describe("ExperimentReport", () => {
   let view: RenderResult | null = null;
 
   beforeEach(() => {
+    experimentValue.state = buildExperimentState();
     apiGet.mockClear();
+    apiGet.mockImplementation(defaultApiGet);
     submitExperimentReport.mockClear();
     submitExperimentReport.mockResolvedValue({ report_id: 1 });
     updateState.mockClear();
@@ -142,6 +149,48 @@ describe("ExperimentReport", () => {
     redirectToLogin.mockClear();
     validateAnalyses.mockClear();
     validateAnalyses.mockReturnValue(true);
+  });
+
+  it("loads persisted model specifications into the main report table", async () => {
+    experimentValue.state = {
+      ...buildExperimentState(),
+      arima_completed: true,
+      arima_p: 1,
+      arima_d: 1,
+      arima_q: 0,
+      lstm_completed: true,
+      ensemble_boosting_completed: true,
+      ensemble_boosting_base_models: ["ma", "lstm"],
+    };
+    apiGet.mockImplementation(async (path: string): Promise<unknown> => {
+      if (path === "/users/me") {
+        return { username: "20240002", full_name: "测试学生" };
+      }
+      if (path.includes("/observability")) {
+        return {
+          models: {
+            arima: {
+              search_summary: {
+                model_spec: { with_intercept: true, trend: "c" },
+              },
+            },
+            lstm: { forecast_strategy: "direct_multi_horizon" },
+            boosting: { model_names: ["ma"] },
+          },
+        };
+      }
+      return [];
+    });
+
+    view = await renderExperimentReport();
+
+    await waitFor(() => {
+      const table = view!.getByTestId("comparison-models").textContent ?? "";
+      expect(table).toContain("截距/差分常数项：包含；趋势设定：常数项");
+      expect(table).toContain("预测策略：直接多步（一次输出完整预测跨度）");
+      expect(table).toContain("最终保留链：移动平均法");
+      expect(table).not.toContain("技术元数据当前不可用或旧产物未记录");
+    });
   });
 
   afterEach(() => {
@@ -178,6 +227,41 @@ describe("ExperimentReport", () => {
       expect(view!.getByRole("heading", { name: "恭喜！实验完成" })).not.toBeNull();
     });
     expect(view.queryByRole("heading", { name: "内容不完整" })).toBeNull();
-    expect(submitExperimentReport).toHaveBeenCalledWith(17, "# 测试学生的实验报告");
+    expect(submitExperimentReport).toHaveBeenCalledTimes(1);
+    expect(submitExperimentReport.mock.calls[0]?.[0]).toBe(17);
+    expect(submitExperimentReport.mock.calls[0]?.[1]).toContain("# 测试学生的实验报告");
+  });
+
+  it("keeps report preview and submission available when observability is unavailable", async () => {
+    apiGet.mockImplementation(async (path: string): Promise<unknown> => {
+      if (path === "/users/me") {
+        return { username: "20240002", full_name: "测试学生" };
+      }
+      if (path.includes("/observability")) {
+        throw new Error("HTTP 503 - observability unavailable");
+      }
+      return [];
+    });
+    view = await renderExperimentReport();
+
+    await act(async () => {
+      fireEvent.click(view!.getByRole("button", { name: "预览报告" }));
+    });
+
+    await waitFor(() => {
+      expect(view!.getByRole("heading", { name: "报告预览" })).not.toBeNull();
+    });
+    expect(view.getByText(/暂无可用的活动模型训练元数据/)).not.toBeNull();
+    const observabilityCall = apiGet.mock.calls.find(([path]) =>
+      String(path).includes("/observability")
+    );
+    expect(observabilityCall?.[1]).toEqual({ timeoutMs: 5_000 });
+
+    await act(async () => {
+      fireEvent.click(view!.getByRole("button", { name: "确认无误，提交报告" }));
+    });
+    await waitFor(() => {
+      expect(submitExperimentReport).toHaveBeenCalledTimes(1);
+    });
   });
 });

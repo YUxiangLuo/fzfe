@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import {
     Card,
     Table,
@@ -35,14 +35,31 @@ import { isAbortError, getErrorMessage } from '../../utils/error';
 import ReviewReportModal from './ReviewReportModal';
 import { useTermManagedClasses } from '../../utils/useTermManagedClasses';
 import { compareNullableNumber, type SortOrder } from '../../utils/sort';
+import {
+    calculateOfficialReportAverage,
+    getOfficialReportGrade,
+    getReportActionLabel,
+    getCurrentReportFeedback,
+    getCurrentReportGrader,
+    getReportReviewTarget,
+    mergeReviewedReportRow,
+} from '../../utils/reportReview';
+import {
+    commitExportScopeChange,
+    createLatestObjectUrlRequest,
+} from '../../utils/latestObjectUrlRequest';
+import { REPORT_STATUS_COLORS } from '../../utils/gradeStatus';
 import AcademicTermSelect from '../AcademicTermSelect';
 
 const { Title, Text } = Typography;
+const REPORT_ARCHIVE_DOWNLOAD_FILENAME = '当前有效实验报告.zip';
+const REPORT_CSV_DOWNLOAD_FILENAME = '实验报告导出.csv';
 
 const STATUS_META: Record<string, { label: string; color: string }> = {
-    submitted: { label: '待评分', color: 'processing' },
-    graded: { label: '已评分', color: 'success' },
-    rejected: { label: '已驳回', color: 'error' },
+    submitted: { label: '待评分', color: '#0958d9' },
+    graded: { label: '已评分', color: '#237804' },
+    rejected: { label: '已驳回', color: '#a8071a' },
+    redo_in_progress: { label: '重做中', color: REPORT_STATUS_COLORS.redoInProgress },
     draft: { label: '未提交', color: 'default' },
 };
 
@@ -61,6 +78,7 @@ const ExperimentReports: React.FC = () => {
     const [searchTerm, setSearchTerm] = useState('');
     const [isLoadingReports, setIsLoadingReports] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [reportsRefreshVersion, setReportsRefreshVersion] = useState(0);
 
     // Pagination state
     const [currentPage, setCurrentPage] = useState(1);
@@ -73,21 +91,47 @@ const ExperimentReports: React.FC = () => {
     // CSV export state
     const [isExportingCsv, setIsExportingCsv] = useState(false);
     const { url: exportedCsvUrl, setUrl: setExportedCsvUrl, clearUrl: clearExportedCsvUrl } = useObjectUrl();
+    const csvExportRequestRef = useRef(createLatestObjectUrlRequest());
 
     // Reports archive export state
     const [isExportingReports, setIsExportingReports] = useState(false);
     const { url: exportedFileUrl, setUrl: setExportedFileUrl, clearUrl: clearExportedFileUrl } = useObjectUrl();
+    const reportsExportRequestRef = useRef(createLatestObjectUrlRequest());
 
-    useEffect(() => {
+    const invalidateExports = useCallback(() => {
+        csvExportRequestRef.current.invalidate();
+        reportsExportRequestRef.current.invalidate();
+        setIsExportingCsv(false);
+        setIsExportingReports(false);
         clearExportedCsvUrl();
         clearExportedFileUrl();
-    }, [selectedClassId, clearExportedCsvUrl, clearExportedFileUrl]);
+    }, [clearExportedCsvUrl, clearExportedFileUrl]);
+
+    const handleTermChange = useCallback((termId: number) => {
+        commitExportScopeChange(termId, invalidateExports, (nextTermId) => {
+            setSelectedClassId('');
+            setSelectedTermId(nextTermId);
+        });
+    }, [invalidateExports, setSelectedTermId]);
+
+    const handleClassChange = useCallback((classId: string) => {
+        commitExportScopeChange(classId, invalidateExports, setSelectedClassId);
+    }, [invalidateExports]);
+
+    useEffect(() => {
+        invalidateExports();
+    }, [selectedClassId, invalidateExports]);
+
+    useEffect(() => () => {
+            csvExportRequestRef.current.invalidate();
+            reportsExportRequestRef.current.invalidate();
+    }, []);
 
     useEffect(() => {
         const firstClass = classes[0];
-        setSelectedClassId(firstClass ? String(firstClass.class_id) : '');
+        handleClassChange(firstClass ? String(firstClass.class_id) : '');
         if (!firstClass) setReports([]);
-    }, [classes]);
+    }, [classes, handleClassChange]);
 
     // Fetch reports
     useEffect(() => {
@@ -120,7 +164,7 @@ const ExperimentReports: React.FC = () => {
 
         fetchReports();
         return () => { controller.abort(); };
-    }, [selectedClassId]);
+    }, [selectedClassId, reportsRefreshVersion]);
 
     // Filter reports
     const filteredReports = useMemo(() => {
@@ -132,6 +176,14 @@ const ExperimentReports: React.FC = () => {
         );
     }, [reports, searchTerm]);
     const hasClassReports = reports.length > 0;
+    const hasExportableReportPdf = useMemo(
+        () => reports.some((report) => (
+            (report.status === 'submitted' || report.status === 'graded')
+            && Boolean(report.pdf_file_path)
+            && report.pdf_file_available !== false
+        )),
+        [reports],
+    );
 
     useEffect(() => {
         setCurrentPage(1);
@@ -146,6 +198,7 @@ const ExperimentReports: React.FC = () => {
 
     // Get report status
     const getReportStatus = (report: ExperimentReport): string => {
+        if (report.status === 'redo_in_progress') return 'redo_in_progress';
         if (!report.report_id) return 'draft';
         if (report.status === 'rejected') return 'rejected';
         if (report.status === 'graded') return 'graded';
@@ -156,14 +209,15 @@ const ExperimentReports: React.FC = () => {
     // Statistics
     const stats = useMemo(() => {
         const total = reports.length;
-        const submittedReports = reports.filter(r => ['submitted', 'graded', 'rejected'].includes(r.status || ''));
+        const submittedReports = reports.filter(r => ['submitted', 'graded'].includes(r.status || ''));
         const pendingReports = reports.filter(r => r.status === 'submitted');
         const gradedReports = reports.filter(r => r.status === 'graded');
-        const rejectedReports = reports.filter(r => r.status === 'rejected');
+        const retryRequiredReports = reports.filter(r =>
+            r.status === 'rejected' || r.status === 'redo_in_progress'
+        );
 
-        const averageGrade = gradedReports.length
-            ? (gradedReports.reduce((acc, report) => acc + (report.grade ?? 0), 0) / gradedReports.length).toFixed(1)
-            : '--';
+        const officialAverage = calculateOfficialReportAverage(gradedReports);
+        const averageGrade = officialAverage === null ? '—' : officialAverage.toFixed(1);
 
         return {
             total,
@@ -171,53 +225,69 @@ const ExperimentReports: React.FC = () => {
             pendingReview: pendingReports.length,
             reviewed: gradedReports.length,
             averageGrade,
-            rejectedReportsCount: rejectedReports.length,
+            retryRequiredReportsCount: retryRequiredReports.length,
         };
     }, [reports]);
 
     // Export CSV
     const handleExportCsv = useCallback(async () => {
         if (!selectedClassId || !hasClassReports || isExportingCsv) return;
+        const request = csvExportRequestRef.current;
+        const ticket = request.begin();
         setIsExportingCsv(true);
         clearExportedCsvUrl();
         try {
-            const response = await apiClient.get<{ file_path: string }>(`/classes/${selectedClassId}/report-export.csv`);
+            const response = await apiClient.get<{ file_path: string }>(
+                `/classes/${selectedClassId}/report-export.csv`,
+                { signal: ticket.signal },
+            );
 
             if (!response || !response.file_path) {
                 throw new Error('导出失败：服务器未返回文件地址');
             }
+            if (!request.isCurrent(ticket)) return;
 
-            const objectUrl = await createAuthObjectUrl(response.file_path);
-            setExportedCsvUrl(objectUrl);
-            message.success('导出成功');
+            const objectUrl = await createAuthObjectUrl(response.file_path, ticket.signal);
+            if (request.publish(ticket, objectUrl, setExportedCsvUrl)) {
+                message.success('导出成功');
+            }
         } catch (err: unknown) {
+            if (isAbortError(err) || !request.isCurrent(ticket)) return;
             message.error(getErrorMessage(err, '导出 CSV 失败，请稍后再试。'));
         } finally {
-            setIsExportingCsv(false);
+            if (request.finish(ticket)) setIsExportingCsv(false);
         }
     }, [selectedClassId, hasClassReports, isExportingCsv, clearExportedCsvUrl, setExportedCsvUrl]);
 
     // Export all reports as ZIP
     const handleExportReports = useCallback(async () => {
-        if (!selectedClassId || !hasClassReports || isExportingReports) return;
+        if (!selectedClassId || !hasExportableReportPdf || isExportingReports) return;
+        const request = reportsExportRequestRef.current;
+        const ticket = request.begin();
         setIsExportingReports(true);
         clearExportedFileUrl();
         try {
-            const response = await apiClient.get<{ file_path: string }>(`/classes/${selectedClassId}/report-archive`);
+            const response = await apiClient.get<{ file_path: string }>(
+                `/classes/${selectedClassId}/report-archive`,
+                { signal: ticket.signal },
+            );
 
             if (!response || !response.file_path) {
                 throw new Error('导出失败：服务器未返回文件地址');
             }
+            if (!request.isCurrent(ticket)) return;
 
-            const objectUrl = await createAuthObjectUrl(response.file_path);
-            setExportedFileUrl(objectUrl);
-            message.success('报告文件导出成功');
+            const objectUrl = await createAuthObjectUrl(response.file_path, ticket.signal);
+            if (request.publish(ticket, objectUrl, setExportedFileUrl)) {
+                message.success('报告文件导出成功');
+            }
         } catch (err: unknown) {
+            if (isAbortError(err) || !request.isCurrent(ticket)) return;
             message.error(getErrorMessage(err, '导出实验报告失败，请稍后再试。'));
         } finally {
-            setIsExportingReports(false);
+            if (request.finish(ticket)) setIsExportingReports(false);
         }
-    }, [selectedClassId, hasClassReports, isExportingReports, clearExportedFileUrl, setExportedFileUrl]);
+    }, [selectedClassId, hasExportableReportPdf, isExportingReports, clearExportedFileUrl, setExportedFileUrl]);
 
     // Download report
     const handleDownload = (report: ExperimentReport) => {
@@ -232,7 +302,12 @@ const ExperimentReports: React.FC = () => {
 
     // Open review modal
     const openReviewModal = (report: ExperimentReport) => {
-        setSelectedReport(report);
+        const reviewTarget = getReportReviewTarget(report);
+        if (!reviewTarget) {
+            message.warning('原驳回报告暂不可用，请刷新列表后重试。');
+            return;
+        }
+        setSelectedReport(reviewTarget);
         setReviewModalOpen(true);
     };
 
@@ -244,13 +319,20 @@ const ExperimentReports: React.FC = () => {
 
     // Handle review success
     const handleReviewSuccess = (updatedReport: ExperimentReport) => {
+        invalidateExports();
         setReports(prev =>
             prev.map(r =>
                 r.report_id === updatedReport.report_id
-                    ? updatedReport
+                    ? mergeReviewedReportRow(r, updatedReport)
                     : r
             )
         );
+    };
+
+    const handleReviewConflict = () => {
+        closeReviewModal();
+        invalidateExports();
+        setReportsRefreshVersion((version) => version + 1);
     };
 
     // Table columns
@@ -268,7 +350,14 @@ const ExperimentReports: React.FC = () => {
             render: (_: unknown, record: ExperimentReport) => {
                 const status = getReportStatus(record);
                 const meta = STATUS_META[status] || { label: status, color: 'default' };
-                return <Tag color={meta.color}>{meta.label}</Tag>;
+                return (
+                    <Space direction="vertical" size={0}>
+                        <Tag color={meta.color} variant={meta.color === 'default' ? 'filled' : 'solid'}>{meta.label}</Tag>
+                        {record.rejected_report && (
+                            <Text type="secondary" style={{ fontSize: 12 }}>含原驳回记录</Text>
+                        )}
+                    </Space>
+                );
             },
             sorter: (a: ExperimentReport, b: ExperimentReport) =>
                 getReportStatus(a).localeCompare(getReportStatus(b)),
@@ -303,9 +392,13 @@ const ExperimentReports: React.FC = () => {
             dataIndex: 'grade',
             key: 'grade',
             width: 100,
-            render: (grade: number | null) => grade !== null ? grade : '—',
+            render: (_grade: number | null, record: ExperimentReport) => getOfficialReportGrade(record.status, record.grade) ?? '—',
             sorter: (a: ExperimentReport, b: ExperimentReport, sortOrder: SortOrder) =>
-                compareNullableNumber(a.grade, b.grade, sortOrder),
+                compareNullableNumber(
+                    getOfficialReportGrade(a.status, a.grade),
+                    getOfficialReportGrade(b.status, b.grade),
+                    sortOrder,
+                ),
         },
         {
             title: '评语',
@@ -313,14 +406,14 @@ const ExperimentReports: React.FC = () => {
             key: 'feedback',
             width: 200,
             ellipsis: true,
-            render: (feedback: string | null) => feedback || '—',
+            render: (_feedback: string | null, record: ExperimentReport) => getCurrentReportFeedback(record),
         },
         {
             title: '评阅人',
             dataIndex: 'grader_name',
             key: 'grader_name',
             width: 100,
-            render: (name: string | null) => name || '—',
+            render: (_name: string | null, record: ExperimentReport) => getCurrentReportGrader(record),
         },
         {
             title: '操作',
@@ -328,6 +421,8 @@ const ExperimentReports: React.FC = () => {
             width: 180,
             render: (_: unknown, record: ExperimentReport) => {
                 const isPdfMissing = Boolean(record.pdf_file_path && record.pdf_file_available === false);
+                const reviewTarget = getReportReviewTarget(record);
+                const actionLabel = getReportActionLabel(record);
 
                 return (
                     <Space>
@@ -343,15 +438,16 @@ const ExperimentReports: React.FC = () => {
                                 </Button>
                             </Tooltip>
                         )}
-                        {record.report_id && (
-                            <Tooltip title="评阅">
+                        {reviewTarget && (
+                            <Tooltip title={actionLabel}>
                                 <Button
                                     type="primary"
                                     ghost
                                     icon={<EditOutlined />}
+                                    aria-label={actionLabel}
                                     onClick={() => openReviewModal(record)}
                                 >
-                                    评阅
+                                    {actionLabel}
                                 </Button>
                             </Tooltip>
                         )}
@@ -373,7 +469,7 @@ const ExperimentReports: React.FC = () => {
 
     return (
         <div>
-            <Title level={3} style={{ marginBottom: 24 }}>实验报告</Title>
+            <Title level={2} style={{ marginBottom: 24, fontSize: 24 }}>实验报告</Title>
 
             {/* Statistics */}
             <Row gutter={16} style={{ marginBottom: 24 }}>
@@ -390,14 +486,14 @@ const ExperimentReports: React.FC = () => {
                 <Col xs={24} sm={12} lg={6}>
                     <Card>
                         <Statistic
-                            title="提交报告"
+                            title="当前有效提交"
                             value={stats.submitted}
-                            valueStyle={{ color: '#52c41a' }}
+                            valueStyle={{ color: '#237804' }}
                             prefix={<CheckCircleOutlined />}
                             suffix={
-                                stats.rejectedReportsCount > 0 ? (
+                                stats.retryRequiredReportsCount > 0 ? (
                                     <Text type="secondary" style={{ fontSize: 12 }}>
-                                        (含 {stats.rejectedReportsCount} 份已驳回)
+                                        (另有 {stats.retryRequiredReportsCount} 人待重做或重做中)
                                     </Text>
                                 ) : null
                             }
@@ -409,9 +505,9 @@ const ExperimentReports: React.FC = () => {
                         <Statistic
                             title="待评分"
                             value={stats.pendingReview}
-                            valueStyle={{ color: '#1890ff' }}
+                            valueStyle={{ color: '#0958d9' }}
                             prefix={<SyncOutlined />}
-                            suffix={<Text type="secondary" style={{ fontSize: 12 }}>待老师评分</Text>}
+                            suffix={<Text type="secondary" style={{ fontSize: 12 }}>待评阅</Text>}
                         />
                     </Card>
                 </Col>
@@ -420,7 +516,7 @@ const ExperimentReports: React.FC = () => {
                         <Statistic
                             title="报告平均得分"
                             value={stats.averageGrade}
-                            valueStyle={{ color: '#722ed1' }}
+                            valueStyle={{ color: '#531dab' }}
                             prefix={<FileTextOutlined />}
                             suffix={<Text type="secondary" style={{ fontSize: 12 }}>分</Text>}
                         />
@@ -435,15 +531,16 @@ const ExperimentReports: React.FC = () => {
                         <AcademicTermSelect
                             terms={terms}
                             value={selectedTermId}
-                            onChange={setSelectedTermId}
+                            onChange={handleTermChange}
                             loading={isLoadingTerms}
                         />
                     </div>
                     <div>
                         <Text strong style={{ marginRight: 8 }}>选择班级</Text>
                         <Select
+                            aria-label="选择班级"
                             value={selectedClassId}
-                            onChange={setSelectedClassId}
+                            onChange={handleClassChange}
                             style={{ width: 200 }}
                             placeholder="请选择班级"
                             loading={isLoadingClasses}
@@ -468,26 +565,30 @@ const ExperimentReports: React.FC = () => {
                                     type="primary"
                                     icon={<DownloadOutlined />}
                                     href={exportedFileUrl}
-                                    target="_blank"
+                                    download={REPORT_ARCHIVE_DOWNLOAD_FILENAME}
                                 >
                                     下载报告文件
                                 </Button>
                             ) : (
-                                <Button
-                                    icon={<FileZipOutlined />}
-                                    onClick={handleExportReports}
-                                    loading={isExportingReports}
-                                    disabled={!selectedClassId || !hasClassReports}
-                                >
-                                    导出所有报告
-                                </Button>
+                                <Tooltip title={hasExportableReportPdf ? undefined : '当前班级没有可导出的待评分或已评分 PDF'}>
+                                    <span>
+                                        <Button
+                                            icon={<FileZipOutlined />}
+                                            onClick={handleExportReports}
+                                            loading={isExportingReports}
+                                            disabled={!selectedClassId || !hasExportableReportPdf}
+                                        >
+                                            导出当前有效报告
+                                        </Button>
+                                    </span>
+                                </Tooltip>
                             )}
                             {exportedCsvUrl ? (
                                 <Button
                                     type="primary"
                                     icon={<DownloadOutlined />}
                                     href={exportedCsvUrl}
-                                    target="_blank"
+                                    download={REPORT_CSV_DOWNLOAD_FILENAME}
                                 >
                                     下载 CSV
                                 </Button>
@@ -526,6 +627,7 @@ const ExperimentReports: React.FC = () => {
                 report={selectedReport}
                 onClose={closeReviewModal}
                 onSuccess={handleReviewSuccess}
+                onStatusConflict={handleReviewConflict}
             />
         </div>
     );

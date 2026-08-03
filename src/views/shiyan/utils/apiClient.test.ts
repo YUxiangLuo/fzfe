@@ -297,6 +297,64 @@ describe("apiClient timeout handling", () => {
 });
 
 describe("apiClient error handling", () => {
+  it("replaces browser transport errors with an actionable Chinese message", async () => {
+    const apiClient = await loadApiClient();
+    globalThis.fetch = mock(async () => {
+      throw new TypeError("Failed to fetch");
+    }) as unknown as typeof fetch;
+
+    await expect(apiClient.get("/datasets/industries")).rejects.toMatchObject({
+      name: "ApiNetworkError",
+      code: "CLIENT_NETWORK_ERROR",
+      message: "网络连接失败，请检查网络连接后重试",
+    });
+  });
+
+  it("normalizes the browser-specific network error variants with and without a timeout", async () => {
+    const apiClient = await loadApiClient();
+
+    for (const [message, timeoutMs] of [
+      ["NetworkError when attempting to fetch resource.", undefined],
+      ["Network request failed", null],
+      ["Load failed", null],
+    ] as const) {
+      globalThis.fetch = mock(async () => {
+        throw new TypeError(message);
+      }) as unknown as typeof fetch;
+
+      await expect(apiClient.get("/datasets/industries", { timeoutMs })).rejects.toMatchObject({
+        name: "ApiNetworkError",
+        code: "CLIENT_NETWORK_ERROR",
+      });
+    }
+  });
+
+  it("does not hide programming TypeErrors behind the network error message", async () => {
+    const apiClient = await loadApiClient();
+    const programmingError = new TypeError("Cannot read properties of undefined");
+    globalThis.fetch = mock(async () => {
+      throw programmingError;
+    }) as unknown as typeof fetch;
+
+    await expect(apiClient.get("/datasets/industries")).rejects.toBe(programmingError);
+  });
+
+  it("normalizes transport failures raised while reading the response body", async () => {
+    const apiClient = await loadApiClient();
+    globalThis.fetch = mock(async () => ({
+      status: 200,
+      ok: true,
+      text: async () => {
+        throw new TypeError("Network request failed");
+      },
+    } as unknown as Response)) as unknown as typeof fetch;
+
+    await expect(apiClient.get("/datasets/industries", { timeoutMs: null })).rejects.toMatchObject({
+      name: "ApiNetworkError",
+      code: "CLIENT_NETWORK_ERROR",
+    });
+  });
+
   it("extracts nested validation messages from backend Zod errors", async () => {
     const apiClient = await loadApiClient();
     const validationMessage = "姓名只能包含中文字符、英文字母和空格";

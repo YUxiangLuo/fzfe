@@ -182,8 +182,8 @@ const ExperimentLogs: React.FC = () => {
     // Map status
     const mapStatus = (status: string) => {
         const statusMap: Record<string, { label: string; color: string }> = {
-            'Completed': { label: '已完成', color: 'success' },
-            'In Progress': { label: '进行中', color: 'processing' },
+            'Completed': { label: '已完成', color: '#237804' },
+            'In Progress': { label: '进行中', color: '#0958d9' },
             'Not Started': { label: '未开始', color: 'default' },
         };
         return statusMap[status] || { label: status, color: 'default' };
@@ -257,7 +257,7 @@ const ExperimentLogs: React.FC = () => {
                 width: 100,
                 render: (status: string) => {
                     const mapped = mapStatus(status);
-                    return <Tag color={mapped.color}>{mapped.label}</Tag>;
+                    return <Tag color={mapped.color} variant={mapped.color === 'default' ? 'filled' : 'solid'}>{mapped.label}</Tag>;
                 },
             },
             {
@@ -322,7 +322,7 @@ const ExperimentLogs: React.FC = () => {
 
     return (
         <div>
-            <Title level={3} style={{ marginBottom: 24 }}>实验日志</Title>
+            <Title level={2} style={{ marginBottom: 24, fontSize: 24 }}>实验日志</Title>
 
             {/* Statistics Cards */}
             <Row gutter={16} style={{ marginBottom: 24 }}>
@@ -341,7 +341,7 @@ const ExperimentLogs: React.FC = () => {
                         <Statistic
                             title="总实验次数"
                             value={totalExperiments}
-                            styles={{ content: { color: '#52c41a' } }}
+                            styles={{ content: { color: '#237804' } }}
                             prefix={<ExperimentOutlined />}
                         />
                     </Card>
@@ -351,7 +351,7 @@ const ExperimentLogs: React.FC = () => {
                         <Statistic
                             title="总时长"
                             value={formatDuration(totalDurationSeconds)}
-                            styles={{ content: { color: '#1890ff' } }}
+                            styles={{ content: { color: '#0958d9' } }}
                             prefix={<ClockCircleOutlined />}
                         />
                     </Card>
@@ -361,7 +361,7 @@ const ExperimentLogs: React.FC = () => {
                         <Statistic
                             title="平均每次实验时长"
                             value={formatDuration(averageDurationPerExperiment)}
-                            styles={{ content: { color: '#faad14' } }}
+                            styles={{ content: { color: '#ad6800' } }}
                             prefix={<FieldTimeOutlined />}
                         />
                     </Card>
@@ -382,6 +382,7 @@ const ExperimentLogs: React.FC = () => {
                     <div>
                         <Text strong style={{ marginRight: 8 }}>选择班级</Text>
                         <Select
+                            aria-label="选择班级"
                             value={selectedClassId}
                             onChange={setSelectedClassId}
                             style={{ width: 200 }}
@@ -414,6 +415,7 @@ const ExperimentLogs: React.FC = () => {
                     rowKey="studentId"
                     loading={isLoadingLogs}
                     expandable={{
+                        columnTitle: '日志详情',
                         expandedRowRender,
                         rowExpandable: (record) => record.experiments.length > 0,
                     }}

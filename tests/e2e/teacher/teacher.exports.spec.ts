@@ -21,6 +21,7 @@ import {
   type ExperimentReport,
   type StudentGradeOverview,
 } from "../helpers";
+import { queryE2EDatabase } from "../helpers/database-oracle";
 
 const BACKEND_PORT = process.env.E2E_BACKEND_PORT ?? "54102";
 const BACKEND_ORIGIN = process.env.E2E_BACKEND_ORIGIN ?? `http://127.0.0.1:${BACKEND_PORT}`;
@@ -129,8 +130,9 @@ function parseCsvBuffer(buffer: Buffer): string[][] {
 
 async function readBlobBytesFromLink(page: Page, link: Locator): Promise<Buffer> {
   const href = await link.getAttribute("href");
-  expect(href).toBeTruthy();
-  expect(href!.startsWith("blob:")).toBe(true);
+  if (!href?.startsWith("blob:")) {
+    throw new Error(`Expected a blob URL, received ${String(href)}`);
+  }
 
   const bytes = await page.evaluate(async (blobUrl) => {
     const response = await fetch(blobUrl);
@@ -147,17 +149,28 @@ function formatNumeric(value: unknown): string {
   return Number.isFinite(num) ? num.toFixed(2) : "";
 }
 
-function formatDateTime(value: unknown): string {
-  if (value === null || value === undefined || value === "") return "";
-  const date = new Date(String(value));
-  if (Number.isNaN(date.getTime())) return String(value);
-  return date.toISOString().replace("T", " ").substring(0, 19);
+interface ReportSubmissionTimeRow extends Record<string, unknown> {
+  report_id: number;
+  submitted_at_text: string | null;
+}
+
+function loadReportSubmissionTimes(): Map<number, string | null> {
+  const rows = queryE2EDatabase<ReportSubmissionTimeRow>(
+    `SELECT er.report_id,
+            DATE_FORMAT(er.submitted_at, '%Y-%m-%d %H:%i:%s') AS submitted_at_text
+       FROM experiment_reports er
+       JOIN enrollments e ON e.student_id = er.student_id
+      WHERE e.class_id = ?`,
+    [TEST_DATA.teacherClassId],
+  );
+  return new Map(rows.map((row) => [row.report_id, row.submitted_at_text]));
 }
 
 function reportStatusLabel(status: ExperimentReport["status"] | null | undefined): string {
   if (status === "submitted") return "待评分";
   if (status === "graded") return "已评分";
   if (status === "rejected") return "已驳回";
+  if (status === "redo_in_progress") return "重做中";
   return "未提交";
 }
 
@@ -165,18 +178,29 @@ function gradeStatusLabel(status: StudentGradeOverview["report_status"] | null |
   if (status === "submitted") return "待评分";
   if (status === "graded") return "已评分";
   if (status === "rejected") return "已驳回";
+  if (status === "redo_in_progress") return "重做中";
   return "未提交";
 }
 
-function expectedReportCsvRow(report: ExperimentReport): string[] {
+function expectedReportCsvRow(
+  report: ExperimentReport,
+  submissionTimes: Map<number, string | null>,
+): string[] {
+  const submittedAt = report.report_id === null
+    ? ""
+    : submissionTimes.get(report.report_id);
+  if (submittedAt === undefined) {
+    throw new Error(`Missing database submission time for report ${report.report_id}`);
+  }
+
   return [
     report.username,
     report.full_name,
     report.experiment_id === null ? "" : String(report.experiment_id),
     report.report_id === null ? "" : String(report.report_id),
     reportStatusLabel(report.status),
-    formatDateTime(report.submitted_at),
-    formatNumeric(report.grade),
+    submittedAt ?? "",
+    report.status === "graded" ? formatNumeric(report.grade) : "",
     report.grader_name ?? "",
     report.feedback ?? "",
   ];
@@ -186,20 +210,19 @@ function expectedGradeCsvRow(grade: StudentGradeOverview): string[] {
   const breakdownByField = new Map(
     (grade.exp_flow_breakdown ?? []).map((entry) => [entry.field, entry.score] as const),
   );
-  const isRejected = grade.report_status === "rejected";
   const isGraded = grade.report_status === "graded";
-  const visibleUnlessRejected = (value: string) => isRejected ? "" : value;
+  const visibleWhenGraded = (value: string) => isGraded ? value : "";
 
   return [
     grade.username,
     grade.full_name,
     grade.experiment_id === null ? "" : String(grade.experiment_id),
     ...EXP_FLOW_FIELD_ORDER.map((field) =>
-      visibleUnlessRejected(formatNumeric(breakdownByField.get(field))),
+      visibleWhenGraded(formatNumeric(breakdownByField.get(field))),
     ),
-    visibleUnlessRejected(formatNumeric(grade.exp_flow_score)),
-    visibleUnlessRejected(formatNumeric(grade.knowledge_test)),
-    visibleUnlessRejected(formatNumeric(grade.model_quality)),
+    visibleWhenGraded(formatNumeric(grade.exp_flow_score)),
+    visibleWhenGraded(formatNumeric(grade.knowledge_test)),
+    visibleWhenGraded(formatNumeric(grade.model_quality)),
     isGraded ? formatNumeric(grade.report_quality) : "",
     gradeStatusLabel(grade.report_status),
     grade.report_feedback ?? "",
@@ -215,10 +238,10 @@ function rowByUsername(rows: string[][], username: string): string[] {
 
 function reportArchiveEntryName(report: ExperimentReport): string {
   const rawName = report.username || report.full_name || `student_${report.user_id}`;
-  const baseName = `${rawName}_experiment_${report.experiment_id}`
+  const baseName = rawName
     .replace(/\s+/g, "_")
     .replace(/[^a-zA-Z0-9_\-.]/g, "_");
-  return `${baseName}.pdf`;
+  return `${baseName}_student_${report.user_id}_experiment_${report.experiment_id}.pdf`;
 }
 
 async function listZipEntries(zipBytes: Buffer): Promise<string[]> {
@@ -288,6 +311,7 @@ test.describe("@teacher @exports 教师端导出专项", () => {
       `/api/v1/classes/${TEST_DATA.teacherClassId}/reports`,
     );
     expect(reports.length).toBeGreaterThan(0);
+    const submissionTimes = loadReportSubmissionTimes();
 
     await page
       .getByRole(ExperimentReportSelectors.exportCsvBtn.role, {
@@ -312,7 +336,7 @@ test.describe("@teacher @exports 教师端导出专项", () => {
     ]) {
       const report = reports.find((candidate) => candidate.username === username);
       expect(report, `API report row for ${username}`).toBeDefined();
-      expect(rowByUsername(csvRows, username)).toEqual(expectedReportCsvRow(report!));
+      expect(rowByUsername(csvRows, username)).toEqual(expectedReportCsvRow(report!, submissionTimes));
     }
 
     await page
@@ -331,7 +355,9 @@ test.describe("@teacher @exports 教师端导出专项", () => {
     expect(zipBytes.subarray(0, 4).toString("binary")).toBe("PK\u0003\u0004");
 
     const expectedEntries = reports
-      .filter((report) => report.pdf_file_path && report.status !== "rejected")
+      .filter((report) =>
+        report.pdf_file_path && (report.status === "submitted" || report.status === "graded"),
+      )
       .map(reportArchiveEntryName)
       .sort();
     expect(expectedEntries.length).toBeGreaterThan(0);

@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router';
 import { useExperiment } from '../../../contexts/ExperimentContext.zustand';
 import { MODEL_ID_MAP, ENSEMBLE_CONSTANTS } from '../constants';
 import { alignPredictionRows, type PredictionRow } from '../resultAlignment';
@@ -7,6 +7,7 @@ import { useGuidedModelTraining } from './useGuidedModelTraining';
 import type { GuidedModelType } from '../../../services/guidedTraining';
 import type { ExperimentState } from '../../../store/experiment/types';
 import { normalizeBaseModelSelection } from '../../../utils/modelCatalog';
+import { assertValidEnsembleResult } from '../ensembleResultValidation';
 
 type EnsembleType = 'weighted' | 'boosting' | 'stacking';
 
@@ -30,15 +31,39 @@ interface EnsembleResults {
   };
   weights?: number[];
   model_names?: string[];
+  weight_diagnostics?: {
+    residual_mse?: Record<string, number>;
+    raw_weights?: Record<string, number>;
+    final_weights?: Record<string, number>;
+    reliability?: number;
+    equal_weight_rmse?: number;
+    selected_weight_rmse?: number;
+    best_member?: { model_name?: string; rmse?: number };
+  };
   meta_model?: {
     kind?: string;
     strategy?: string;
     model_names?: string[];
     coefficients?: number[];
+    coefficient_sum?: number;
     residual_norm?: number;
+    oof_fold_count?: number;
+    oof_row_count?: number;
+    recommended_min_oof_rows?: number;
+    teaching_demo?: boolean;
+    condition_number?: number | null;
+    max_abs_member_correlation?: number | null;
+    regularized?: boolean;
+    regularization_strength?: number;
+  };
+  baseline?: {
+    kind?: string;
+    label?: string;
+    seasonal_period?: number | null;
   };
   model_chain?: string[];
   stage_coefficients?: number[];
+  search_summary?: Record<string, unknown>;
 }
 
 interface EnsembleGuidedResult {
@@ -57,7 +82,10 @@ interface EnsembleGuidedResult {
     };
     weights?: number[];
     model_names?: string[];
+    weight_diagnostics?: EnsembleResults['weight_diagnostics'];
     meta_model?: EnsembleResults['meta_model'];
+    baseline?: EnsembleResults['baseline'];
+    search_summary?: EnsembleResults['search_summary'];
     stage_coefficients?: number[];
   };
 }
@@ -175,6 +203,10 @@ export function useEnsembleModel(config: EnsembleModelConfig) {
 
     const apiResults = result.results;
     const normalizedSelectedModels = normalizeBaseModelSelection(selectedModels);
+    const selectedBackendModels = normalizedSelectedModels.map(
+      (id) => MODEL_ID_MAP[id] || id,
+    );
+    assertValidEnsembleResult(config.type, apiResults, selectedBackendModels);
     const ensembleResults: EnsembleResults = {
       predictions: alignPredictionRows({
         actualValues: apiResults.eval_y_true,
@@ -189,11 +221,14 @@ export function useEnsembleModel(config: EnsembleModelConfig) {
     if (config.type === 'weighted') {
       ensembleResults.weights = apiResults.weights;
       ensembleResults.model_names = apiResults.model_names;
+      ensembleResults.weight_diagnostics = apiResults.weight_diagnostics;
     } else if (config.type === 'stacking') {
       ensembleResults.meta_model = apiResults.meta_model;
     } else if (config.type === 'boosting') {
       ensembleResults.model_chain = apiResults.model_names;
       ensembleResults.stage_coefficients = apiResults.stage_coefficients;
+      ensembleResults.baseline = apiResults.baseline;
+      ensembleResults.search_summary = apiResults.search_summary;
     }
 
     const recoveredModelState = {

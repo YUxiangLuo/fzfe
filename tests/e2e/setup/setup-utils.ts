@@ -1,36 +1,64 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { assertSafeE2EDatabaseMutation } from "../helpers/database-safety";
+import {
+  assertManagedStorageRootSafeForCreation,
+  getE2EUploadCategoryRoot,
+  removeCurrentDatabaseStorageNamespace,
+} from "../helpers/managed-storage";
 
-export const MINIMAL_PDF_CONTENT = `%PDF-1.1
-1 0 obj
-<< /Type /Catalog /Pages 2 0 R >>
-endobj
-2 0 obj
-<< /Type /Pages /Kids [3 0 R] /Count 1 >>
-endobj
-3 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] /Contents 4 0 R /Resources << >> >>
-endobj
-4 0 obj
-<< /Length 44 >>
-stream
-BT /F1 12 Tf 36 96 Td (E2E fixture report) Tj ET
-endstream
-endobj
-xref
-0 5
-0000000000 65535 f
-0000000010 00000 n
-0000000060 00000 n
-0000000117 00000 n
-0000000219 00000 n
-trailer
-<< /Root 1 0 R /Size 5 >>
-startxref
-324
-%%EOF
-`;
+function escapePdfLiteral(value: string): string {
+  return value
+    .replace(/[^\x20-\x7E]/g, "?")
+    .replace(/\\/g, "\\\\")
+    .replace(/\(/g, "\\(")
+    .replace(/\)/g, "\\)");
+}
+
+/**
+ * Build the small, dependency-free PDF used by teacher/assistant E2E seeds.
+ *
+ * Offsets and stream lengths must be derived from the final bytes. Hand-written
+ * values silently become stale when fixture text or objects change, leaving a
+ * file that exists on disk but renders blank or fails to open in PDF readers.
+ */
+export function buildMinimalE2EPdf(lines: string[]): string {
+  const content = lines
+    .map(
+      (line, index) =>
+        `BT /F1 12 Tf 50 ${780 - index * 20} Td (${escapePdfLiteral(line)}) Tj ET`,
+    )
+    .join("\n");
+  const contentLength = Buffer.byteLength(content, "utf8");
+  const objects = [
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj",
+    "2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj",
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj",
+    "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj",
+    `5 0 obj\n<< /Length ${contentLength} >>\nstream\n${content}\nendstream\nendobj`,
+  ];
+
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  for (const object of objects) {
+    offsets.push(Buffer.byteLength(pdf, "utf8"));
+    pdf += `${object}\n`;
+  }
+
+  const xrefOffset = Buffer.byteLength(pdf, "utf8");
+  pdf += `xref\n0 ${objects.length + 1}\n`;
+  pdf += "0000000000 65535 f \n";
+  for (let objectNumber = 1; objectNumber < offsets.length; objectNumber += 1) {
+    pdf += `${String(offsets[objectNumber]).padStart(10, "0")} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\n`;
+  pdf += `startxref\n${xrefOffset}\n%%EOF\n`;
+
+  return pdf;
+}
+
+export const MINIMAL_PDF_CONTENT = buildMinimalE2EPdf(["E2E fixture report"]);
 
 export function runCommand(
   command: string,
@@ -46,23 +74,37 @@ export function runCommand(
 }
 
 export function resetDatabase(beDir: string) {
+  assertSafeE2EDatabaseMutation();
   if (process.env.E2E_SKIP_DB_RESET === "1" || process.env.E2E_SKIP_DB_SETUP === "1") return;
 
   runCommand("bun", ["run", "db:reset", "--force"], beDir, process.env);
 }
 
-export async function cleanupUploadArtifacts(beDir: string) {
-  const uploadsRoot = path.resolve(beDir, "uploads");
-  const dirsToReset = ["manuals", "datasets", "reports", "exports", "temp"];
+export async function cleanupUploadArtifacts(
+  beDir: string,
+  env: NodeJS.ProcessEnv = process.env,
+) {
+  assertSafeE2EDatabaseMutation(env);
+  if (env.E2E_SKIP_DB_SETUP === "1") return;
 
-  for (const dirName of dirsToReset) {
+  const uploadsRoot = path.resolve(beDir, "uploads");
+  const managedDirs = ["manuals", "datasets", "reports", "exports", "temp"];
+
+  for (const dirName of managedDirs) {
     const fullPath = path.resolve(uploadsRoot, dirName);
-    await fs.rm(fullPath, { recursive: true, force: true });
+    await assertManagedStorageRootSafeForCreation(fullPath, beDir);
     await fs.mkdir(fullPath, { recursive: true });
+    // Disposable databases have an identity-scoped physical root. It is safe
+    // to remove that exact namespace after the matching database reset; this
+    // never touches another concurrent E2E database or production artifacts.
+    await removeCurrentDatabaseStorageNamespace(fullPath, env, beDir);
   }
 }
 
 export async function resetUserPassword(beDir: string, username: string, password: string) {
+  assertSafeE2EDatabaseMutation();
+  if (process.env.E2E_SKIP_DB_SETUP === "1") return;
+
   const script = `
 import mysql from "mysql2/promise";
 
@@ -107,6 +149,9 @@ export async function ensureE2EUser(
     role: "Teacher" | "Assistant" | "Student" | "Admin";
   },
 ) {
+  assertSafeE2EDatabaseMutation();
+  if (process.env.E2E_SKIP_DB_SETUP === "1") return;
+
   const script = `
 import mysql from "mysql2/promise";
 
@@ -221,12 +266,19 @@ export async function seedTeacherCoreFixtures(beDir: string, options?: {
   assistantId?: number;
   assistantClassId?: number;
 }) {
+  assertSafeE2EDatabaseMutation();
+  if (process.env.E2E_SKIP_DB_SETUP === "1") return;
+
   const reportFixtureName = options?.reportFixtureName ?? "e2e-teacher-report.pdf";
   const teacherId = options?.teacherId ?? 101;
   const assistantId = options?.assistantId ?? 202;
   const assistantClassId = options?.assistantClassId ?? 1;
 
-  const reportFixturePath = path.resolve(beDir, "uploads", "reports", reportFixtureName);
+  const reportFixturePath = path.resolve(
+    getE2EUploadCategoryRoot(beDir, "reports"),
+    reportFixtureName,
+  );
+  await fs.mkdir(path.dirname(reportFixturePath), { recursive: true });
   await fs.writeFile(reportFixturePath, MINIMAL_PDF_CONTENT, "utf8");
 
   runCommand("bun", ["run", "scripts/e2e-seed-teacher-fixtures.ts"], beDir, {
@@ -241,8 +293,15 @@ export async function seedTeacherCoreFixtures(beDir: string, options?: {
 export async function seedTeacherMulticlassFixtures(beDir: string, options?: {
   reportFixtureName?: string;
 }) {
+  assertSafeE2EDatabaseMutation();
+  if (process.env.E2E_SKIP_DB_SETUP === "1") return;
+
   const reportFixtureName = options?.reportFixtureName ?? "e2e-teacher-multiclass-report.pdf";
-  const reportFixturePath = path.resolve(beDir, "uploads", "reports", reportFixtureName);
+  const reportFixturePath = path.resolve(
+    getE2EUploadCategoryRoot(beDir, "reports"),
+    reportFixtureName,
+  );
+  await fs.mkdir(path.dirname(reportFixturePath), { recursive: true });
   await fs.writeFile(reportFixturePath, MINIMAL_PDF_CONTENT, "utf8");
 
   runCommand("bun", ["run", "scripts/e2e-seed-teacher-multiclass-fixtures.ts"], beDir, {
@@ -256,11 +315,18 @@ export async function seedAssistantCoreFixtures(beDir: string, options?: {
   assistantId?: number;
   assistantClassId?: number;
 }) {
+  assertSafeE2EDatabaseMutation();
+  if (process.env.E2E_SKIP_DB_SETUP === "1") return;
+
   const reportFixtureName = options?.reportFixtureName ?? "e2e-assistant-report.pdf";
   const assistantId = options?.assistantId ?? 202;
   const assistantClassId = options?.assistantClassId ?? 2;
 
-  const reportFixturePath = path.resolve(beDir, "uploads", "reports", reportFixtureName);
+  const reportFixturePath = path.resolve(
+    getE2EUploadCategoryRoot(beDir, "reports"),
+    reportFixtureName,
+  );
+  await fs.mkdir(path.dirname(reportFixturePath), { recursive: true });
   await fs.writeFile(reportFixturePath, MINIMAL_PDF_CONTENT, "utf8");
 
   runCommand("bun", ["run", "scripts/e2e-seed-assistant-fixtures.ts"], beDir, {
@@ -272,6 +338,9 @@ export async function seedAssistantCoreFixtures(beDir: string, options?: {
 }
 
 export async function seedShiyanDatasetFixtures(beDir: string, studentUsername: string) {
+  assertSafeE2EDatabaseMutation();
+  if (process.env.E2E_SKIP_DB_SETUP === "1") return;
+
   runCommand("bun", ["run", "scripts/e2e-seed-shiyan-fixtures.ts"], beDir, {
     ...process.env,
     E2E_SHIYAN_STUDENT_USERNAME: studentUsername,
@@ -281,8 +350,15 @@ export async function seedShiyanDatasetFixtures(beDir: string, studentUsername: 
 export async function seedEdgeCaseFixtures(beDir: string, options?: {
   reportFixtureName?: string;
 }) {
+  assertSafeE2EDatabaseMutation();
+  if (process.env.E2E_SKIP_DB_SETUP === "1") return;
+
   const reportFixtureName = options?.reportFixtureName ?? "e2e-edge-case-report.pdf";
-  const reportFixturePath = path.resolve(beDir, "uploads", "reports", reportFixtureName);
+  const reportFixturePath = path.resolve(
+    getE2EUploadCategoryRoot(beDir, "reports"),
+    reportFixtureName,
+  );
+  await fs.mkdir(path.dirname(reportFixturePath), { recursive: true });
   await fs.writeFile(reportFixturePath, MINIMAL_PDF_CONTENT, "utf8");
 
   runCommand("bun", ["run", "scripts/e2e-seed-edge-cases.ts"], beDir, {

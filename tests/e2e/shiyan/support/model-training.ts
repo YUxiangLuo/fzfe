@@ -152,16 +152,55 @@ const buildModelStageDefaults = (): ExperimentPatch => ({
   highest_completed_step: 4,
 });
 
+const DEFAULT_SELECTED_BASE_MODELS = [
+  "moving_average",
+  "exponential_smoothing",
+  "arima",
+  "lstm",
+] as const;
+
+const CONTEXT_AND_STAGE_FIELDS = new Set([
+  "selected_industry",
+  "selected_company",
+  "selected_product",
+  "data_window_train_start_index",
+  "data_window_train_end_index",
+  "data_window_evaluate_start_index",
+  "data_window_evaluate_end_index",
+  "current_step",
+  "highest_completed_step",
+]);
+
 export async function prepareModelStageExperiment(
   studentApi: StudentApiClient,
   overrides: ExperimentPatch = {},
 ): Promise<ExperimentRecord> {
   const experiment = await studentApi.ensureFreshExperiment();
   const { writable, managed } = partitionFixtureOverrides(overrides);
-  const updated = await studentApi.updateExperiment(experiment.experiment_id, {
+  const contextAndStageOverrides = Object.fromEntries(
+    Object.entries(writable).filter(([field]) => CONTEXT_AND_STAGE_FIELDS.has(field)),
+  );
+  const modelAndWorkflowOverrides = Object.fromEntries(
+    Object.entries(writable).filter(([field]) => !CONTEXT_AND_STAGE_FIELDS.has(field)),
+  );
+
+  // Context changes authoritatively invalidate model configuration on the
+  // backend. Apply them first, then seed writable model configuration in a
+  // second request so the fixture mirrors the real user workflow.
+  let updated = await studentApi.updateExperiment(experiment.experiment_id, {
     ...buildModelStageDefaults(),
-    ...writable,
+    ...contextAndStageOverrides,
   });
+  const modelAndWorkflowPatch = {
+    selected_base_models: [...DEFAULT_SELECTED_BASE_MODELS],
+    ...modelAndWorkflowOverrides,
+  };
+  if (Object.keys(modelAndWorkflowPatch).length > 0) {
+    updated = await studentApi.updateExperiment(
+      experiment.experiment_id,
+      modelAndWorkflowPatch,
+    );
+  }
   if (Object.keys(managed).length === 0) return updated;
 
   seedServerManagedFields(experiment.experiment_id, managed);
@@ -174,7 +213,16 @@ export async function prepareEnsembleReadyExperiment(
   studentApi: StudentApiClient,
   overrides: ExperimentPatch = {},
 ): Promise<ExperimentRecord> {
-  return await prepareModelStageExperiment(studentApi, {
+  const {
+    selected_ensemble_models = [
+      "weighted_ensemble",
+      "boosting_ensemble",
+      "stacking_ensemble",
+    ],
+    ...remainingOverrides
+  } = overrides;
+  const experiment = await prepareModelStageExperiment(studentApi, {
+    selected_base_models: ["moving_average", "exponential_smoothing"],
     moving_average_window: 6,
     moving_average_completed: true,
     moving_average_metrics_rmse: 12.3,
@@ -185,7 +233,10 @@ export async function prepareEnsembleReadyExperiment(
     exponential_smoothing_metrics_rmse: 11.7,
     exponential_smoothing_metrics_mae: 8.7,
     exponential_smoothing_metrics_r2: 0.84,
-    ...overrides,
+    ...remainingOverrides,
+  });
+  return await studentApi.updateExperiment(experiment.experiment_id, {
+    selected_ensemble_models,
   });
 }
 

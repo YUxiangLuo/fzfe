@@ -11,6 +11,7 @@ const apiClientModulePath = resolve(import.meta.dir, "../../../utils/apiClient.t
 const predictionResponse = {
   status: "success",
   results: {
+    forecast_evidence: "opaque-signed-forecast-evidence",
     predictions: Array.from({ length: 12 }, (_, index) => ({
       prediction: 101.2 + index,
       std_dev: 3.4,
@@ -18,6 +19,11 @@ const predictionResponse = {
       uncertainty_source: "model" as const,
       calibration_mean_error: 1.2,
       calibration_count: 6,
+      interval_lower: 94 + index,
+      interval_upper: 108 + index,
+      interval_level: 0.95 as const,
+      interval_kind: "model_prediction_interval" as const,
+      coverage_claim: "model_nominal" as const,
     })),
   },
 };
@@ -101,6 +107,41 @@ describe("modelLifecycle", () => {
       timeoutMs: 690_000,
     });
     expect(result).toEqual(predictionResponse);
+  });
+
+  it("rejects a successful prediction response without signed forecast evidence", async () => {
+    const { predictWithBestModel } = await loadModelLifecycle();
+    apiPost.mockResolvedValueOnce(preparationResponse);
+    apiPost.mockResolvedValueOnce({
+      status: "success",
+      results: {
+        predictions: predictionResponse.results.predictions.slice(0, 6),
+      },
+    });
+
+    await expect(predictWithBestModel("ma", 7, 6)).rejects.toMatchObject({
+      stage: "predict",
+      kind: "invalid-response",
+      code: "PRODUCTION_RESPONSE_INVALID",
+    });
+  });
+
+  it("rejects blank forecast evidence after an otherwise valid prediction", async () => {
+    const { predictWithBestModel } = await loadModelLifecycle();
+    apiPost.mockResolvedValueOnce(preparationResponse);
+    apiPost.mockResolvedValueOnce({
+      status: "success",
+      results: {
+        forecast_evidence: "   ",
+        predictions: predictionResponse.results.predictions.slice(0, 6),
+      },
+    });
+
+    await expect(predictWithBestModel("ma", 7, 6)).rejects.toMatchObject({
+      stage: "predict",
+      kind: "invalid-response",
+      code: "PRODUCTION_RESPONSE_INVALID",
+    });
   });
 
   it("uses the explicit prepare/predict protocol for ensemble best models", async () => {
@@ -224,6 +265,7 @@ describe("modelLifecycle", () => {
     apiPost.mockResolvedValueOnce({
         status: "success",
         results: {
+          forecast_evidence: predictionResponse.results.forecast_evidence,
           predictions: predictionResponse.results.predictions.slice(0, 6),
           method_name: "递推移动平均",
           forecast_strategy: "recursive_roll_forward",
@@ -239,6 +281,213 @@ describe("modelLifecycle", () => {
       forecast_strategy: "recursive_roll_forward",
       implementation_notes: ["训练后使用拟合模型递推预测未来销量。"],
     });
+  });
+
+  it("accepts the complete origin/main v1 core without inventing evidence", async () => {
+    const { predictWithBestModel } = await loadModelLifecycle();
+    const legacyPredictions = predictionResponse.results.predictions
+      .slice(0, 3)
+      .map((point) => {
+        const {
+          interval_lower: _lower,
+          interval_upper: _upper,
+          interval_level: _level,
+          interval_kind: _kind,
+          coverage_claim: _claim,
+          ...legacyPoint
+        } = point;
+        return legacyPoint;
+      });
+    apiPost.mockResolvedValueOnce(preparationResponse);
+    apiPost.mockResolvedValueOnce({
+      status: "success",
+      results: { predictions: legacyPredictions },
+    });
+
+    const result = await predictWithBestModel("ma", 7, 3);
+
+    expect(result).toEqual({
+      status: "success",
+      results: { predictions: legacyPredictions },
+    });
+    expect(result.results).not.toHaveProperty("forecast_evidence");
+  });
+
+  it("downgrades the exact old-backend four-field interval response to v1", async () => {
+    const { predictWithBestModel } = await loadModelLifecycle();
+    const oldBackendPredictions = predictionResponse.results.predictions
+      .slice(0, 2)
+      .map(({ coverage_claim: _coverageClaim, ...oldPoint }) => oldPoint);
+    const expectedLegacyPredictions = oldBackendPredictions.map((point) => {
+      const {
+        interval_lower: _lower,
+        interval_upper: _upper,
+        interval_level: _level,
+        interval_kind: _kind,
+        ...legacyPoint
+      } = point;
+      return legacyPoint;
+    });
+    apiPost.mockResolvedValueOnce(preparationResponse);
+    apiPost.mockResolvedValueOnce({
+      status: "success",
+      results: { predictions: oldBackendPredictions },
+    });
+
+    const result = await predictWithBestModel("ma", 7, 2);
+
+    expect(result.results.predictions).toEqual(expectedLegacyPredictions);
+    expect(result.results.predictions[0]).not.toHaveProperty("interval_lower");
+    expect(result.results).not.toHaveProperty("forecast_evidence");
+  });
+
+  it("rejects a v1 prediction response that mixes in any evidence field", async () => {
+    const { predictWithBestModel } = await loadModelLifecycle();
+    const legacyPredictions = predictionResponse.results.predictions
+      .slice(0, 2)
+      .map((point) => {
+        const {
+          interval_lower: _lower,
+          interval_upper: _upper,
+          interval_level: _level,
+          interval_kind: _kind,
+          coverage_claim: _claim,
+          ...legacyPoint
+        } = point;
+        return legacyPoint;
+      });
+    apiPost.mockResolvedValueOnce(preparationResponse);
+    apiPost.mockResolvedValueOnce({
+      status: "success",
+      results: {
+        predictions: legacyPredictions,
+        forecast_evidence: null,
+      },
+    });
+
+    await expect(predictWithBestModel("ma", 7, 2)).rejects.toThrow(
+      "旧版需求预测不能混入新版签名凭证",
+    );
+  });
+
+  it("rejects minimal historical v1 rows from a new prediction response", async () => {
+    const { predictWithBestModel } = await loadModelLifecycle();
+    apiPost.mockResolvedValueOnce(preparationResponse);
+    apiPost.mockResolvedValueOnce({
+      status: "success",
+      results: {
+        predictions: [{ prediction: 100, std_dev: 3 }],
+      },
+    });
+
+    await expect(predictWithBestModel("ma", 7, 1)).rejects.toThrow(
+      "第 1 期数据无效",
+    );
+  });
+
+  it("rejects a new prediction batch that mixes v1 and v2 rows", async () => {
+    const { predictWithBestModel } = await loadModelLifecycle();
+    const currentPoint = predictionResponse.results.predictions[0]!;
+    const {
+      interval_lower: _lower,
+      interval_upper: _upper,
+      interval_level: _level,
+      interval_kind: _kind,
+      coverage_claim: _claim,
+      ...legacyPoint
+    } = currentPoint;
+    apiPost.mockResolvedValueOnce(preparationResponse);
+    apiPost.mockResolvedValueOnce({
+      status: "success",
+      results: {
+        predictions: [legacyPoint, currentPoint],
+      },
+    });
+
+    await expect(predictWithBestModel("ma", 7, 2)).rejects.toThrow(
+      "不能混用新旧协议版本",
+    );
+  });
+
+  it("rejects a batch that mixes the two old-backend interval shapes", async () => {
+    const { predictWithBestModel } = await loadModelLifecycle();
+    const currentPoint = predictionResponse.results.predictions[0]!;
+    const {
+      coverage_claim: _claim,
+      ...legacyIntervalPoint
+    } = currentPoint;
+    const {
+      interval_lower: _lower,
+      interval_upper: _upper,
+      interval_level: _level,
+      interval_kind: _kind,
+      ...legacyCorePoint
+    } = legacyIntervalPoint;
+    apiPost.mockResolvedValueOnce(preparationResponse);
+    apiPost.mockResolvedValueOnce({
+      status: "success",
+      results: {
+        predictions: [legacyCorePoint, legacyIntervalPoint],
+      },
+    });
+
+    await expect(predictWithBestModel("ma", 7, 2)).rejects.toThrow(
+      "不能混用新旧协议版本",
+    );
+  });
+
+  it("rejects partial interval metadata and an incomplete v1 core", async () => {
+    const { predictWithBestModel } = await loadModelLifecycle();
+    const point = predictionResponse.results.predictions[0]!;
+
+    apiPost.mockResolvedValueOnce(preparationResponse);
+    apiPost.mockResolvedValueOnce({
+      status: "success",
+      results: {
+        predictions: [{
+          ...point,
+          interval_upper: undefined,
+        }],
+      },
+    });
+    await expect(predictWithBestModel("ma", 7, 1)).rejects.toThrow(
+      "区间元数据不完整或无效",
+    );
+
+    const {
+      coverage_claim: _coverageClaim,
+      ...oldIntervalPoint
+    } = point;
+    apiPost.mockResolvedValueOnce(preparationResponse);
+    apiPost.mockResolvedValueOnce({
+      status: "success",
+      results: {
+        predictions: [{
+          ...oldIntervalPoint,
+          interval_kind: "invented-old-kind",
+        }],
+      },
+    });
+    await expect(predictWithBestModel("ma", 7, 1)).rejects.toThrow(
+      "区间元数据不完整或无效",
+    );
+
+    apiPost.mockResolvedValueOnce(preparationResponse);
+    apiPost.mockResolvedValueOnce({
+      status: "success",
+      results: {
+        predictions: [{
+          prediction: 100,
+          std_dev: 3,
+          upper_error_p99: 8,
+          uncertainty_source: "model",
+          calibration_mean_error: 1,
+        }],
+      },
+    });
+    await expect(predictWithBestModel("ma", 7, 1)).rejects.toThrow(
+      "偏差诊断无效",
+    );
   });
 
   it("rejects unmapped best model identifiers", async () => {
@@ -334,6 +583,7 @@ describe("modelLifecycle", () => {
       error: "MA 回测模型产物已损坏，请重新训练该模型",
       code: "MODEL_ARTIFACT_INVALID",
       required_action: "retrain",
+      base_model: "ma",
     };
     apiPost.mockRejectedValueOnce(artifactError);
 
@@ -346,6 +596,93 @@ describe("modelLifecycle", () => {
       stage: "prepare",
       kind: "conflict",
       code: "MODEL_ARTIFACT_INVALID",
+      retrainModelType: "ma",
+      recoveryAction: "retrain",
+    });
+    expect(apiPost).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps legacy code-only artifact errors aligned with the retraining action", async () => {
+    const { predictWithBestModel } = await loadModelLifecycle();
+
+    const artifactError = new Error("HTTP 409 - artifact invalid") as Error & {
+      status?: number;
+      payload?: unknown;
+    };
+    artifactError.status = 409;
+    artifactError.payload = {
+      error: "已训练模型产物损坏",
+      code: "MODEL_ARTIFACT_INVALID",
+    };
+    apiPost.mockRejectedValueOnce(artifactError);
+
+    await expect(
+      predictWithBestModel("ma", 14, 6),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining("模型的产物已损坏"),
+      code: "MODEL_ARTIFACT_INVALID",
+      recoveryAction: "retrain",
+    });
+    expect(apiPost).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires model retraining when preparation finds no active training run", async () => {
+    const { predictWithBestModel } = await loadModelLifecycle();
+
+    const missingRunError = new Error("HTTP 400 - active run required") as Error & {
+      status?: number;
+      payload?: unknown;
+    };
+    missingRunError.status = 400;
+    missingRunError.payload = {
+      error: "MA 模型缺少可验证的训练版本，请重新训练该模型",
+      code: "MODEL_TRAINING_RUN_REQUIRED",
+      required_action: "retrain",
+      model_type: "ma",
+    };
+    apiPost.mockRejectedValueOnce(missingRunError);
+
+    await expect(
+      predictWithBestModel("ma", 15, 6),
+    ).rejects.toMatchObject({
+      name: "ProductionPredictionError",
+      message: expect.stringContaining("请返回对应模型的训练页面重新训练"),
+      status: 400,
+      stage: "prepare",
+      kind: "invalid",
+      code: "MODEL_TRAINING_RUN_REQUIRED",
+      retrainModelType: "ma",
+      recoveryAction: "retrain",
+    });
+    expect(apiPost).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires model retraining when the saved run no longer matches the runtime", async () => {
+    const { predictWithBestModel } = await loadModelLifecycle();
+
+    const staleRuntimeError = new Error("HTTP 400 - runtime changed") as Error & {
+      status?: number;
+      payload?: unknown;
+    };
+    staleRuntimeError.status = 400;
+    staleRuntimeError.payload = {
+      error: "ES 模型运行环境已变化，请重新训练该模型",
+      code: "MODEL_RETRAINING_REQUIRED",
+      required_action: "retrain",
+      model_type: "es",
+    };
+    apiPost.mockRejectedValueOnce(staleRuntimeError);
+
+    await expect(
+      predictWithBestModel("exp", 16, 6),
+    ).rejects.toMatchObject({
+      name: "ProductionPredictionError",
+      message: expect.stringContaining("请返回对应模型的训练页面重新训练"),
+      status: 400,
+      stage: "prepare",
+      kind: "invalid",
+      code: "MODEL_RETRAINING_REQUIRED",
+      retrainModelType: "es",
       recoveryAction: "retrain",
     });
     expect(apiPost).toHaveBeenCalledTimes(1);
@@ -497,6 +834,7 @@ describe("modelLifecycle", () => {
     apiPost.mockResolvedValueOnce({
       status: "success",
       results: {
+        forecast_evidence: predictionResponse.results.forecast_evidence,
         predictions: Array.from({ length: 6 }, (_, index) => ({
           prediction: 100 + index,
           std_dev: 4,
@@ -520,6 +858,7 @@ describe("modelLifecycle", () => {
     apiPost.mockResolvedValueOnce({
       status: "success",
       results: {
+        forecast_evidence: predictionResponse.results.forecast_evidence,
         predictions: Array.from({ length: 6 }, (_, index) => ({
           prediction: 100 + index,
           std_dev: 4,
@@ -540,12 +879,64 @@ describe("modelLifecycle", () => {
     });
   });
 
+  it("rejects empty or non-string calibration provenance fields", async () => {
+    const { predictWithBestModel } = await loadModelLifecycle();
+
+    for (const invalidMetadata of [
+      { calibration_source: "" },
+      { calibration_source: 7 },
+      { bias_diagnostic_source: "" },
+      { bias_diagnostic_source: { source: "outer" } },
+    ]) {
+      apiPost.mockResolvedValueOnce(preparationResponse);
+      apiPost.mockResolvedValueOnce({
+        status: "success",
+        results: {
+          forecast_evidence: predictionResponse.results.forecast_evidence,
+          predictions: predictionResponse.results.predictions.slice(0, 6).map((point) => ({
+            ...point,
+            ...invalidMetadata,
+          })),
+        },
+      });
+
+      await expect(predictWithBestModel("ma", 35, 6)).rejects.toMatchObject({
+        stage: "predict",
+        kind: "invalid-response",
+        code: "PRODUCTION_RESPONSE_INVALID",
+      });
+    }
+  });
+
+  it("preserves valid calibration provenance and an explicit unavailable bias source", async () => {
+    const { predictWithBestModel } = await loadModelLifecycle();
+    apiPost.mockResolvedValueOnce(preparationResponse);
+    apiPost.mockResolvedValueOnce({
+      status: "success",
+      results: {
+        forecast_evidence: predictionResponse.results.forecast_evidence,
+        predictions: predictionResponse.results.predictions.slice(0, 6).map((point) => ({
+          ...point,
+          calibration_source: "outer_selection_assessment",
+          bias_diagnostic_source: null,
+        })),
+      },
+    });
+
+    const result = await predictWithBestModel("ma", 35, 6);
+    expect(result.results.predictions[0]).toMatchObject({
+      calibration_source: "outer_selection_assessment",
+      bias_diagnostic_source: null,
+    });
+  });
+
   it("preserves fallback uncertainty explanations", async () => {
     const { predictWithBestModel } = await loadModelLifecycle();
     apiPost.mockResolvedValueOnce(preparationResponse);
     apiPost.mockResolvedValueOnce({
       status: "success",
       results: {
+        forecast_evidence: predictionResponse.results.forecast_evidence,
         predictions: Array.from({ length: 6 }, (_, index) => ({
           prediction: 100 + index,
           std_dev: 4 + index,
@@ -554,6 +945,11 @@ describe("modelLifecycle", () => {
           uncertainty_reason: "验证残差不足，使用差分波动回退",
           calibration_mean_error: null,
           calibration_count: null,
+          interval_lower: 90 + index,
+          interval_upper: 110 + index,
+          interval_level: 0.95,
+          interval_kind: "fallback_normal_approximation",
+          coverage_claim: "none",
         })),
       },
     });
@@ -567,6 +963,42 @@ describe("modelLifecycle", () => {
       uncertainty_reason: "验证残差不足，使用差分波动回退",
       calibration_mean_error: null,
       calibration_count: null,
+      interval_lower: 90,
+      interval_upper: 110,
+      interval_level: 0.95,
+      interval_kind: "fallback_normal_approximation",
+      coverage_claim: "none",
+    });
+  });
+
+  it("rejects semantically inconsistent production interval metadata", async () => {
+    const { predictWithBestModel } = await loadModelLifecycle();
+    apiPost.mockResolvedValueOnce(preparationResponse);
+    apiPost.mockResolvedValueOnce({
+      status: "success",
+      results: {
+        predictions: Array.from({ length: 6 }, (_, index) => ({
+          prediction: 100 + index,
+          std_dev: 4,
+          upper_error_p99: 10,
+          uncertainty_source: "empirical",
+          calibration_mean_error: 0,
+          calibration_count: 6,
+          interval_lower: 90,
+          interval_upper: 110,
+          interval_level: 0.95,
+          interval_kind: "normal_approximation",
+          coverage_claim: "model_nominal",
+        })),
+      },
+    });
+
+    await expect(
+      predictWithBestModel("ma", 37, 6),
+    ).rejects.toMatchObject({
+      stage: "predict",
+      kind: "invalid-response",
+      code: "PRODUCTION_RESPONSE_INVALID",
     });
   });
 });

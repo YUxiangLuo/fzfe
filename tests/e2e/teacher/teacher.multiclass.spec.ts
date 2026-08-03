@@ -1,4 +1,8 @@
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import {
   CommonSelectors,
   GradeOverviewSelectors,
@@ -9,6 +13,7 @@ import {
   expectSuccessMessage,
   fillReportRejectReason,
   fillReportReviewForm,
+  rejectReportAndConfirm,
   getAuthedJson,
   getCurrentUserProfile,
   getGradeOverviewClassCard,
@@ -21,6 +26,7 @@ import {
   selectTopFilterOption,
   type GradeSummaryRow,
 } from "../helpers";
+import { queryE2EDatabase } from "../helpers/database-oracle";
 import { createStudentApiClient, loginStudentViaApi } from "../shiyan/support/backend";
 import { completeWeightedFlowToReportStage } from "../shiyan/support/slow-flow";
 import { StudentApp } from "../shiyan/support/student-app";
@@ -82,8 +88,19 @@ interface ExperimentReportRow {
   username: string;
   full_name: string;
   report_id: number | null;
-  status: "submitted" | "graded" | "rejected" | null;
+  experiment_id: number | null;
+  retry_of_experiment_id?: number | null;
+  status: "submitted" | "graded" | "rejected" | "redo_in_progress" | null;
+  pdf_file_path?: string | null;
+  pdf_file_available?: boolean;
   grade: number | null;
+  feedback?: string | null;
+  rejected_report?: {
+    report_id: number;
+    experiment_id: number;
+    status: "rejected";
+    feedback: string | null;
+  } | null;
 }
 
 interface ExperimentStepSummary {
@@ -96,7 +113,8 @@ interface ExperimentProgressRow {
   student_id: number;
   username: string;
   full_name: string;
-  status: "Completed" | "In Progress" | null;
+  experiment_id: number | null;
+  status: "Completed" | "In Progress" | "Not Started" | null;
   steps: ExperimentStepSummary[];
 }
 
@@ -160,13 +178,28 @@ async function getClassProgress(page: Page, classId: number) {
   );
 }
 
+function getPersistedKnowledgeTest(experimentId: number, username: string): number | null {
+  const [row] = queryE2EDatabase<{ knowledge_test: number | string | null }>(
+    `SELECT eg.knowledge_test
+       FROM experiment_grade eg
+       JOIN users u ON u.user_id = eg.student_id
+      WHERE eg.experiment_id = ? AND u.username = ?
+      LIMIT 1`,
+    [experimentId, username],
+  );
+  if (!row || row.knowledge_test === null) return null;
+  const score = Number(row.knowledge_test);
+  return Number.isFinite(score) ? score : null;
+}
+
 function computeReportStats(rows: ExperimentReportRow[]) {
   const submitted = rows.filter((row) =>
-    row.status === "submitted" || row.status === "graded" || row.status === "rejected",
+    row.status === "submitted" || row.status === "graded",
   ).length;
   const pendingReview = rows.filter((row) => row.status === "submitted").length;
   const reviewed = rows.filter((row) => row.status === "graded").length;
   const rejected = rows.filter((row) => row.status === "rejected").length;
+  const redoInProgress = rows.filter((row) => row.status === "redo_in_progress").length;
   const gradedRows = rows.filter(
     (row): row is ExperimentReportRow & { grade: number } =>
       row.status === "graded" && row.grade !== null,
@@ -185,6 +218,7 @@ function computeReportStats(rows: ExperimentReportRow[]) {
     pendingReview,
     reviewed,
     rejected,
+    redoInProgress,
     averageGrade,
   };
 }
@@ -222,6 +256,108 @@ async function expectStatisticNumber(page: Page, title: string, expected: number
     .toBe(expected);
 }
 
+function requirePositiveInteger(value: unknown, label: string): number {
+  const numberValue = Number(value);
+  if (!Number.isInteger(numberValue) || numberValue <= 0) {
+    throw new Error(`${label} must be a positive integer, received ${String(value)}`);
+  }
+  return numberValue;
+}
+
+function parseCsv(text: string): string[][] {
+  const normalized = text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let inQuotes = false;
+
+  for (let index = 0; index < normalized.length; index += 1) {
+    const character = normalized[index];
+    if (inQuotes) {
+      if (character === '"' && normalized[index + 1] === '"') {
+        field += '"';
+        index += 1;
+      } else if (character === '"') {
+        inQuotes = false;
+      } else {
+        field += character;
+      }
+    } else if (character === '"') {
+      inQuotes = true;
+    } else if (character === ",") {
+      row.push(field);
+      field = "";
+    } else if (character === "\n") {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else {
+      field += character;
+    }
+  }
+
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows.filter((cells) => cells.length > 1 || cells[0] !== "");
+}
+
+async function readBlobBytes(page: Page, link: Locator): Promise<Buffer> {
+  const href = await link.getAttribute("href");
+  if (!href?.startsWith("blob:")) {
+    throw new Error(`Expected a blob URL, received ${String(href)}`);
+  }
+  const bytes = await page.evaluate(async (blobUrl) => {
+    const response = await fetch(blobUrl);
+    return Array.from(new Uint8Array(await response.arrayBuffer()));
+  }, href);
+  return Buffer.from(bytes);
+}
+
+function uniqueCsvRowByUsername(rows: string[][], username: string) {
+  const header = rows[0];
+  if (!header) throw new Error("CSV export is missing its header row");
+  const matchingRows = rows.slice(1).filter((candidate) => candidate[0] === username);
+  expect(matchingRows, `CSV rows for ${username}`).toHaveLength(1);
+  const row = matchingRows[0]!;
+  const value = (columnName: string) => {
+    const columnIndex = header.indexOf(columnName);
+    if (columnIndex < 0) throw new Error(`CSV export is missing column ${columnName}`);
+    return row[columnIndex] ?? "";
+  };
+  return { row, value };
+}
+
+async function listZipEntries(zipBytes: Buffer): Promise<string[]> {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), "fz-rejection-export-"));
+  const zipPath = path.join(tempDir, "reports.zip");
+  try {
+    await writeFile(zipPath, zipBytes);
+    return execFileSync("unzip", ["-Z1", zipPath], { encoding: "utf8" })
+      .split(/\r?\n/)
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+      .sort();
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
+}
+
+async function readZipEntry(zipBytes: Buffer, entryName: string): Promise<Buffer> {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), "fz-teacher-export-entry-"));
+  const zipPath = path.join(tempDir, "reports.zip");
+  try {
+    await writeFile(zipPath, zipBytes);
+    return execFileSync("unzip", ["-p", zipPath, entryName], {
+      maxBuffer: 32 * 1024 * 1024,
+    });
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
+}
+
 function getChartWrapper(page: Page, index: number) {
   return page.locator(".recharts-wrapper").nth(index);
 }
@@ -235,12 +371,6 @@ async function hoverLocatorCenter(page: Page, locator: Locator) {
   );
 }
 
-async function hoverPoint(page: Page, box: NonNullable<Awaited<ReturnType<Locator["boundingBox"]>>>) {
-  await page.mouse.move(
-    box.x + box.width / 2,
-    box.y + box.height / 2,
-  );
-}
 
 async function readChartTooltipText(page: Page, tooltipIndex: number) {
   return (
@@ -253,40 +383,6 @@ async function readChartTooltipText(page: Page, tooltipIndex: number) {
     .trim();
 }
 
-async function collectUniqueTooltipTexts(
-  page: Page,
-  chartWrapperIndex: number,
-  itemLocator: Locator,
-) {
-  const values = new Set<string>();
-  const count = await itemLocator.count();
-
-  for (let index = 0; index < count; index += 1) {
-    const item = itemLocator.nth(index);
-    const box = await item.boundingBox();
-    if (!box || box.width === 0 || box.height === 0) {
-      continue;
-    }
-
-    await page.mouse.move(5, 5);
-    await page.waitForTimeout(50);
-    await hoverPoint(page, box);
-    await page.waitForTimeout(150);
-    let tooltipText = await readChartTooltipText(page, chartWrapperIndex);
-    if (!tooltipText) {
-      await page.mouse.move(5, 5);
-      await page.waitForTimeout(50);
-      await hoverPoint(page, box);
-      await page.waitForTimeout(200);
-      tooltipText = await readChartTooltipText(page, chartWrapperIndex);
-    }
-    if (tooltipText) {
-      values.add(tooltipText);
-    }
-  }
-
-  return [...values];
-}
 
 function computeHistogramNonEmptyBinCount(rows: GradeSummaryRow[]) {
   const bins = Array.from({ length: 10 }, () => 0);
@@ -295,7 +391,11 @@ function computeHistogramNonEmptyBinCount(rows: GradeSummaryRow[]) {
       continue;
     }
     const index = Math.min(Math.floor(Number(row.final_score) / 10), 9);
-    bins[index] += 1;
+    const currentCount = bins[index];
+    if (currentCount === undefined) {
+      throw new Error(`Grade ${String(row.final_score)} is outside the histogram range`);
+    }
+    bins[index] = currentCount + 1;
   }
   return bins.filter((count) => count > 0).length;
 }
@@ -317,34 +417,20 @@ async function searchStudents(page: Page, placeholder: string, query: string) {
 
 async function expectClassCardMatchesSummary(page: Page, summary: TeacherClassSummary) {
   const card = getGradeOverviewClassCard(page, summary.class_name);
-  const submittedTotal =
-    summary.graded_count + summary.submitted_count + summary.rejected_count;
+  const submittedTotal = summary.graded_count + summary.submitted_count;
   const expectedAverage =
     summary.average_score === null ? "—" : summary.average_score.toFixed(1);
 
   await expect(card).toBeVisible();
   await expect(card).toContainText(expectedAverage);
   await expect(card).toContainText(`总人数: ${summary.total_students}`);
-  await expect(card).toContainText(`提交报告: ${submittedTotal}`);
+  await expect(card).toContainText(`当前有效提交: ${submittedTotal}`);
   if (summary.rejected_count > 0) {
-    await expect(card).toContainText(`含 ${summary.rejected_count} 份已驳回`);
+    await expect(card).toContainText(`待重做/重做中: ${summary.rejected_count} 人`);
   }
 }
 
-function buildAverageScoreTooltip(summary: TeacherClassSummary) {
-  const roundedAverage = summary.average_score === null
-    ? null
-    : Number(summary.average_score.toFixed(1)).toFixed(2);
-  return `${summary.class_name}平均分 : ${roundedAverage} 分`
-    .replace(/\s+/g, " ")
-    .trim();
-}
 
-function buildCompletionTooltip(summary: TeacherClassSummary) {
-  return `${summary.class_name}已评分 : ${summary.graded_count} 人已驳回 : ${summary.rejected_count} 人待评分 : ${summary.submitted_count} 人未提交 : ${summary.not_submitted_count} 人`
-    .replace(/\s+/g, " ")
-    .trim();
-}
 
 async function runLinkedStudentFullFlow(browser: Browser) {
   const studentToken = await loginStudentViaApi(
@@ -375,6 +461,7 @@ async function runRejectedStudentResubmissionFlow(
   username: string,
   password: string,
   fullName: string,
+  onRedoStarted?: () => Promise<void>,
 ) {
   const studentToken = await loginStudentViaApi(
     username,
@@ -383,6 +470,16 @@ async function runRejectedStudentResubmissionFlow(
   const studentApi = createStudentApiClient(studentToken);
   const latestReportStatus = await studentApi.getLatestReportStatus();
   expect(latestReportStatus.is_rejected).toBe(true);
+  const originalFeedback = latestReportStatus.report?.feedback;
+  expect(originalFeedback).toBeTruthy();
+  const parentReportId = requirePositiveInteger(
+    latestReportStatus.report?.report_id,
+    "rejected parent report id",
+  );
+  const parentExperimentId = requirePositiveInteger(
+    latestReportStatus.report?.experiment_id,
+    "rejected parent experiment id",
+  );
 
   const studentContext = await browser.newContext({
     baseURL: FRONTEND_ORIGIN,
@@ -400,6 +497,33 @@ async function runRejectedStudentResubmissionFlow(
     await studentPage.getByRole("button", { name: "重新进行实验" }).click();
     await studentApp.expectHash("/industry");
 
+    const redoStatus = await studentApi.getLatestReportStatus();
+    expect(redoStatus).toMatchObject({
+      is_rejected: false,
+      has_report: false,
+      redo_in_progress: true,
+      rejected_report: {
+        report_id: parentReportId,
+        feedback: originalFeedback,
+        pdf_file_available: true,
+      },
+    });
+
+    // A hard refresh/re-login must retain a stable explanation entry during
+    // the whole retry, including authenticated access to the archived PDF.
+    await studentPage.reload();
+    await studentApp.expectHash("/industry");
+    const retryNotice = studentPage.getByRole("complementary", { name: "驳回重做提示" });
+    await expect(retryNotice).toContainText(originalFeedback!);
+    await retryNotice.getByRole("link", { name: /查看驳回说明与原报告/ }).click();
+    await studentApp.expectHash("/");
+    await expect(studentPage.getByText("您正在按驳回要求完整重做")).toBeVisible();
+    await expect(studentPage.getByText(originalFeedback!)).toBeVisible();
+    await expect(studentPage.getByRole("link", { name: "下载 PDF" })).toBeVisible();
+    await studentPage.getByRole("button", { name: /继续重做实验/ }).click();
+    await studentApp.expectHash("/industry");
+    await onRedoStarted?.();
+
     await completeIndustryCompanyProductAndDataWindow(studentPage);
     await completeBaseModelIntroAndSelectTwo(studentPage);
     await completeMovingAverage(studentPage);
@@ -410,6 +534,48 @@ async function runRejectedStudentResubmissionFlow(
     await completeEvaluationAndModelQuiz(studentPage, "加权平均融合模型");
     await completeProductionAndPlanQuiz(studentPage);
     await completeReportAndLogout(studentPage);
+
+    const submittedRetryStatus = await studentApi.getLatestReportStatus();
+    expect(submittedRetryStatus).toMatchObject({
+      is_rejected: false,
+      has_report: true,
+      redo_in_progress: false,
+      report: {
+        status: "submitted",
+      },
+      rejected_report: {
+        report_id: parentReportId,
+        feedback: originalFeedback,
+        pdf_file_available: true,
+      },
+    });
+    const retryReportId = requirePositiveInteger(
+      submittedRetryStatus.report?.report_id,
+      "submitted retry report id",
+    );
+    const retryExperimentId = requirePositiveInteger(
+      submittedRetryStatus.report?.experiment_id,
+      "submitted retry experiment id",
+    );
+    expect(retryReportId).not.toBe(parentReportId);
+    expect(retryExperimentId).toBeGreaterThan(parentExperimentId);
+
+    // Re-login after submission: the new report is the primary status/PDF,
+    // while the immediate parent's rejection remains available for comparison.
+    await studentApp.open("/");
+    await expect(studentPage.getByText("您的实验报告已提交")).toBeVisible();
+    await expect(studentPage.getByText("原驳回要求（只读）")).toBeVisible();
+    await expect(studentPage.getByText(originalFeedback!)).toBeVisible();
+    await expect(
+      studentPage.getByRole("link", { name: "查看重做前原报告 PDF" }),
+    ).toBeVisible();
+    return {
+      parentReportId,
+      parentExperimentId,
+      parentFeedback: originalFeedback!,
+      retryReportId,
+      retryExperimentId,
+    };
   } finally {
     await studentContext.close();
   }
@@ -456,7 +622,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     await expect(page.getByText("实验流程", { exact: false }).first()).toBeVisible();
   });
 
-  test("全部班级视图中的图表与提交率文本和汇总数据一致", async ({ page }) => {
+  test("全部班级视图中的图表与当前有效提交率文本和汇总数据一致", async ({ page }) => {
     await loginAsTeacher(page);
 
     const teacherSummaries = await getTeacherGradeSummaries(page);
@@ -473,12 +639,11 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
 
     await expect(page.getByText("已评分", { exact: true })).toBeVisible();
     await expect(page.getByText("待评分", { exact: true })).toBeVisible();
-    await expect(page.getByText("已驳回", { exact: true })).toBeVisible();
+    await expect(page.getByText("待重做/重做中", { exact: true }).first()).toBeVisible();
     await expect(page.getByText("未提交", { exact: true })).toBeVisible();
 
     for (const summary of teacherSummaries) {
-      const submittedTotal =
-        summary.graded_count + summary.submitted_count + summary.rejected_count;
+      const submittedTotal = summary.graded_count + summary.submitted_count;
       const submissionRate = summary.total_students
         ? ((submittedTotal / summary.total_students) * 100).toFixed(1)
         : "0.0";
@@ -560,6 +725,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
       }
     }
     expect(nonEmptyHistogramBars).toBe(expectedHistogramBinCount);
+
   });
 
   test("实验报告和实验进度支持跨班级切换与表格校验", async ({ page }) => {
@@ -604,7 +770,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     const linkedReportStats = computeReportStats(linkedReports);
 
     await expectStatisticNumber(page, "学生总数", linkedReportStats.total);
-    await expectStatisticNumber(page, "提交报告", linkedReportStats.submitted);
+    await expectStatisticNumber(page, "当前有效提交", linkedReportStats.submitted);
     await expectStatisticNumber(page, "待评分", linkedReportStats.pendingReview);
     if (linkedReportStats.averageGrade !== null) {
       await expectStatisticNumber(page, "报告平均得分", linkedReportStats.averageGrade);
@@ -643,7 +809,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     await openExperimentReportsPage(page);
     await chooseClass(page, CLASS_NAMES.highPerforming);
     await expectStatisticNumber(page, "学生总数", beforeReports.total);
-    await expectStatisticNumber(page, "提交报告", beforeReports.submitted);
+    await expectStatisticNumber(page, "当前有效提交", beforeReports.submitted);
     await expectStatisticNumber(page, "待评分", beforeReports.pendingReview);
     if (beforeReports.averageGrade !== null) {
       await expectStatisticNumber(page, "报告平均得分", beforeReports.averageGrade);
@@ -689,7 +855,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     expect(reviewedGradeRow!.report_status).toBe("graded");
     expect(reviewedGradeRow!.final_score).not.toBeNull();
 
-    await expectStatisticNumber(page, "提交报告", afterReports.submitted);
+    await expectStatisticNumber(page, "当前有效提交", afterReports.submitted);
     await expectStatisticNumber(page, "待评分", afterReports.pendingReview);
     if (afterReports.averageGrade !== null) {
       await expectStatisticNumber(page, "报告平均得分", afterReports.averageGrade);
@@ -735,7 +901,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     await openExperimentReportsPage(page);
     await chooseClass(page, CLASS_NAMES.linkedFlow);
     await expectStatisticNumber(page, "学生总数", beforeReports.total);
-    await expectStatisticNumber(page, "提交报告", beforeReports.submitted);
+    await expectStatisticNumber(page, "当前有效提交", beforeReports.submitted);
     await expectStatisticNumber(page, "待评分", beforeReports.pendingReview);
 
     await searchStudents(page, ExperimentReportSelectors.searchInput.placeholder, "20247013");
@@ -746,13 +912,15 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     const rejectReason = "E2E 多班级教师驳回，需补充图表说明。";
     const rejectModal = await openReportReviewModal(pendingRow);
     await fillReportRejectReason(rejectModal, rejectReason);
-    await rejectModal.getByRole("button", { name: "驳回报告" }).click();
+    await rejectReportAndConfirm(rejectModal);
     await expectSuccessMessage(page, "报告已驳回");
 
-    const afterReports = computeReportStats(
-      await getClassReports(page, linkedClassId!),
-    );
-    expect(afterReports.submitted).toBe(beforeReports.submitted);
+    const afterReportRows = await getClassReports(page, linkedClassId!);
+    const rejectedReport = afterReportRows.find((row) => row.username === "20247013");
+    expect(rejectedReport?.status).toBe("rejected");
+    expect(rejectedReport?.grade).toBeNull();
+    const afterReports = computeReportStats(afterReportRows);
+    expect(afterReports.submitted).toBe(beforeReports.submitted - 1);
     expect(afterReports.pendingReview).toBe(beforeReports.pendingReview - 1);
     expect(afterReports.rejected).toBe(beforeReports.rejected + 1);
     expect(afterReports.reviewed).toBe(beforeReports.reviewed);
@@ -766,7 +934,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     expect(afterSummary!.rejected_count).toBe(beforeSummary!.rejected_count + 1);
     expect(afterSummary!.not_submitted_count).toBe(beforeSummary!.not_submitted_count);
 
-    await expectStatisticNumber(page, "提交报告", afterReports.submitted);
+    await expectStatisticNumber(page, "当前有效提交", afterReports.submitted);
     await expectStatisticNumber(page, "待评分", afterReports.pendingReview);
     const rejectedReportRow = await expectSearchResultRow(page, "20247013");
     await expect(rejectedReportRow).toContainText(ExperimentReportSelectors.statusRejected);
@@ -779,6 +947,14 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     const rejectedGradeRow = afterGradeRows.find((row) => row.username === "20247013");
     expect(rejectedGradeRow).toBeDefined();
     expect(rejectedGradeRow!.report_status).toBe("rejected");
+    expect(rejectedGradeRow!.exp_flow_score).toBeNull();
+    expect(rejectedGradeRow!.knowledge_test).toBeNull();
+    expect(rejectedGradeRow!.model_quality).toBeNull();
+    expect(rejectedGradeRow!.report_quality).toBeNull();
+    expect(rejectedGradeRow!.final_score).toBeNull();
+    expect(rejectedGradeRow!.exp_flow_breakdown?.every((entry) =>
+      entry.score === null && entry.weighted_score === null
+    )).toBe(true);
 
     await openGradeOverviewClassDetail(page, CLASS_NAMES.linkedFlow);
     await searchStudents(page, GradeOverviewSelectors.searchInput.placeholder, "20247013");
@@ -867,7 +1043,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     await page.reload();
     await openExperimentReportsPage(page);
     await chooseClass(page, CLASS_NAMES.linkedFlow);
-    await expectStatisticNumber(page, "提交报告", afterReports.submitted);
+    await expectStatisticNumber(page, "当前有效提交", afterReports.submitted);
     await expectStatisticNumber(page, "待评分", afterReports.pendingReview);
     if (afterReports.averageGrade !== null) {
       await expectStatisticNumber(page, "报告平均得分", afterReports.averageGrade);
@@ -944,7 +1120,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
       const rejectReason = "Assistant multiclass cross-role rejection.";
       const rejectModal = await openReportReviewModal(assistantPendingRow);
       await fillReportRejectReason(rejectModal, rejectReason);
-      await rejectModal.getByRole("button", { name: "驳回报告" }).click();
+      await rejectReportAndConfirm(rejectModal);
       await expectSuccessMessage(assistantPage, "报告已驳回");
       const assistantRejectedRow = await expectSearchResultRow(assistantPage, "20247016");
       await expect(assistantRejectedRow).toContainText(ExperimentReportSelectors.statusRejected);
@@ -959,7 +1135,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     expect(afterReports.pendingReview).toBe(beforeReports.pendingReview - 1);
     expect(afterReports.rejected).toBe(beforeReports.rejected + 1);
     expect(afterReports.reviewed).toBe(beforeReports.reviewed);
-    expect(afterReports.submitted).toBe(beforeReports.submitted);
+    expect(afterReports.submitted).toBe(beforeReports.submitted - 1);
 
     const afterSummary = (await getTeacherGradeSummaries(page)).find(
       (summary) => summary.class_name === CLASS_NAMES.linkedFlow,
@@ -973,7 +1149,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     await page.reload();
     await openExperimentReportsPage(page);
     await chooseClass(page, CLASS_NAMES.linkedFlow);
-    await expectStatisticNumber(page, "提交报告", afterReports.submitted);
+    await expectStatisticNumber(page, "当前有效提交", afterReports.submitted);
     await expectStatisticNumber(page, "待评分", afterReports.pendingReview);
     await searchStudents(page, ExperimentReportSelectors.searchInput.placeholder, "20247016");
     const teacherRejectedRow = await expectSearchResultRow(page, "20247016");
@@ -1060,7 +1236,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     expect(afterGradeRow!.final_score).not.toBeNull();
     expect(afterGradeRow!.final_score).not.toBe(beforeGradeRow!.final_score);
 
-    await expectStatisticNumber(page, "提交报告", afterReports.submitted);
+    await expectStatisticNumber(page, "当前有效提交", afterReports.submitted);
     if (afterReports.averageGrade !== null) {
       await expectStatisticNumber(page, "报告平均得分", afterReports.averageGrade);
     }
@@ -1134,7 +1310,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     const reviewModal = await openReportReviewModal(rejectedRow);
     await expect(reviewModal.getByText("报告已驳回")).toBeVisible();
     await expect(
-      reviewModal.getByText("需等待学生重新提交后，方可再次评阅。"),
+      reviewModal.getByText(/需等待学生开始重做并提交新的报告后/),
     ).toBeVisible();
     await expect(
       reviewModal.getByPlaceholder(ExperimentReportSelectors.reportScoreInput.placeholder),
@@ -1164,7 +1340,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     expect(afterSummary!.rejected_count).toBe(beforeSummary!.rejected_count);
     expect(afterSummary!.average_score).toBe(beforeSummary!.average_score);
 
-    await expectStatisticNumber(page, "提交报告", afterReports.submitted);
+    await expectStatisticNumber(page, "当前有效提交", afterReports.submitted);
     await expectStatisticNumber(page, "待评分", afterReports.pendingReview);
     if (afterReports.averageGrade !== null) {
       await expectStatisticNumber(page, "报告平均得分", afterReports.averageGrade);
@@ -1191,7 +1367,76 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     await expect(rejectedOverviewRow).toContainText("已驳回");
   });
 
-  test("学生被驳回后重新提交并经教师评阅通过形成完整闭环", async ({
+  test("重做报告再次被驳回时同时展示当前原因与直接父级归档", async ({
+    page,
+  }) => {
+    await loginAsTeacher(page);
+    const managedClasses = await getManagedClassesByName(page);
+    const mixedClassId = managedClasses.get(CLASS_NAMES.mixedState);
+    expect(mixedClassId).toBeDefined();
+
+    const currentReason = "第二轮报告仍需补充异常波动修正依据。";
+    const parentReason = "上一轮要求补充误差分析后完整重做。";
+    await page.route(
+      `**/api/v1/classes/${mixedClassId}/reports`,
+      async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          json: {
+            data: [{
+              user_id: 20990001,
+              username: "20990001",
+              full_name: "多轮重做学生",
+              report_id: 2901,
+              experiment_id: 8801,
+              status: "rejected",
+              retry_of_experiment_id: 7701,
+              submitted_at: "2026-03-03T11:30:00Z",
+              pdf_file_path: null,
+              pdf_file_available: false,
+              grade: null,
+              feedback: currentReason,
+              grader_name: "教师乙",
+              rejected_report: {
+                report_id: 1901,
+                experiment_id: 7701,
+                status: "rejected",
+                feedback: parentReason,
+                grader_name: "教师甲",
+                submitted_at: "2026-03-02T11:30:00Z",
+                pdf_file_path: "/uploads/reports/archived-parent.pdf",
+                pdf_file_available: true,
+              },
+            }],
+          },
+        });
+      },
+    );
+
+    await openExperimentReportsPage(page);
+    await chooseClass(page, CLASS_NAMES.mixedState);
+    await searchStudents(page, ExperimentReportSelectors.searchInput.placeholder, "20990001");
+    const twiceRejectedRow = await expectSearchResultRow(page, "20990001");
+    await expect(twiceRejectedRow).toContainText(ExperimentReportSelectors.statusRejected);
+    await expect(twiceRejectedRow).toContainText("含原驳回记录");
+    await expect(twiceRejectedRow).toContainText(currentReason);
+    await expect(twiceRejectedRow).not.toContainText(parentReason);
+
+    const twiceRejectedModal = await openReportReviewModal(twiceRejectedRow);
+    await expect(twiceRejectedModal.getByText("报告已驳回")).toBeVisible();
+    await expect(twiceRejectedModal.getByText(currentReason)).toBeVisible();
+    await expect(twiceRejectedModal.getByText("上一轮驳回要求（只读）")).toBeVisible();
+    await expect(twiceRejectedModal.getByText(parentReason)).toBeVisible();
+    await expect(
+      twiceRejectedModal.getByRole("button", { name: "查看重做前原报告" }),
+    ).toBeVisible();
+    await expect(
+      twiceRejectedModal.getByPlaceholder(ExperimentReportSelectors.reportScoreInput.placeholder),
+    ).toHaveCount(0);
+  });
+
+  test("学生被驳回后创建全新实验重做并经教师评阅通过形成完整闭环", async ({
     browser,
     page,
   }) => {
@@ -1216,17 +1461,60 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     await expect(initialRejectedRow).toContainText("混合班学生丙");
     await expect(initialRejectedRow).toContainText(ExperimentReportSelectors.statusRejected);
 
-    await runRejectedStudentResubmissionFlow(
+    const retryLineage = await runRejectedStudentResubmissionFlow(
       browser,
       "20247009",
       LIVE_STUDENT.password,
       "混合班学生丙",
+      async () => {
+        const redoReports = await getClassReports(page, mixedClassId!);
+        const redoReport = redoReports.find((row) => row.username === "20247009");
+        expect(redoReport?.status).toBe("redo_in_progress");
+        expect(redoReport?.experiment_id).toBeGreaterThan(0);
+
+        // A new retry intentionally has no activity timestamps yet. Progress
+        // must still select that newest attempt, rather than the completed
+        // rejected parent whose last_activity_at is more recent.
+        const redoProgressRows = await getClassProgress(page, mixedClassId!);
+        const redoProgress = redoProgressRows.find((row) => row.username === "20247009");
+        expect(redoProgress?.experiment_id).toBe(redoReport?.experiment_id);
+        expect(redoProgress?.status).toBe("Not Started");
+        expect(
+          redoProgress?.steps.filter((step) => step.completed_at !== null),
+        ).toHaveLength(0);
+
+        const redoGradeRows = await getClassGradeRows(page, mixedClassId!);
+        const redoGradeRow = redoGradeRows.find((row) => row.username === "20247009");
+        expect(redoGradeRow?.report_status).toBe("redo_in_progress");
+        expect(redoGradeRow?.final_score).toBeNull();
+
+        await page.reload();
+        await openExperimentReportsPage(page);
+        await chooseClass(page, CLASS_NAMES.mixedState);
+        await searchStudents(page, ExperimentReportSelectors.searchInput.placeholder, "20247009");
+        const redoRow = await expectSearchResultRow(page, "20247009");
+        await expect(redoRow).toContainText(ExperimentReportSelectors.statusRedoInProgress);
+        await expect(redoRow.getByRole("button", { name: "查看原报告" })).toBeVisible();
+
+        const archivedReportModal = await openReportReviewModal(redoRow);
+        await expect(archivedReportModal.getByText("学生正在完整重做")).toBeVisible();
+        await expect(
+          archivedReportModal.getByText("报告缺少关键图表，请补充后重提。"),
+        ).toBeVisible();
+        await expect(
+          archivedReportModal.getByPlaceholder(ExperimentReportSelectors.reportScoreInput.placeholder),
+        ).toHaveCount(0);
+        await expect(
+          archivedReportModal.locator('iframe[title="学生实验报告 PDF 预览"]'),
+        ).toBeVisible();
+        await archivedReportModal.getByRole("button", { name: /关\s*闭|关 闭|关闭/ }).click();
+      },
     );
 
     const afterResubmitReports = computeReportStats(
       await getClassReports(page, mixedClassId!),
     );
-    expect(afterResubmitReports.submitted).toBe(beforeReports.submitted);
+    expect(afterResubmitReports.submitted).toBe(beforeReports.submitted + 1);
     expect(afterResubmitReports.pendingReview).toBe(beforeReports.pendingReview + 1);
     expect(afterResubmitReports.reviewed).toBe(beforeReports.reviewed);
     expect(afterResubmitReports.rejected).toBe(beforeReports.rejected - 1);
@@ -1239,16 +1527,35 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     expect(afterResubmitSummary!.submitted_count).toBe(beforeSummary!.submitted_count + 1);
     expect(afterResubmitSummary!.rejected_count).toBe(beforeSummary!.rejected_count - 1);
 
+    const persistedRetryKnowledgeTest = getPersistedKnowledgeTest(
+      retryLineage.retryExperimentId,
+      "20247009",
+    );
+    expect(persistedRetryKnowledgeTest).not.toBeNull();
+    const pendingGradeRows = await getClassGradeRows(page, mixedClassId!);
+    const pendingRetryGradeRow = pendingGradeRows.find((row) => row.username === "20247009");
+    expect(pendingRetryGradeRow?.report_status).toBe("submitted");
+    expect(pendingRetryGradeRow?.knowledge_test).toBeNull();
+
     await page.reload();
     await openExperimentReportsPage(page);
     await chooseClass(page, CLASS_NAMES.mixedState);
-    await expectStatisticNumber(page, "提交报告", afterResubmitReports.submitted);
+    await expectStatisticNumber(page, "当前有效提交", afterResubmitReports.submitted);
     await expectStatisticNumber(page, "待评分", afterResubmitReports.pendingReview);
     await searchStudents(page, ExperimentReportSelectors.searchInput.placeholder, "20247009");
     const pendingRow = await expectSearchResultRow(page, "20247009");
     await expect(pendingRow).toContainText(ExperimentReportSelectors.statusSubmitted);
+    await expect(pendingRow).toContainText("含原驳回记录");
+    await expect(pendingRow).not.toContainText("报告缺少关键图表，请补充后重提。");
 
     const reviewModal = await openReportReviewModal(pendingRow);
+    await expect(reviewModal.getByText("原驳回要求（只读）")).toBeVisible();
+    await expect(
+      reviewModal.getByText("报告缺少关键图表，请补充后重提。"),
+    ).toBeVisible();
+    await expect(
+      reviewModal.getByRole("button", { name: "查看重做前原报告" }),
+    ).toBeVisible();
     await fillReportReviewForm(reviewModal, {
       reportScore: "88",
       modelScore: "86",
@@ -1261,10 +1568,24 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
       .click();
     await expectSuccessMessage(page, "评阅结果保存成功");
 
-    const finalReports = computeReportStats(
-      await getClassReports(page, mixedClassId!),
-    );
-    expect(finalReports.submitted).toBe(beforeReports.submitted);
+    const finalReportRows = await getClassReports(page, mixedClassId!);
+    const finalReports = computeReportStats(finalReportRows);
+    const recoveredReport = finalReportRows.find((row) => row.username === "20247009");
+    expect(recoveredReport).toMatchObject({
+      experiment_id: retryLineage.retryExperimentId,
+      retry_of_experiment_id: retryLineage.parentExperimentId,
+      report_id: retryLineage.retryReportId,
+      status: "graded",
+      grade: 88,
+      feedback: "E2E rejected student resubmission approved.",
+      rejected_report: {
+        experiment_id: retryLineage.parentExperimentId,
+        report_id: retryLineage.parentReportId,
+        status: "rejected",
+        feedback: retryLineage.parentFeedback,
+      },
+    });
+    expect(finalReports.submitted).toBe(beforeReports.submitted + 1);
     expect(finalReports.pendingReview).toBe(beforeReports.pendingReview);
     expect(finalReports.reviewed).toBe(beforeReports.reviewed + 1);
     expect(finalReports.rejected).toBe(beforeReports.rejected - 1);
@@ -1277,14 +1598,73 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     expect(finalSummary!.submitted_count).toBe(beforeSummary!.submitted_count);
     expect(finalSummary!.rejected_count).toBe(beforeSummary!.rejected_count - 1);
 
-    await expectStatisticNumber(page, "提交报告", finalReports.submitted);
+    await expectStatisticNumber(page, "当前有效提交", finalReports.submitted);
     await expectStatisticNumber(page, "待评分", finalReports.pendingReview);
     if (finalReports.averageGrade !== null) {
       await expectStatisticNumber(page, "报告平均得分", finalReports.averageGrade);
     }
     const gradedRow = await expectSearchResultRow(page, "20247009");
     await expect(gradedRow).toContainText(ExperimentReportSelectors.statusGraded);
+    await expect(gradedRow).toContainText("含原驳回记录");
     await expect(gradedRow).toContainText("E2E rejected student resubmission approved.");
+
+    const gradedReviewModal = await openReportReviewModal(gradedRow);
+    await expect(gradedReviewModal.getByText("原驳回要求（只读）")).toBeVisible();
+    await expect(
+      gradedReviewModal.getByText("报告缺少关键图表，请补充后重提。"),
+    ).toBeVisible();
+    await expect(
+      gradedReviewModal.getByRole("button", { name: "查看重做前原报告" }),
+    ).toBeVisible();
+    await gradedReviewModal.getByRole("button", { name: /取\s*消/ }).click();
+
+    // Export the real generated files from the teacher UI. The CSV must have
+    // exactly one row for the student and that row must point at the retry,
+    // while the rejected parent's identity/state/feedback remains historical only.
+    await page.getByRole(ExperimentReportSelectors.exportCsvBtn.role, {
+      name: ExperimentReportSelectors.exportCsvBtn.name,
+    }).click();
+    await expectSuccessMessage(page, "导出成功");
+    const reportCsvLink = page.getByRole(ExperimentReportSelectors.downloadCsvLink.role, {
+      name: ExperimentReportSelectors.downloadCsvLink.name,
+    });
+    await expect(reportCsvLink).toBeVisible();
+    const reportCsvBytes = await readBlobBytes(page, reportCsvLink);
+    expect(reportCsvBytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(true);
+    const reportCsv = uniqueCsvRowByUsername(
+      parseCsv(reportCsvBytes.toString("utf8")),
+      "20247009",
+    );
+    expect(reportCsv.value("实验ID")).toBe(String(retryLineage.retryExperimentId));
+    expect(reportCsv.value("实验ID")).not.toBe(String(retryLineage.parentExperimentId));
+    expect(reportCsv.value("报告ID")).toBe(String(retryLineage.retryReportId));
+    expect(reportCsv.value("报告ID")).not.toBe(String(retryLineage.parentReportId));
+    expect(reportCsv.value("报告状态")).toBe("已评分");
+    expect(reportCsv.value("报告得分")).toBe("88.00");
+    expect(reportCsv.value("评语")).toBe("E2E rejected student resubmission approved.");
+    expect(reportCsv.row).not.toContain("已驳回");
+    expect(reportCsv.row).not.toContain(retryLineage.parentFeedback);
+
+    await page.getByRole(ExperimentReportSelectors.exportAllBtn.role, {
+      name: ExperimentReportSelectors.exportAllBtn.name,
+    }).click();
+    await expectSuccessMessage(page, "报告文件导出成功");
+    const reportArchiveLink = page.getByRole(ExperimentReportSelectors.downloadReportLink.role, {
+      name: ExperimentReportSelectors.downloadReportLink.name,
+    });
+    await expect(reportArchiveLink).toBeVisible();
+    const reportArchiveBytes = await readBlobBytes(page, reportArchiveLink);
+    expect(reportArchiveBytes.subarray(0, 4).toString("binary")).toBe("PK\u0003\u0004");
+    const reportArchiveEntries = await listZipEntries(reportArchiveBytes);
+    const archivePrefix = "20247009_student_20247009_experiment_";
+    const retryArchiveName = `${archivePrefix}${retryLineage.retryExperimentId}.pdf`;
+    const rejectedArchiveName = `${archivePrefix}${retryLineage.parentExperimentId}.pdf`;
+    expect(
+      reportArchiveEntries.filter((entry) => entry.startsWith(archivePrefix)),
+    ).toEqual([retryArchiveName]);
+    expect(reportArchiveEntries).not.toContain(rejectedArchiveName);
+    const retryPdfBytes = await readZipEntry(reportArchiveBytes, retryArchiveName);
+    expect(retryPdfBytes.subarray(0, 5).toString("ascii")).toBe("%PDF-");
 
     await openGradeOverviewPage(page);
     await expectClassCardMatchesSummary(page, finalSummary!);
@@ -1293,6 +1673,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     const recoveredGradeRow = finalGradeRows.find((row) => row.username === "20247009");
     expect(recoveredGradeRow).toBeDefined();
     expect(recoveredGradeRow!.report_status).toBe("graded");
+    expect(recoveredGradeRow!.knowledge_test).toBe(persistedRetryKnowledgeTest);
     expect(recoveredGradeRow!.final_score).not.toBeNull();
 
     const finalGradeStats = computeClassGradeStats(finalGradeRows);
@@ -1304,9 +1685,38 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     await expect(recoveredOverviewRow).toContainText("混合班学生丙");
     await expect(recoveredOverviewRow).toContainText("已评分");
     await expect(recoveredOverviewRow).toContainText(recoveredGradeRow!.final_score!.toFixed(1));
+
+    await page.getByRole(GradeOverviewSelectors.exportBtn.role, {
+      name: GradeOverviewSelectors.exportBtn.name,
+    }).click();
+    const gradeExportAlert = page
+      .locator(CommonSelectors.alertMessage)
+      .filter({ hasText: "导出成功" })
+      .last();
+    await expect(gradeExportAlert).toBeVisible();
+    const gradeCsvLink = gradeExportAlert.getByRole("link").first();
+    await expect(gradeCsvLink).toBeVisible();
+    const gradeCsvBytes = await readBlobBytes(page, gradeCsvLink);
+    expect(gradeCsvBytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(true);
+    const gradeCsv = uniqueCsvRowByUsername(
+      parseCsv(gradeCsvBytes.toString("utf8")),
+      "20247009",
+    );
+    expect(gradeCsv.value("实验ID")).toBe(String(retryLineage.retryExperimentId));
+    expect(gradeCsv.value("实验ID")).not.toBe(String(retryLineage.parentExperimentId));
+    expect(gradeCsv.value("报告状态")).toBe("已评分");
+    expect(gradeCsv.value("报告评语")).toBe("E2E rejected student resubmission approved.");
+    expect(gradeCsv.value("知识点测试")).toBe(persistedRetryKnowledgeTest!.toFixed(2));
+    expect(gradeCsv.value("模型选择")).toBe("86.00");
+    expect(gradeCsv.value("模型选择")).not.toBe("75.00");
+    expect(gradeCsv.value("实验报告")).toBe("88.00");
+    expect(gradeCsv.value("实验报告")).not.toBe("0.00");
+    expect(gradeCsv.value("最终得分")).toBe(recoveredGradeRow!.final_score!.toFixed(2));
+    expect(gradeCsv.row).not.toContain("已驳回");
+    expect(gradeCsv.row).not.toContain(retryLineage.parentFeedback);
   });
 
-  test("学生重提并评阅通过后混合班趋势图与分布图同步更新", async ({
+  test("学生完成全新重做并评阅通过后混合班趋势图与分布图同步更新", async ({
     browser,
     page,
   }) => {
@@ -1403,6 +1813,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
       }
     }
     expect(nonEmptyHistogramBars).toBe(expectedHistogramBinCount);
+
   });
 
   test("学生端真实提交后教师端多班级统计与表格同步更新", async ({
@@ -1460,7 +1871,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
 
     await openExperimentReportsPage(page);
     await chooseClass(page, CLASS_NAMES.linkedFlow);
-    await expectStatisticNumber(page, "提交报告", afterReports.submitted);
+    await expectStatisticNumber(page, "当前有效提交", afterReports.submitted);
     await searchStudents(page, ExperimentReportSelectors.searchInput.placeholder, LIVE_STUDENT.username);
     const submittedRow = await expectSearchResultRow(page, LIVE_STUDENT.username);
     await expect(submittedRow).toContainText(LIVE_STUDENT.fullName);

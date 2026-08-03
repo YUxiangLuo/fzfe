@@ -29,7 +29,7 @@ const Params: React.FC<ParamsProps> = ({ windowSize, setWindowSize }) => {
 
       <div className="p-6 bg-gradient-to-br from-blue-50 to-indigo-50 rounded-lg border border-blue-200 shadow-sm">
         <label htmlFor="window-size" className="block text-base font-medium text-gray-700 mb-3">
-          请输入时间窗口 n 的取值:
+          请输入时间窗口 n 的取值：
         </label>
         <input
           type="text"
@@ -45,7 +45,7 @@ const Params: React.FC<ParamsProps> = ({ windowSize, setWindowSize }) => {
 
       <div className="p-5 bg-amber-50 rounded-lg border border-amber-200">
         <p className="text-gray-700 leading-relaxed text-base">
-          请选择不超过训练样本数的整数 n，且 n≥2。较小窗口更接近近期数据但保留更多噪声；较大窗口更平滑但对水平变化反应更迟缓。n=1只是把上一期值作为下一期预测，不展示移动“平均”的特性，因此本系统不开放。
+          请选择不超过训练样本数的整数 n，且 n ≥ 2。较小窗口更接近近期数据但保留更多噪声；较大窗口更平滑但对水平变化反应更迟缓。n = 1 只是把上一期值作为下一期预测，不展示移动“平均”的特性，因此本系统不开放。
         </p>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { useExperiment } from '../../contexts/ExperimentContext.zustand';
 import { toastEventBus } from '../../utils/toastEventBus';
 import { hasCompletedAllSelectedEnsembleModels } from '../../utils/ensembleProgress';
@@ -16,16 +16,18 @@ import {
 
 // Full ensemble model list to get details from
 const allEnsembleModels = [
-  { id: 'weighted_ensemble', name: '加权平均融合', description: '时间留出残差MSE倒数加权。', icon: Scale, path: '/model/weighted-ensemble/intro' },
-  { id: 'boosting_ensemble', name: 'Boosting融合', description: '异构候选的贪心残差加法链。', icon: Sparkles, path: '/model/boosting-ensemble/intro' },
-  { id: 'stacking_ensemble', name: 'Stacking融合', description: '时间留出的两层非负线性组合。', icon: Layers, path: '/model/stacking-ensemble/intro' },
+  { id: 'weighted_ensemble', name: '加权平均融合', description: '按时间留出残差 MSE 的倒数学习并收缩权重。', icon: Scale, path: '/model/weighted-ensemble/intro' },
+  { id: 'boosting_ensemble', name: 'Boosting 融合', description: '异构候选的贪心残差加法链。', icon: Sparkles, path: '/model/boosting-ensemble/intro' },
+  { id: 'stacking_ensemble', name: 'Stacking 融合', description: '基于时间顺序折外预测的两层非负线性组合。', icon: Layers, path: '/model/stacking-ensemble/intro' },
 ];
 
 const ModelCard: React.FC<{ model: any; isCompleted: boolean; onClick: () => void }> = ({ model, isCompleted, onClick }) => {
   return (
-    <div
+    <button
+      type="button"
       onClick={onClick}
-      className={`relative p-6 rounded-xl border-2 transition-all duration-300 bg-white hover:border-purple-500 hover:shadow-lg cursor-pointer ${
+      aria-label={`进入${model.name}${isCompleted ? '（已完成）' : ''}`}
+      className={`relative w-full p-6 rounded-xl border-2 text-left transition-all duration-300 bg-white hover:border-purple-500 hover:shadow-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 ${
         isCompleted ? 'border-green-500' : 'border-gray-200'
       }`}
     >
@@ -39,11 +41,11 @@ const ModelCard: React.FC<{ model: any; isCompleted: boolean; onClick: () => voi
           <model.icon className="w-7 h-7 text-purple-600" />
         </div>
         <div>
-          <h3 className="font-bold text-gray-900">{model.name}</h3>
+          <span className="block font-bold text-gray-900">{model.name}</span>
           <p className="text-sm text-gray-500">{model.description}</p>
         </div>
       </div>
-    </div>
+    </button>
   );
 };
 
@@ -124,7 +126,7 @@ const EnsembleModelSelection: React.FC = () => {
         <PartyPopper className="w-16 h-16 text-green-500 mb-4" />
         <h2 className="text-2xl font-bold text-gray-800 mb-2">恭喜！模型构建阶段已全部完成！</h2>
         <p className="text-gray-600 max-w-md">
-          您已成功完成所有基础模型和融合模型的训练。现在，您可以进入实验的下一步，对所有模型的预测结果进行综合评估。
+          您已完成所有已选基础模型和融合模型的训练。现在可以进入结果评估，在同一评估区间比较误差指标、范围表现和诊断信息。该区间参与模型比较，结论不能替代独立最终测试。
         </p>
       </div>
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 flex-shrink-0 mt-6">

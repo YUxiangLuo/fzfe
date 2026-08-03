@@ -52,6 +52,7 @@ import {
   confirmQuestionDelete,
   fillReportRejectReason,
   fillReportReviewForm,
+  rejectReportAndConfirm,
   openCreateClassModal,
   openCreateAssistantModal,
   openDeleteClassModal,
@@ -70,9 +71,6 @@ import {
   submitPasswordChange,
   // Stats & API
   getStatisticValue,
-  unwrapDataEnvelope,
-  computeClassGradeStats,
-  computeScoreDistribution,
   getAuthedJson,
   getCurrentUserProfile,
   getStoredToken,
@@ -95,13 +93,11 @@ import {
   API,
   // Types
   type ManagedClassRecord,
-  type GradeSummaryRow,
   type TeacherClassSummary,
   // Selectors
   CommonSelectors,
   ClassManagementSelectors,
   StudentManagementSelectors,
-  AssistantManagementSelectors,
   ExperimentReportSelectors,
   ExperimentProgressSelectors,
   ExperimentLogSelectors,
@@ -555,7 +551,6 @@ test.describe("@teacher 学生管理", () => {
     await openStudentManagementPage(page);
 
     const firstRow = page.locator(CommonSelectors.tableRow).nth(1);
-    const studentName = await firstRow.locator("td").nth(1).innerText();
 
     await firstRow.getByRole(StudentManagementSelectors.resetPasswordBtn.role, { name: StudentManagementSelectors.resetPasswordBtn.name }).click();
     const resetModal = await getVisibleModal(page, ModalTitles.resetPassword);
@@ -809,7 +804,7 @@ test.describe("@teacher 实验管理", () => {
 
     const reviewModal = await openReportReviewModal(pendingRow);
     await fillReportRejectReason(reviewModal, rejectReason);
-    await reviewModal.getByRole("button", { name: "驳回报告" }).click();
+    await rejectReportAndConfirm(reviewModal);
 
     await expectSuccessMessage(page, "报告已驳回");
 
@@ -822,7 +817,7 @@ test.describe("@teacher 实验管理", () => {
     await rejectedModal.getByRole("button", { name: /关\s*闭/ }).click();
   });
 
-  test("实验报告驳回校验：未填写原因时禁用驳回", async ({ page }) => {
+  test("已评分报告不能通过普通驳回撤销", async ({ page }) => {
     await loginAsTeacher(page);
     await openExperimentReportsPage(page);
 
@@ -830,11 +825,12 @@ test.describe("@teacher 实验管理", () => {
     const reviewableRow = tableRowByText(page, TEST_DATA.students.perfectScore);
     await expect(reviewableRow).toBeVisible();
     const reviewModal = await openReportReviewModal(reviewableRow);
-    const rejectButton = reviewModal.getByRole("button", { name: "驳回报告" });
-    await expect(rejectButton).toBeDisabled();
-
-    await fillReportRejectReason(reviewModal, "需要补充实验结论");
-    await expect(rejectButton).toBeEnabled();
+    await expect(
+      reviewModal.getByRole(ExperimentReportSelectors.rejectAndRedoBtn.role, {
+        name: ExperimentReportSelectors.rejectAndRedoBtn.name,
+      }),
+    ).toHaveCount(0);
+    await expect(reviewModal.getByText("驳回报告", { exact: true })).toHaveCount(0);
     await reviewModal.getByRole("button", { name: /取\s*消/ }).click();
   });
 
@@ -847,7 +843,7 @@ test.describe("@teacher 实验管理", () => {
     await expectSuccessMessage(page, SuccessMessages.csvExported);
     await expect(page.getByRole(ExperimentReportSelectors.downloadCsvLink.role, { name: ExperimentReportSelectors.downloadCsvLink.name })).toBeVisible();
 
-    // Export all reports
+    // Export current valid reports
     await page.getByRole(ExperimentReportSelectors.exportAllBtn.role, { name: ExperimentReportSelectors.exportAllBtn.name }).click();
     await expectSuccessMessage(page, SuccessMessages.reportsExported);
     await expect(page.getByRole(ExperimentReportSelectors.downloadReportLink.role, { name: ExperimentReportSelectors.downloadReportLink.name })).toBeVisible();
@@ -1003,13 +999,16 @@ test.describe("@teacher 考核管理", () => {
     // Use the first available class from API response
     expect(allClassSummaries.length).toBeGreaterThan(0);
     const firstClass = allClassSummaries[0];
+    if (!firstClass) {
+      throw new Error("Expected at least one class grade summary");
+    }
     const firstClassName = firstClass.class_name;
     const firstClassId = firstClass.class_id;
 
     // Verify charts
     await expect(page.getByText("各班级平均分对比")).toBeVisible();
     await expect(page.getByText("各班级完成情况")).toBeVisible();
-    await expect(page.getByText("各班级提交率对比")).toBeVisible();
+    await expect(page.getByText("各班级当前有效提交率对比")).toBeVisible();
 
     // Click to view details
     const detailPromise = page.waitForResponse(
@@ -1069,32 +1068,26 @@ test.describe("@teacher 考核管理", () => {
 
     await page.getByRole("columnheader", { name: "最终成绩" }).click();
 
-    const usernamesAsc = await page.evaluate(() =>
-      Array.from(document.querySelectorAll(".ant-table-tbody > tr")).map((tr) => {
-        const cells = Array.from(tr.querySelectorAll("td"));
-        return (cells[1]?.textContent ?? "").trim();
-      }),
-    );
+    const rowsAsc = await page.locator(".ant-table-tbody > tr").allTextContents();
+    const zeroScoreIndexAsc = rowsAsc.findIndex((row) => row.includes(TEST_DATA.students.zeroScore));
+    const pendingTeacherIndexAsc = rowsAsc.findIndex((row) => row.includes(TEST_DATA.students.pendingTeacher));
 
-    expect(usernamesAsc.indexOf(TEST_DATA.students.zeroScore)).toBeGreaterThanOrEqual(0);
-    expect(usernamesAsc.indexOf(TEST_DATA.students.pendingTeacher)).toBeGreaterThanOrEqual(0);
-    expect(usernamesAsc.indexOf(TEST_DATA.students.zeroScore)).toBeLessThan(
-      usernamesAsc.indexOf(TEST_DATA.students.pendingTeacher),
+    expect(zeroScoreIndexAsc).toBeGreaterThanOrEqual(0);
+    expect(pendingTeacherIndexAsc).toBeGreaterThanOrEqual(0);
+    expect(zeroScoreIndexAsc).toBeLessThan(
+      pendingTeacherIndexAsc,
     );
 
     await page.getByRole("columnheader", { name: "最终成绩" }).click();
 
-    const usernamesDesc = await page.evaluate(() =>
-      Array.from(document.querySelectorAll(".ant-table-tbody > tr")).map((tr) => {
-        const cells = Array.from(tr.querySelectorAll("td"));
-        return (cells[1]?.textContent ?? "").trim();
-      }),
-    );
+    const rowsDesc = await page.locator(".ant-table-tbody > tr").allTextContents();
+    const perfectScoreIndexDesc = rowsDesc.findIndex((row) => row.includes(TEST_DATA.students.perfectScore));
+    const pendingTeacherIndexDesc = rowsDesc.findIndex((row) => row.includes(TEST_DATA.students.pendingTeacher));
 
-    expect(usernamesDesc.indexOf(TEST_DATA.students.perfectScore)).toBeGreaterThanOrEqual(0);
-    expect(usernamesDesc.indexOf(TEST_DATA.students.pendingTeacher)).toBeGreaterThanOrEqual(0);
-    expect(usernamesDesc.indexOf(TEST_DATA.students.perfectScore)).toBeLessThan(
-      usernamesDesc.indexOf(TEST_DATA.students.pendingTeacher),
+    expect(perfectScoreIndexDesc).toBeGreaterThanOrEqual(0);
+    expect(pendingTeacherIndexDesc).toBeGreaterThanOrEqual(0);
+    expect(perfectScoreIndexDesc).toBeLessThan(
+      pendingTeacherIndexDesc,
     );
   });
 

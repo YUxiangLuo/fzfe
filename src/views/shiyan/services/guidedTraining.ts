@@ -39,11 +39,13 @@ const guidedBasePath = (modelType: GuidedModelType) =>
 export const createGuidedTrainingSession = async (
   modelType: GuidedModelType,
   body: Record<string, any>,
+  signal?: AbortSignal,
 ) => {
   return apiClient.post<GuidedTrainingSession>(guidedBasePath(modelType), body, {
     // Resuming a completed session can validate/copy model artifacts, so this
     // endpoint is not guaranteed to be metadata-only.
     timeoutMs: MODEL_API_TIMEOUTS.EXECUTION,
+    signal,
   });
 };
 

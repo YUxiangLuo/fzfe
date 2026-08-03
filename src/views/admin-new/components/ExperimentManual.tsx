@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+    App as AntdApp,
     Table,
     Button,
     Switch,
@@ -8,7 +9,6 @@ import {
     Form,
     Input,
     Upload,
-    message,
     Card,
     Typography
 } from "antd";
@@ -23,6 +23,12 @@ import type { UploadFile } from 'antd/es/upload/interface';
 import type { ExperimentManual } from "../types";
 import { apiClient } from "../../../utils/apiClient";
 import { openFileWithAuth } from "../../../utils/authFile";
+import { formatAdminDateTime } from "../utils/dateTime";
+import { buildManualDeletionWarning } from "../utils/deletionWarnings";
+import {
+    createExclusiveActionGate,
+    createLatestRequestGate,
+} from "../utils/latestRequestGate";
 
 const { TextArea } = Input;
 const { Title, Text } = Typography;
@@ -31,10 +37,35 @@ const MAX_MANUAL_NAME_LENGTH = 100;
 const MANUAL_NAME_MIN_LENGTH = 2;
 const MAX_MANUAL_NOTES_LENGTH = 200;
 const MAX_MANUAL_FILE_SIZE = 20 * 1024 * 1024; // 20MB
+const MANUAL_TABLE_SCROLL_REGION_LABEL = "实验手册列表表格，可左右滚动";
+type ManualRefreshResult = "applied" | "failed" | "stale";
+
+const syncManualTableScrollAccessibility = (scrollContainer: HTMLElement) => {
+    const hasHorizontalOverflow = scrollContainer.clientWidth > 0
+        && scrollContainer.scrollWidth > scrollContainer.clientWidth + 1;
+
+    if (hasHorizontalOverflow) {
+        scrollContainer.tabIndex = 0;
+        scrollContainer.setAttribute("role", "region");
+        scrollContainer.setAttribute("aria-label", MANUAL_TABLE_SCROLL_REGION_LABEL);
+        return;
+    }
+
+    scrollContainer.removeAttribute("tabindex");
+    scrollContainer.removeAttribute("role");
+    scrollContainer.removeAttribute("aria-label");
+};
 
 const ExperimentManualView: React.FC = () => {
+    const { message, modal } = AntdApp.useApp();
     const [manuals, setManuals] = useState<ExperimentManual[]>([]);
     const [isLoading, setIsLoading] = useState(true);
+    const [pendingManualIds, setPendingManualIds] = useState<ReadonlySet<number>>(() => new Set());
+    const manualListRequestGate = useRef(createLatestRequestGate());
+    const mutationGate = useRef(createExclusiveActionGate());
+    const pendingManualIdsRef = useRef(new Set<number>());
+    const isMountedRef = useRef(true);
+    const tableContainerRef = useRef<HTMLDivElement>(null);
 
     // Modal states
     const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
@@ -47,51 +78,137 @@ const ExperimentManualView: React.FC = () => {
 
     const [fileList, setFileList] = useState<UploadFile[]>([]);
 
-    const fetchManuals = async () => {
+    const fetchManuals = useCallback(async (options: {
+        errorMessage?: string;
+        showError?: boolean;
+    } = {}): Promise<ManualRefreshResult> => {
+        if (!isMountedRef.current) return "stale";
+        const requestId = manualListRequestGate.current.begin();
         setIsLoading(true);
         try {
             const data = await apiClient.get("/manuals");
+            if (!isMountedRef.current || !manualListRequestGate.current.isCurrent(requestId)) return "stale";
             setManuals(data || []);
-        } catch (err: any) {
-            message.error(err.message || "获取实验手册失败");
+            return "applied";
+        } catch (err: unknown) {
+            if (!isMountedRef.current || !manualListRequestGate.current.isCurrent(requestId)) return "stale";
+            // Never leave actionable switches backed by a stale snapshot. This
+            // is especially important after a successful status mutation whose
+            // authoritative refresh failed.
+            setManuals([]);
+            if (options.showError !== false) {
+                const errorMessage = options.errorMessage ?? "获取实验手册失败";
+                const detail = err instanceof Error ? err.message : "";
+                message.error(detail ? `${errorMessage}: ${detail}` : errorMessage);
+            }
+            return "failed";
         } finally {
-            setIsLoading(false);
+            if (isMountedRef.current && manualListRequestGate.current.isCurrent(requestId)) {
+                setIsLoading(false);
+            }
         }
+    }, [message]);
+
+    const beginMutation = () => {
+        if (!isMountedRef.current || !mutationGate.current.tryAcquire()) return false;
+        setIsSubmitting(true);
+        return true;
+    };
+
+    const finishMutation = () => {
+        mutationGate.current.release();
+        if (isMountedRef.current) setIsSubmitting(false);
     };
 
     useEffect(() => {
-        fetchManuals();
-    }, []);
+        isMountedRef.current = true;
+        void fetchManuals();
+        return () => {
+            isMountedRef.current = false;
+            manualListRequestGate.current.invalidate();
+        };
+    }, [fetchManuals]);
+
+    useLayoutEffect(() => {
+        const scrollContainer = tableContainerRef.current
+            ?.querySelector<HTMLElement>(".ant-table-content");
+        if (!scrollContainer) return;
+
+        const syncAccessibility = () => syncManualTableScrollAccessibility(scrollContainer);
+        syncAccessibility();
+
+        const resizeObserver = typeof ResizeObserver === "undefined"
+            ? null
+            : new ResizeObserver(syncAccessibility);
+        resizeObserver?.observe(scrollContainer);
+        window.addEventListener("resize", syncAccessibility);
+
+        return () => {
+            resizeObserver?.disconnect();
+            window.removeEventListener("resize", syncAccessibility);
+        };
+    }, [isLoading, manuals]);
 
     const handleStatusToggle = async (manual: ExperimentManual, checked: boolean) => {
+        const manualId = manual.manual_id;
+        // Activating one manual deactivates the others. Serialize every status
+        // mutation, not only duplicate clicks on one row, so network completion
+        // order cannot reverse the administrator's visible choice.
+        if (!beginMutation()) return;
+
+        pendingManualIdsRef.current.add(manualId);
+        setPendingManualIds(new Set(pendingManualIdsRef.current));
         try {
             await apiClient.put(
-                `/manuals/${manual.manual_id}`,
+                `/manuals/${manualId}`,
                 { is_active: checked }
             );
-            message.success('状态更新成功');
+            if (!isMountedRef.current) return;
             // Refetch to get accurate state for all manuals (server may
             // deactivate others when one is activated).
-            await fetchManuals();
-        } catch (err: any) {
-            message.error(`状态更新失败: ${err.message}`);
+            const refreshResult = await fetchManuals({ showError: false });
+            if (!isMountedRef.current || refreshResult === "stale") return;
+            if (refreshResult === "applied") {
+                message.success('状态更新成功');
+            } else {
+                message.warning('状态已更新，但刷新手册列表失败，请手动刷新页面');
+            }
+        } catch (err: unknown) {
+            if (isMountedRef.current) {
+                const detail = err instanceof Error ? err.message : "未知错误";
+                message.error(`状态更新失败: ${detail}`);
+            }
+        } finally {
+            pendingManualIdsRef.current.delete(manualId);
+            if (isMountedRef.current) {
+                setPendingManualIds(new Set(pendingManualIdsRef.current));
+            }
+            finishMutation();
         }
     };
 
-    const handleDelete = async (manualId: number) => {
-        Modal.confirm({
+    const handleDelete = async (manual: ExperimentManual) => {
+        modal.confirm({
             title: '确认删除',
-            content: '确定要删除此实验手册吗？此操作不可恢复。',
+            content: buildManualDeletionWarning(manual.is_active === 1),
             okText: '删除',
             okType: 'danger',
             cancelText: '取消',
             onOk: async () => {
+                if (!beginMutation()) {
+                    if (isMountedRef.current) message.warning('正在处理其他手册操作，请稍候');
+                    return;
+                }
                 try {
-                    await apiClient.delete(`/manuals/${manualId}`);
-                    setManuals(prev => prev.filter((m) => m.manual_id !== manualId));
+                    await apiClient.delete(`/manuals/${manual.manual_id}`);
+                    if (!isMountedRef.current) return;
+                    manualListRequestGate.current.invalidate();
+                    setManuals(prev => prev.filter((m) => m.manual_id !== manual.manual_id));
                     message.success('删除成功');
                 } catch (err: any) {
-                    message.error(`删除失败: ${err.message}`);
+                    if (isMountedRef.current) message.error(`删除失败: ${err.message}`);
+                } finally {
+                    finishMutation();
                 }
             },
         });
@@ -101,7 +218,7 @@ const ExperimentManualView: React.FC = () => {
         try {
             await openFileWithAuth(filePath);
         } catch (err: any) {
-            message.error(err.message || '下载失败');
+            if (isMountedRef.current) message.error(err.message || '下载失败');
         }
     };
 
@@ -117,7 +234,7 @@ const ExperimentManualView: React.FC = () => {
             return;
         }
 
-        setIsSubmitting(true);
+        if (!beginMutation()) return;
         const formData = new FormData();
         formData.append("file", file);
         formData.append("file_name", values.name.trim());
@@ -128,22 +245,24 @@ const ExperimentManualView: React.FC = () => {
                 "/manuals",
                 formData,
             );
+            if (!isMountedRef.current) return;
+            manualListRequestGate.current.invalidate();
             setManuals((prev) => [newManualFromServer, ...prev]);
             setIsUploadModalOpen(false);
             form.resetFields();
             setFileList([]);
             message.success('上传成功');
         } catch (err: any) {
-            message.error(`上传失败: ${err.message}`);
+            if (isMountedRef.current) message.error(`上传失败: ${err.message}`);
         } finally {
-            setIsSubmitting(false);
+            finishMutation();
         }
     };
 
     const handleEdit = async (values: any) => {
         if (!editingManual) return;
 
-        setIsSubmitting(true);
+        if (!beginMutation()) return;
         try {
             const updatedManual = await apiClient.put(
                 `/manuals/${editingManual.manual_id}`,
@@ -152,6 +271,8 @@ const ExperimentManualView: React.FC = () => {
                     description: values.notes ? values.notes.trim() : "",
                 },
             );
+            if (!isMountedRef.current) return;
+            manualListRequestGate.current.invalidate();
             setManuals(prev =>
                 prev.map((m) =>
                     m.manual_id === updatedManual.manual_id ? updatedManual : m,
@@ -161,9 +282,9 @@ const ExperimentManualView: React.FC = () => {
             setEditingManual(null);
             message.success('保存成功');
         } catch (err: any) {
-            message.error(`保存失败: ${err.message}`);
+            if (isMountedRef.current) message.error(`保存失败: ${err.message}`);
         } finally {
-            setIsSubmitting(false);
+            finishMutation();
         }
     };
 
@@ -197,7 +318,7 @@ const ExperimentManualView: React.FC = () => {
             title: '上传时间',
             dataIndex: 'uploaded_at',
             key: 'uploaded_at',
-            render: (text: string) => new Date(text).toLocaleString(),
+            render: (text: string) => formatAdminDateTime(text),
         },
         {
             title: '状态',
@@ -206,6 +327,9 @@ const ExperimentManualView: React.FC = () => {
                 <Switch
                     checked={record.is_active === 1}
                     onChange={(checked) => handleStatusToggle(record, checked)}
+                    disabled={isSubmitting}
+                    loading={pendingManualIds.has(record.manual_id)}
+                    aria-label={`${record.file_name} 启用状态`}
                     checkedChildren="启用"
                     unCheckedChildren="禁用"
                 />
@@ -220,6 +344,7 @@ const ExperimentManualView: React.FC = () => {
                         icon={<EditOutlined />}
                         onClick={() => openEditModal(record)}
                         type="link"
+                        disabled={isLoading || isSubmitting}
                         aria-label={`编辑 ${record.file_name}`}
                         title={`编辑 ${record.file_name}`}
                     />
@@ -233,8 +358,9 @@ const ExperimentManualView: React.FC = () => {
                     <Button
                         icon={<DeleteOutlined />}
                         danger
-                        onClick={() => handleDelete(record.manual_id)}
+                        onClick={() => handleDelete(record)}
                         type="link"
+                        disabled={isLoading || isSubmitting}
                         aria-label={`删除 ${record.file_name}`}
                         title={`删除 ${record.file_name}`}
                     />
@@ -265,24 +391,32 @@ const ExperimentManualView: React.FC = () => {
 
     return (
         <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
                 <div>
-                    <Title level={3} style={{ marginBottom: 0 }}>实验手册管理</Title>
+                    <Title level={2} style={{ marginBottom: 0 }}>实验手册管理</Title>
                     <Text type="secondary">管理学生端显示的实验手册，支持上传、更新和启用/禁用操作</Text>
                 </div>
-                <Button type="primary" icon={<PlusOutlined />} onClick={() => setIsUploadModalOpen(true)}>
+                <Button
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    onClick={() => setIsUploadModalOpen(true)}
+                    disabled={isLoading || isSubmitting}
+                >
                     新增
                 </Button>
             </div>
 
             <Card>
-                <Table
-                    dataSource={manuals}
-                    columns={columns}
-                    rowKey="manual_id"
-                    loading={isLoading}
-                    pagination={{ pageSize: 10 }}
-                />
+                <div ref={tableContainerRef}>
+                    <Table
+                        dataSource={manuals}
+                        columns={columns}
+                        rowKey="manual_id"
+                        loading={isLoading}
+                        pagination={{ pageSize: 10 }}
+                        scroll={{ x: 760 }}
+                    />
+                </div>
             </Card>
 
             <Modal
@@ -292,7 +426,7 @@ const ExperimentManualView: React.FC = () => {
                 onOk={() => form.submit()}
                 confirmLoading={isSubmitting}
             >
-                <Form form={form} layout="vertical" onFinish={handleUpload}>
+                <Form name="experiment-manual-upload" form={form} layout="vertical" onFinish={handleUpload}>
                     <Form.Item
                         name="name"
                         label="手册名称"
@@ -326,7 +460,7 @@ const ExperimentManualView: React.FC = () => {
                 onOk={() => editForm.submit()}
                 confirmLoading={isSubmitting}
             >
-                <Form form={editForm} layout="vertical" onFinish={handleEdit}>
+                <Form name="experiment-manual-edit" form={editForm} layout="vertical" onFinish={handleEdit}>
                     <Form.Item
                         name="name"
                         label="手册名称"

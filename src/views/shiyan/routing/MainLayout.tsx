@@ -1,11 +1,12 @@
 import React, { lazy, Suspense } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { useExperiment } from '../contexts/ExperimentContext.zustand';
 import { STEPS } from '../constants/steps';
 import { hasCompletedAllSelectedEnsembleModels } from '../utils/ensembleProgress';
 import { getProtectedRouteRedirectPath, shouldHideSidebar } from '../utils/routeGuards';
 import Header from '../components/Header';
 import Sidebar from '../components/Sidebar';
+import RejectedRetryNotice from '../components/RejectedRetryNotice';
 
 const IndustrySelection = lazy(() => import('../pages/IndustrySelection'));
 const CompanySelection = lazy(() => import('../pages/CompanySelection'));
@@ -48,7 +49,7 @@ const GuardedEvaluationRoute: React.FC = () => {
 };
 
 export const MainLayout: React.FC = () => {
-  const { ui } = useExperiment();
+  const { state, ui } = useExperiment();
   const location = useLocation();
   const hideSidebar = shouldHideSidebar(location.pathname);
 
@@ -63,21 +64,24 @@ export const MainLayout: React.FC = () => {
   return (
     <div className="min-h-screen bg-gray-50">
       <Header />
-      <div className="flex pt-20">
-        {!hideSidebar && <Sidebar />}
-        <main className="flex-1 overflow-auto" style={{ height: 'calc(100vh - 5rem)' }}>
-          <Suspense fallback={<RouteLoading />}>
-            <Routes>
-              <Route path="/industry" element={<IndustrySelection />} />
-              <Route path="/company" element={<ProtectedRoute step={2}><CompanySelection /></ProtectedRoute>} />
-              <Route path="/product" element={<ProtectedRoute step={3}><ProductSelection /></ProtectedRoute>} />
-              <Route path="/data" element={<ProtectedRoute step={4}><HistoricalData /></ProtectedRoute>} />
-              <Route path="/model/*" element={<ProtectedRoute step={5}><ModelBuilding /></ProtectedRoute>} />
-              <Route path="/evaluation" element={<GuardedEvaluationRoute />} />
-              <Route path="/production/*" element={<ProtectedRoute step={7}><ProductionPlan /></ProtectedRoute>} />
-            </Routes>
-          </Suspense>
-        </main>
+      <div className="flex h-screen flex-col pt-16 sm:pt-20">
+        <RejectedRetryNotice retryOfExperimentId={state.retry_of_experiment_id} />
+        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+          {!hideSidebar && <Sidebar />}
+          <main className="min-h-0 min-w-0 flex-1 overflow-auto">
+            <Suspense fallback={<RouteLoading />}>
+              <Routes>
+                <Route path="/industry" element={<IndustrySelection />} />
+                <Route path="/company" element={<ProtectedRoute step={2}><CompanySelection /></ProtectedRoute>} />
+                <Route path="/product" element={<ProtectedRoute step={3}><ProductSelection /></ProtectedRoute>} />
+                <Route path="/data" element={<ProtectedRoute step={4}><HistoricalData /></ProtectedRoute>} />
+                <Route path="/model/*" element={<ProtectedRoute step={5}><ModelBuilding /></ProtectedRoute>} />
+                <Route path="/evaluation" element={<GuardedEvaluationRoute />} />
+                <Route path="/production/*" element={<ProtectedRoute step={7}><ProductionPlan /></ProtectedRoute>} />
+              </Routes>
+            </Suspense>
+          </main>
+        </div>
       </div>
     </div>
   );

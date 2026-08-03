@@ -1,8 +1,9 @@
 import { test, expect } from "./fixtures";
+import { seedManagedExperimentFixture } from "./support/model-training";
 import { completeWeightedFlowToReportStage } from "./support/slow-flow";
 import { completeReportAndLogout } from "./support/ui-flow";
 
-test("@shiyan weighted ensemble path completes report submission against the real backend", async ({
+test("@shiyan completed experiment without a report recovers and submits against the real backend", async ({
   page,
   studentApi,
   studentApp,
@@ -12,6 +13,29 @@ test("@shiyan weighted ensemble path completes report submission against the rea
   await studentApi.cleanupInProgressExperiments();
   await studentApp.open("/introduction");
   await completeWeightedFlowToReportStage(page);
+
+  const experimentBeforeRecovery = await studentApi.getActiveExperiment();
+  expect(experimentBeforeRecovery).not.toBeNull();
+  if (!experimentBeforeRecovery) {
+    throw new Error("Expected an active experiment before simulating report recovery");
+  }
+  expect(experimentBeforeRecovery.status).not.toBe("Completed");
+  seedManagedExperimentFixture(experimentBeforeRecovery.experiment_id, {
+    status: "Completed",
+  });
+
+  const interruptedReportStatus = await studentApi.getLatestReportStatus();
+  expect(interruptedReportStatus).toMatchObject({
+    is_rejected: false,
+    has_report: false,
+    experiment: {
+      experiment_id: experimentBeforeRecovery.experiment_id,
+      status: "Completed",
+    },
+  });
+
+  await studentApp.open("/");
+  await studentApp.expectHash("/report");
   await completeReportAndLogout(page);
 
   const experiments = await studentApi.listExperiments();

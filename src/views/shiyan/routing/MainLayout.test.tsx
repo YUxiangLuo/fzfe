@@ -5,7 +5,7 @@ import { resolve } from 'path';
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { render, waitFor } from '@testing-library/react';
 import type { RenderResult } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 
 mock.restore();
 
@@ -37,6 +37,10 @@ mock.module(r('../components/Header.tsx'), () => ({
 
 mock.module(r('../components/Sidebar.tsx'), () => ({
   default: () => <div data-testid="sidebar">sidebar</div>,
+}));
+
+mock.module(r('../components/RejectedRetryNotice.tsx'), () => ({
+  default: () => <div data-testid="retry-notice" />,
 }));
 
 mock.module(r('../pages/IndustrySelection.tsx'), () => ({

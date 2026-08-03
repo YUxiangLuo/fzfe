@@ -2,6 +2,7 @@ import React from 'react';
 import { ClipboardList } from 'lucide-react';
 import { ReportCard } from './ReportCard';
 import type { ExperimentState } from '../../contexts/ExperimentContext.zustand';
+import { getCompletedProductionPlanError } from '../../utils/productionPlanContract';
 
 interface PlanDecisionResultsProps {
   state: ExperimentState;
@@ -18,9 +19,9 @@ interface PlanDecisionResultsProps {
 }
 
 const getServiceLevelStyle = (serviceLevel: number): string => {
-  if (serviceLevel >= 0.99) return 'text-green-600 bg-green-50 font-semibold';
-  if (serviceLevel >= 0.95) return 'text-yellow-600 bg-yellow-50 font-semibold';
-  return 'text-red-600 bg-red-50 font-semibold';
+  if (serviceLevel >= 0.99) return 'text-green-700 bg-green-50 font-semibold';
+  if (serviceLevel >= 0.95) return 'text-yellow-800 bg-yellow-50 font-semibold';
+  return 'text-red-700 bg-red-50 font-semibold';
 };
 
 const getInventoryStyle = (inventory: number): string => {
@@ -35,23 +36,31 @@ export const PlanDecisionResults: React.FC<PlanDecisionResultsProps> = ({
   getAnalysisValue,
   getAnalysisSetter,
   isSubmitting,
-}) => (
-  <ReportCard
-    icon={<ClipboardList className="w-6 h-6 text-indigo-600" />}
-    title="五、生产计划决策结果"
-    analysisKey="decision"
-    getAnalysisValue={getAnalysisValue}
-    getAnalysisSetter={getAnalysisSetter}
-    isSubmitting={isSubmitting}
-  >
-    <div className="space-y-4">
-      {state.production_mps_table.length > 0 ? (
+}) => {
+  const planError = getCompletedProductionPlanError({ ...state }, 'historical-read');
+
+  return (
+    <ReportCard
+      icon={<ClipboardList className="w-6 h-6 text-indigo-600" />}
+      title="五、生产计划决策结果"
+      analysisKey="decision"
+      getAnalysisValue={getAnalysisValue}
+      getAnalysisSetter={getAnalysisSetter}
+      isSubmitting={isSubmitting}
+    >
+      <div className="space-y-4">
+        {planError === null ? (
         <>
-          <div className="overflow-x-auto">
+          <div
+            className="overflow-x-auto"
+            role="region"
+            aria-label="生产计划决策结果表"
+            tabIndex={0}
+          >
             <table className="w-full text-sm text-left">
               <thead className="bg-gray-100 text-gray-600 text-xs">
                 <tr>
-                  {['周期', '预测需求', '安全库存', '计划生产', '期初库存', '产出量', '期末库存', '缺货量', '服务水平'].map(h => <th key={h} className="p-2 font-semibold">{h}</th>)}
+                  {['周期', '预测需求', '安全库存', '计划生产', '期初库存', '产出量', '期末库存', '模拟缺货量', '计划内模拟服务水平'].map(h => <th key={h} className="p-2 font-semibold">{h}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -68,7 +77,7 @@ export const PlanDecisionResults: React.FC<PlanDecisionResultsProps> = ({
                     </td>
                     <td className="p-2">
                       {row.stockout > 0 ? (
-                        <span className="text-red-600 font-semibold bg-red-50 px-2 py-1 rounded">
+                        <span className="text-red-700 font-semibold bg-red-50 px-2 py-1 rounded">
                           {row.stockout.toLocaleString()} ⚠️
                         </span>
                       ) : (
@@ -88,13 +97,13 @@ export const PlanDecisionResults: React.FC<PlanDecisionResultsProps> = ({
               <h3 className="text-sm font-semibold text-gray-700 mb-2">计划总体评估</h3>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div className="bg-gray-50 p-4 rounded-lg">
-                  <div className="text-xs text-gray-500">平均服务水平</div>
+                  <div className="text-xs text-gray-500">平均计划内模拟服务水平</div>
                   <div className={`text-2xl font-bold ${planSummary.avgServiceLevel >= 0.99 ? 'text-green-600' : 'text-orange-600'}`}>
                     {(planSummary.avgServiceLevel * 100).toFixed(1)}%
                   </div>
                 </div>
                 <div className="bg-gray-50 p-4 rounded-lg">
-                  <div className="text-xs text-gray-500">总缺货量</div>
+                  <div className="text-xs text-gray-500">模拟总缺货量</div>
                   <div className={`text-2xl font-bold ${planSummary.totalStockout > 0 ? 'text-red-600' : 'text-green-600'}`}>
                     {planSummary.totalStockout.toLocaleString()}
                   </div>
@@ -106,7 +115,7 @@ export const PlanDecisionResults: React.FC<PlanDecisionResultsProps> = ({
                   </div>
                 </div>
                 <div className="bg-gray-50 p-4 rounded-lg">
-                  <div className="text-xs text-gray-500">缺货周期数</div>
+                  <div className="text-xs text-gray-500">模拟缺货周期数</div>
                   <div className="text-2xl font-bold">
                     {planSummary.periodsWithStockout} / {planSummary.totalPeriods}
                   </div>
@@ -116,8 +125,14 @@ export const PlanDecisionResults: React.FC<PlanDecisionResultsProps> = ({
           )}
         </>
       ) : (
-        <div>{/* Fallback content */}</div>
-      )}
-    </div>
-  </ReportCard>
-);
+          <div
+            role="alert"
+            className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"
+          >
+            生产计划数据不完整，暂不展示决策表。请返回生产计划页面重新生成并保存。
+          </div>
+        )}
+      </div>
+    </ReportCard>
+  );
+};

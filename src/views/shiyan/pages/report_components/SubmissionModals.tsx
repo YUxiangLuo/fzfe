@@ -1,5 +1,6 @@
 import React from 'react';
 import { CheckCircle, AlertTriangle, Loader2, X } from 'lucide-react';
+import { useModalFocusTrap } from '../../shared/hooks/useModalFocusTrap';
 
 const isEscapedCharacter = (text: string, index: number): boolean => {
   let slashCount = 0;
@@ -106,6 +107,7 @@ const renderMarkdownPreview = (markdown: string): React.ReactNode[] => {
   const lines = markdown.split(/\r?\n/);
   const blocks: React.ReactNode[] = [];
   let index = 0;
+  let codeBlockIndex = 0;
 
   while (index < lines.length) {
     const line = lines[index] ?? '';
@@ -127,6 +129,33 @@ const renderMarkdownPreview = (markdown: string): React.ReactNode[] => {
     if (/^-{3,}$/.test(trimmed)) {
       blocks.push(<hr key={blockKey} className="my-6 border-gray-200" />);
       index += 1;
+      continue;
+    }
+
+    const fenceMatch = trimmed.match(/^```([A-Za-z0-9_-]*)\s*$/);
+    if (fenceMatch) {
+      const language = fenceMatch[1] || undefined;
+      const codeLines: string[] = [];
+      codeBlockIndex += 1;
+      index += 1;
+      while (index < lines.length && (lines[index] ?? '').trim() !== '```') {
+        codeLines.push(lines[index] ?? '');
+        index += 1;
+      }
+      if (index < lines.length) {
+        index += 1;
+      }
+      blocks.push(
+        <pre
+          key={blockKey}
+          className="my-4 overflow-x-auto rounded-lg bg-slate-950 p-4 text-sm text-slate-100"
+          role="region"
+          aria-label={`${language ? language.toUpperCase() : '文本'}代码块 ${codeBlockIndex}`}
+          tabIndex={0}
+        >
+          <code data-language={language}>{codeLines.join('\n')}</code>
+        </pre>,
+      );
       continue;
     }
 
@@ -155,7 +184,11 @@ const renderMarkdownPreview = (markdown: string): React.ReactNode[] => {
 
       if (header) {
         blocks.push(
-          <div key={blockKey} className="my-4 overflow-x-auto rounded-lg border border-gray-200 bg-white">
+          <div
+            key={blockKey}
+            className="my-4 overflow-x-auto rounded-lg border border-gray-200 bg-white"
+            tabIndex={0}
+          >
             <table className="min-w-full divide-y divide-gray-200 text-sm">
               <thead className="bg-gray-100">
                 <tr>
@@ -217,6 +250,7 @@ const renderMarkdownPreview = (markdown: string): React.ReactNode[] => {
         !currentTrimmed ||
         /^#{1,4}\s+/.test(currentTrimmed) ||
         /^-{3,}$/.test(currentTrimmed) ||
+        /^```/.test(currentTrimmed) ||
         currentTrimmed.startsWith('|') ||
         currentTrimmed.startsWith('- ')
       ) {
@@ -246,16 +280,28 @@ interface CompletionModalProps {
   onLogout: () => void;
 }
 
-export const CompletionModal: React.FC<CompletionModalProps> = ({ countdown, onLogout }) => (
-  <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+export const CompletionModal: React.FC<CompletionModalProps> = ({ countdown, onLogout }) => {
+  const dialogRef = useModalFocusTrap();
+
+  return (
+  <div
+    ref={dialogRef}
+    className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="completion-modal-title"
+    aria-describedby="completion-modal-description"
+    tabIndex={-1}
+  >
     <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-8 text-center">
       <div className="mx-auto flex items-center justify-center w-16 h-16 bg-green-100 rounded-full mb-4">
         <CheckCircle className="w-10 h-10 text-green-600" />
       </div>
-      <h2 className="text-2xl font-bold text-gray-900 mb-2">恭喜！实验完成</h2>
-      <p className="text-gray-600 mb-6">您的实验报告已成功提交并保存。</p>
+      <h2 id="completion-modal-title" className="text-2xl font-bold text-gray-900 mb-2">恭喜！实验完成</h2>
+      <p id="completion-modal-description" className="text-gray-600 mb-6">您的实验报告已成功提交并保存。</p>
       <div className="space-y-3">
         <button
+          data-modal-initial-focus
           onClick={onLogout}
           className="w-full px-6 py-3 bg-gray-100 text-gray-700 rounded-lg font-semibold hover:bg-gray-200 transition-colors"
         >
@@ -264,7 +310,8 @@ export const CompletionModal: React.FC<CompletionModalProps> = ({ countdown, onL
       </div>
     </div>
   </div>
-);
+  );
+};
 
 interface ReportPreviewModalProps {
   markdown: string;
@@ -280,8 +327,20 @@ export const ReportPreviewModal: React.FC<ReportPreviewModalProps> = ({
   submitError,
   onClose,
   onConfirm,
-}) => (
-  <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true" aria-labelledby="report-preview-title">
+}) => {
+  const dialogRef = useModalFocusTrap({
+    onEscape: isSubmitting ? undefined : onClose,
+  });
+
+  return (
+  <div
+    ref={dialogRef}
+    className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="report-preview-title"
+    tabIndex={-1}
+  >
     <div className="bg-white rounded-2xl shadow-2xl max-w-6xl w-full h-[90vh] flex flex-col overflow-hidden">
       <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
         <div>
@@ -289,6 +348,7 @@ export const ReportPreviewModal: React.FC<ReportPreviewModalProps> = ({
           <p className="text-sm text-gray-500 mt-1">请确认报告内容无误后再提交。提交后本次实验将完成并退出登录。</p>
         </div>
         <button
+          data-modal-initial-focus
           type="button"
           onClick={onClose}
           disabled={isSubmitting}
@@ -299,14 +359,19 @@ export const ReportPreviewModal: React.FC<ReportPreviewModalProps> = ({
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto bg-gray-50 px-6 py-5">
+      <div
+        className="flex-1 overflow-y-auto bg-gray-50 px-6 py-5"
+        role="region"
+        aria-label="报告预览内容"
+        tabIndex={0}
+      >
         <article className="mx-auto max-w-5xl rounded-xl bg-white p-8 shadow-sm border border-gray-200">
           {renderMarkdownPreview(markdown)}
         </article>
       </div>
 
       <div className="border-t border-gray-200 bg-white px-6 py-4">
-        {submitError && <p className="mb-3 text-sm text-red-600">{submitError}</p>}
+        {submitError && <p className="mb-3 text-sm text-red-600" role="alert">{submitError}</p>}
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <button
             type="button"
@@ -335,23 +400,36 @@ export const ReportPreviewModal: React.FC<ReportPreviewModalProps> = ({
       </div>
     </div>
   </div>
-);
+  );
+};
 
 interface ValidationErrorModalProps {
   onClose: () => void;
 }
 
-export const ValidationErrorModal: React.FC<ValidationErrorModalProps> = ({ onClose }) => (
-  <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+export const ValidationErrorModal: React.FC<ValidationErrorModalProps> = ({ onClose }) => {
+  const dialogRef = useModalFocusTrap({ onEscape: onClose });
+
+  return (
+  <div
+    ref={dialogRef}
+    className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+    role="alertdialog"
+    aria-modal="true"
+    aria-labelledby="validation-error-title"
+    aria-describedby="validation-error-description"
+    tabIndex={-1}
+  >
     <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-8 text-center">
       <div className="mx-auto flex items-center justify-center w-16 h-16 bg-yellow-100 rounded-full mb-4">
         <AlertTriangle className="w-10 h-10 text-yellow-600" />
       </div>
-      <h2 className="text-2xl font-bold text-gray-900 mb-2">内容不完整</h2>
-      <p className="text-gray-600 mb-6">
+      <h2 id="validation-error-title" className="text-2xl font-bold text-gray-900 mb-2">内容不完整</h2>
+      <p id="validation-error-description" className="text-gray-600 mb-6">
         请检查并确保所有部分的分析内容都已填写。
       </p>
       <button
+        data-modal-initial-focus
         onClick={onClose}
         className="w-full px-6 py-3 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 transition-colors shadow-sm"
       >
@@ -359,4 +437,5 @@ export const ValidationErrorModal: React.FC<ValidationErrorModalProps> = ({ onCl
       </button>
     </div>
   </div>
-);
+  );
+};

@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
+    App as AntdApp,
     Table,
     Button,
     Space,
@@ -7,7 +8,6 @@ import {
     Form,
     Input,
     Upload,
-    message,
     Card,
     Typography,
     Alert
@@ -18,12 +18,17 @@ import {
     DeleteOutlined,
     DownloadOutlined,
     UploadOutlined,
-    FileTextOutlined
 } from "@ant-design/icons";
 import type { UploadFile } from 'antd/es/upload/interface';
 import type { ExperimentData } from "../types";
 import { apiClient } from "../../../utils/apiClient";
-import { openFileWithAuth } from "../../../utils/authFile";
+import { downloadFileWithAuth } from "../../../utils/authFile";
+import { formatAdminDateTime } from "../utils/dateTime";
+import { DATASET_DELETION_WARNING } from "../utils/deletionWarnings";
+import {
+    createExclusiveActionGate,
+    createLatestRequestGate,
+} from "../utils/latestRequestGate";
 
 const { TextArea } = Input;
 const { Title, Text } = Typography;
@@ -33,10 +38,15 @@ const MAX_DATASET_NAME_LENGTH = 100;
 const MAX_DATASET_NOTES_LENGTH = 200;
 const MAX_DATASET_FILE_SIZE = 50 * 1024 * 1024; // 50MB
 const ALLOWED_DATASET_EXTENSIONS = [".csv"];
+type DatasetRefreshResult = "applied" | "failed" | "stale";
 
 const ExperimentDataView: React.FC = () => {
+    const { message, modal } = AntdApp.useApp();
     const [datasets, setDatasets] = useState<ExperimentData[]>([]);
     const [isLoading, setIsLoading] = useState(true);
+    const datasetListRequestGate = useRef(createLatestRequestGate());
+    const mutationGate = useRef(createExclusiveActionGate());
+    const isMountedRef = useRef(true);
 
     // Modal states
     const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
@@ -49,46 +59,91 @@ const ExperimentDataView: React.FC = () => {
 
     const [fileList, setFileList] = useState<UploadFile[]>([]);
 
-    const fetchDatasets = async () => {
+    const fetchDatasets = async (options: {
+        preserveExistingOnError?: boolean;
+        showError?: boolean;
+    } = {}): Promise<DatasetRefreshResult> => {
+        if (!isMountedRef.current) return "stale";
+        const requestId = datasetListRequestGate.current.begin();
         setIsLoading(true);
         try {
             const data = await apiClient.get("/datasets");
+            if (!isMountedRef.current || !datasetListRequestGate.current.isCurrent(requestId)) {
+                return "stale";
+            }
             setDatasets(data || []);
+            return "applied";
         } catch (err: any) {
-            message.error(err.message || "获取数据集失败");
+            if (!isMountedRef.current || !datasetListRequestGate.current.isCurrent(requestId)) {
+                return "stale";
+            }
+            if (!options.preserveExistingOnError) setDatasets([]);
+            if (options.showError !== false) {
+                message.error(err.message || "获取数据集失败");
+            }
+            return "failed";
         } finally {
-            setIsLoading(false);
+            if (isMountedRef.current && datasetListRequestGate.current.isCurrent(requestId)) {
+                setIsLoading(false);
+            }
         }
     };
 
     useEffect(() => {
-        fetchDatasets();
+        isMountedRef.current = true;
+        void fetchDatasets();
+        return () => {
+            isMountedRef.current = false;
+            datasetListRequestGate.current.invalidate();
+        };
     }, []);
 
+    const beginMutation = () => {
+        if (!isMountedRef.current || !mutationGate.current.tryAcquire()) return false;
+        setIsSubmitting(true);
+        return true;
+    };
+
+    const finishMutation = () => {
+        mutationGate.current.release();
+        if (isMountedRef.current) setIsSubmitting(false);
+    };
+
     const handleDelete = async (datasetId: number) => {
-        Modal.confirm({
+        modal.confirm({
             title: '确认删除',
-            content: '确定要删除此数据集吗？此操作会删除服务器上的文件且不可恢复。',
+            content: DATASET_DELETION_WARNING,
             okText: '删除',
             okType: 'danger',
             cancelText: '取消',
             onOk: async () => {
+                if (!beginMutation()) {
+                    if (isMountedRef.current) message.warning('正在处理其他数据集操作，请稍候');
+                    return;
+                }
                 try {
                     await apiClient.delete(`/datasets/${datasetId}`);
+                    if (!isMountedRef.current) return;
+                    datasetListRequestGate.current.invalidate();
                     setDatasets((prev) => prev.filter((d) => d.dataset_id !== datasetId));
                     message.success('删除成功');
                 } catch (err: any) {
-                    message.error(`删除失败: ${err.message}`);
+                    if (isMountedRef.current) message.error(`删除失败: ${err.message}`);
+                } finally {
+                    finishMutation();
                 }
             },
         });
     };
 
-    const handleDownload = async (filePath: string) => {
+    const handleDownload = async (dataset: ExperimentData) => {
         try {
-            await openFileWithAuth(filePath);
+            const filename = dataset.data_name.toLowerCase().endsWith('.csv')
+                ? dataset.data_name
+                : `${dataset.data_name}.csv`;
+            await downloadFileWithAuth(dataset.file_path, filename);
         } catch (err: any) {
-            message.error(err.message || '下载失败');
+            if (isMountedRef.current) message.error(err.message || '下载失败');
         }
     };
 
@@ -128,7 +183,7 @@ const ExperimentDataView: React.FC = () => {
             return;
         }
 
-        setIsSubmitting(true);
+        if (!beginMutation()) return;
         const formData = new FormData();
         formData.append("file", file);
         formData.append("data_name", values.name.trim());
@@ -136,22 +191,38 @@ const ExperimentDataView: React.FC = () => {
 
         try {
             const newDataset = await apiClient.postFormData("/datasets", formData);
-            setDatasets((prev) => [newDataset, ...prev]);
+            if (!isMountedRef.current) return;
+            // A list request that started before this mutation does not contain
+            // the newly created row and must never overwrite the local commit.
+            datasetListRequestGate.current.invalidate();
+            setDatasets((prev) => [
+                newDataset,
+                ...prev.filter((dataset) => dataset.dataset_id !== newDataset.dataset_id),
+            ]);
             setIsUploadModalOpen(false);
             form.resetFields();
             setFileList([]);
-            message.success('上传成功');
+            const refreshResult = await fetchDatasets({
+                preserveExistingOnError: true,
+                showError: false,
+            });
+            if (!isMountedRef.current || refreshResult === "stale") return;
+            if (refreshResult === "applied") {
+                message.success('上传成功');
+            } else {
+                message.warning('上传成功，但列表刷新失败，请手动刷新页面');
+            }
         } catch (err: any) {
-            message.error(`上传失败: ${err.message}`);
+            if (isMountedRef.current) message.error(`上传失败: ${err.message}`);
         } finally {
-            setIsSubmitting(false);
+            finishMutation();
         }
     };
 
     const handleEdit = async (values: any) => {
         if (!editingData) return;
 
-        setIsSubmitting(true);
+        if (!beginMutation()) return;
         try {
             const updatedDataset = await apiClient.put(
                 `/datasets/${editingData.dataset_id}`,
@@ -160,6 +231,8 @@ const ExperimentDataView: React.FC = () => {
                     description: values.notes ? values.notes.trim() : "",
                 },
             );
+            if (!isMountedRef.current) return;
+            datasetListRequestGate.current.invalidate();
             setDatasets((prev) =>
                 prev.map((d) =>
                     d.dataset_id === updatedDataset.dataset_id ? updatedDataset : d,
@@ -169,9 +242,9 @@ const ExperimentDataView: React.FC = () => {
             setEditingData(null);
             message.success('保存成功');
         } catch (err: any) {
-            message.error(`保存失败: ${err.message}`);
+            if (isMountedRef.current) message.error(`保存失败: ${err.message}`);
         } finally {
-            setIsSubmitting(false);
+            finishMutation();
         }
     };
 
@@ -200,7 +273,7 @@ const ExperimentDataView: React.FC = () => {
             title: '上传时间',
             dataIndex: 'uploaded_at',
             key: 'uploaded_at',
-            render: (text: string) => new Date(text).toLocaleString(),
+            render: (text: string) => formatAdminDateTime(text),
         },
         {
             title: '操作',
@@ -211,12 +284,13 @@ const ExperimentDataView: React.FC = () => {
                         icon={<EditOutlined />}
                         onClick={() => openEditModal(record)}
                         type="link"
+                        disabled={isLoading || isSubmitting}
                         aria-label={`Edit ${record.data_name}`}
                         title={`Edit ${record.data_name}`}
                     />
                     <Button
                         icon={<DownloadOutlined />}
-                        onClick={() => handleDownload(record.file_path)}
+                        onClick={() => handleDownload(record)}
                         type="link"
                         aria-label={`Download ${record.data_name}`}
                         title={`Download ${record.data_name}`}
@@ -226,6 +300,7 @@ const ExperimentDataView: React.FC = () => {
                         danger
                         onClick={() => handleDelete(record.dataset_id)}
                         type="link"
+                        disabled={isLoading || isSubmitting}
                         aria-label={`Delete ${record.data_name}`}
                         title={`Delete ${record.data_name}`}
                     />
@@ -256,12 +331,17 @@ const ExperimentDataView: React.FC = () => {
 
     return (
         <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
                 <div>
-                    <Title level={3} style={{ marginBottom: 0 }}>实验数据管理</Title>
+                    <Title level={2} style={{ marginBottom: 0 }}>实验数据管理</Title>
                     <Text type="secondary">管理实验所需的基础数据集，支持上传、更新操作</Text>
                 </div>
-                <Button type="primary" icon={<PlusOutlined />} onClick={() => setIsUploadModalOpen(true)}>
+                <Button
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    onClick={() => setIsUploadModalOpen(true)}
+                    disabled={isLoading || isSubmitting}
+                >
                     新增数据
                 </Button>
             </div>
@@ -273,6 +353,7 @@ const ExperimentDataView: React.FC = () => {
                     rowKey="dataset_id"
                     loading={isLoading}
                     pagination={{ pageSize: 10 }}
+                    scroll={{ x: 700 }}
                 />
             </Card>
 
@@ -284,7 +365,7 @@ const ExperimentDataView: React.FC = () => {
                 confirmLoading={isSubmitting}
                 width={600}
             >
-                <Form form={form} layout="vertical" onFinish={handleUpload}>
+                <Form name="admin_dataset_upload" form={form} layout="vertical" onFinish={handleUpload}>
                     <Form.Item
                         name="name"
                         label="数据集名称"
@@ -305,7 +386,7 @@ const ExperimentDataView: React.FC = () => {
                     </Form.Item>
 
                     <Alert
-                        message="数据格式要求"
+                        title="数据格式要求"
                         description={
                             <div>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
@@ -335,7 +416,7 @@ const ExperimentDataView: React.FC = () => {
                 onOk={() => editForm.submit()}
                 confirmLoading={isSubmitting}
             >
-                <Form form={editForm} layout="vertical" onFinish={handleEdit}>
+                <Form name="admin_dataset_edit" form={editForm} layout="vertical" onFinish={handleEdit}>
                     <Form.Item
                         name="name"
                         label="数据集名称"

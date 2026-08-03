@@ -65,7 +65,7 @@ export const normalizeBaseModelSelection = (values: unknown) =>
 export const normalizeEnsembleModelSelection = (values: unknown) =>
   sortUniqueByKnownOrder(values, ENSEMBLE_MODEL_SELECTION_ORDER, ENSEMBLE_MODEL_SELECTION_ALIASES);
 
-export const BEST_MODEL_TO_BACKEND_MODEL_TYPE: Record<SelectedBestModel, string> = {
+export const BEST_MODEL_TO_BACKEND_MODEL_TYPE = {
   ma: "ma",
   exp: "es",
   arima: "arima",
@@ -73,6 +73,16 @@ export const BEST_MODEL_TO_BACKEND_MODEL_TYPE: Record<SelectedBestModel, string>
   ensemble_weighted: "weighted_avg",
   ensemble_boosting: "boosting",
   ensemble_stacking: "stacking",
+} as const satisfies Record<SelectedBestModel, string>;
+
+const BACKEND_MODEL_TYPE_TO_BEST_MODEL: Record<string, SelectedBestModel> = {
+  ma: "ma",
+  es: "exp",
+  arima: "arima",
+  lstm: "lstm",
+  weighted_avg: "ensemble_weighted",
+  boosting: "ensemble_boosting",
+  stacking: "ensemble_stacking",
 };
 
 const BEST_MODEL_TO_TRAINING_RESULT_PATH: Record<SelectedBestModel, string> = {
@@ -85,8 +95,15 @@ const BEST_MODEL_TO_TRAINING_RESULT_PATH: Record<SelectedBestModel, string> = {
   ensemble_stacking: "/model/stacking-ensemble/results",
 };
 
-export const getBestModelRetrainingPath = (selectedBestModel: SelectedBestModel): string =>
-  BEST_MODEL_TO_TRAINING_RESULT_PATH[selectedBestModel];
+export const getBestModelRetrainingPath = (
+  selectedBestModel: SelectedBestModel,
+  backendModelType?: string,
+): string => {
+  const retrainingModel = backendModelType
+    ? BACKEND_MODEL_TYPE_TO_BEST_MODEL[backendModelType] ?? selectedBestModel
+    : selectedBestModel;
+  return BEST_MODEL_TO_TRAINING_RESULT_PATH[retrainingModel];
+};
 
 export const isBaseBestModel = (
   selectedBestModel: SelectedBestModel,

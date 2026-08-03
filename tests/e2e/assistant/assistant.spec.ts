@@ -15,7 +15,6 @@ import {
   makeLetters,
   // Navigation
   openTopLevelPage,
-  openSubMenuPage,
   openClassStudentListModal,
   openEditPersonalInfoModal,
   openExperimentLogsPage,
@@ -38,7 +37,6 @@ import {
   getPasswordCard,
   tableRowByText,
   fillFormField,
-  fillReportRejectReason,
   fillReportReviewForm,
   // Stats & API
   getStatisticValue,
@@ -65,7 +63,6 @@ import {
   API,
   // Types
   type ManagedClassRecord,
-  type GradeSummaryRow,
   // Selectors
   CommonSelectors,
   ExperimentReportSelectors,
@@ -133,7 +130,7 @@ test.describe("@assistant 布局与导航", () => {
     await openPersonalInfoPage(page);
     await page.getByRole("menuitem", { name: "考核管理" }).click();
     await page.getByRole("menuitem", { name: "题库管理" }).click();
-    await expect(page.getByRole("heading", { level: 3, name: "题库管理" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "题库管理" })).toBeVisible();
 
     // Logout
     await logout(page);
@@ -206,16 +203,21 @@ test.describe("@assistant 实验报告", () => {
   test("导出功能", async ({ page }) => {
     await loginAsAssistant(page);
     await openExperimentReportsPage(page);
+    await expect(page.getByText("待评阅", { exact: true })).toBeVisible();
 
     // Export CSV
     await page.getByRole(ExperimentReportSelectors.exportCsvBtn.role, { name: ExperimentReportSelectors.exportCsvBtn.name }).click();
     await expectSuccessMessage(page, SuccessMessages.csvExported);
-    await expect(page.getByRole(ExperimentReportSelectors.downloadCsvLink.role, { name: ExperimentReportSelectors.downloadCsvLink.name })).toBeVisible();
+    const csvDownload = page.getByRole(ExperimentReportSelectors.downloadCsvLink.role, { name: ExperimentReportSelectors.downloadCsvLink.name });
+    await expect(csvDownload).toBeVisible();
+    await expect(csvDownload).toHaveAttribute("download", "实验报告导出.csv");
 
     // Export all reports
     await page.getByRole(ExperimentReportSelectors.exportAllBtn.role, { name: ExperimentReportSelectors.exportAllBtn.name }).click();
     await expectSuccessMessage(page, SuccessMessages.reportsExported);
-    await expect(page.getByRole(ExperimentReportSelectors.downloadReportLink.role, { name: ExperimentReportSelectors.downloadReportLink.name })).toBeVisible();
+    const archiveDownload = page.getByRole(ExperimentReportSelectors.downloadReportLink.role, { name: ExperimentReportSelectors.downloadReportLink.name });
+    await expect(archiveDownload).toBeVisible();
+    await expect(archiveDownload).toHaveAttribute("download", "当前有效实验报告.zip");
   });
 
   test("导出 CSV 失败提示", async ({ page }) => {
@@ -244,7 +246,7 @@ test.describe("@assistant 实验报告", () => {
     }
   });
 
-  test("导出所有报告失败提示", async ({ page }) => {
+  test("无有效报告 PDF 时禁用报告归档导出", async ({ page }) => {
     await loginAsAssistant(page);
     const { teacherToken, classRecord } = await createAssistantTempClass(page, "Assistant导出归档空班级", { withStudent: true });
 
@@ -257,10 +259,7 @@ test.describe("@assistant 实验报告", () => {
       expect((await reportsResponsePromise).ok()).toBeTruthy();
 
       const exportAllButton = page.getByRole(ExperimentReportSelectors.exportAllBtn.role, { name: ExperimentReportSelectors.exportAllBtn.name });
-      await expect(exportAllButton).toBeEnabled();
-      await exportAllButton.click();
-
-      await expectErrorMessage(page, "未找到该班级的有效报告");
+      await expect(exportAllButton).toBeDisabled();
     } finally {
       const deleteResponse = await deleteClassWithTeacherToken(page, BACKEND_ORIGIN, teacherToken, classRecord.class_id);
       expect([200, 404]).toContain(deleteResponse.status());
@@ -515,6 +514,18 @@ test.describe("@assistant 考核管理", () => {
       );
       await selectTopFilterOption(page, classRecord.class_name);
       expect((await detailPromise).ok()).toBeTruthy();
+
+      for (const title of [
+        GradeOverviewSelectors.averageScoreStat,
+        GradeOverviewSelectors.maxScoreStat,
+        GradeOverviewSelectors.minScoreStat,
+      ]) {
+        const emptyStatistic = page
+          .locator(CommonSelectors.statistic)
+          .filter({ has: page.locator(CommonSelectors.statisticTitle, { hasText: title }) })
+          .first();
+        await expect(emptyStatistic.locator(CommonSelectors.statisticValue)).toHaveText("—");
+      }
 
       await page.getByRole(GradeOverviewSelectors.exportBtn.role, { name: GradeOverviewSelectors.exportBtn.name }).click();
       await expectErrorMessage(page, "该班级未找到已加入的学生");
@@ -800,12 +811,12 @@ test.describe("@assistant 评阅边缘测试", () => {
     const reviewModal = await openReportReviewModal(reportRow);
     await reviewModal.getByPlaceholder(ExperimentReportSelectors.reportScoreInput.placeholder).fill("");
 
-    await expect(reviewModal.getByText("分数需在 0-100 之间")).toBeVisible();
+    await expect(reviewModal.getByText("填写实验成绩时必须同时填写报告得分")).toBeVisible();
     await expect(reviewModal.getByRole(ExperimentReportSelectors.saveReviewBtn.role, { name: ExperimentReportSelectors.saveReviewBtn.name })).toBeDisabled();
     await reviewModal.getByRole("button", { name: /取\s*消/ }).click();
   });
 
-  test("评阅驳回校验：未填写原因时禁用驳回", async ({ page }) => {
+  test("已评分报告不显示普通驳回动作", async ({ page }) => {
     await loginAsAssistant(page);
     await openExperimentReportsPage(page);
 
@@ -813,11 +824,12 @@ test.describe("@assistant 评阅边缘测试", () => {
     const reportRow = tableRowByText(page, "20240051");
     await expect(reportRow).toBeVisible();
     const reviewModal = await openReportReviewModal(reportRow);
-    const rejectButton = reviewModal.getByRole("button", { name: "驳回报告" });
-    await expect(rejectButton).toBeDisabled();
-
-    await fillReportRejectReason(reviewModal, "请补充实验说明");
-    await expect(rejectButton).toBeEnabled();
+    await expect(
+      reviewModal.getByRole(ExperimentReportSelectors.rejectAndRedoBtn.role, {
+        name: ExperimentReportSelectors.rejectAndRedoBtn.name,
+      }),
+    ).toHaveCount(0);
+    await expect(reviewModal.getByText("驳回报告", { exact: true })).toHaveCount(0);
     await reviewModal.getByRole("button", { name: /取\s*消/ }).click();
   });
 
@@ -872,7 +884,7 @@ test.describe("@assistant 评阅边缘测试", () => {
     await expect(tableRowByText(page, "20240051").getByText(ExperimentReportSelectors.statusGraded)).toBeVisible();
   });
 
-  test("驳回报告后显示已驳回状态与原因", async ({ page }) => {
+  test("已评分报告重新评阅后仍不能通过普通驳回撤销", async ({ page }) => {
     await loginAsAssistant(page);
     await openExperimentReportsPage(page);
 
@@ -880,17 +892,12 @@ test.describe("@assistant 评阅边缘测试", () => {
     const reportRow = tableRowByText(page, "20240051");
     await expect(reportRow).toBeVisible();
 
-    const rejectReason = `Assistant驳回-${Date.now().toString().slice(-6)}`;
     const reviewModal = await openReportReviewModal(reportRow);
-    await fillReportRejectReason(reviewModal, rejectReason);
-    await reviewModal.getByRole("button", { name: "驳回报告" }).click();
-
-    await expectSuccessMessage(page, "报告已驳回");
-    await expect(tableRowByText(page, "20240051").getByText(ExperimentReportSelectors.statusRejected)).toBeVisible();
-
-    const rejectedModal = await openReportReviewModal(tableRowByText(page, "20240051"));
-    await expect(rejectedModal.getByText("报告已驳回")).toBeVisible();
-    await expect(rejectedModal.getByText(rejectReason)).toBeVisible();
-    await rejectedModal.getByRole("button", { name: /关\s*闭/ }).click();
+    await expect(
+      reviewModal.getByRole(ExperimentReportSelectors.rejectAndRedoBtn.role, {
+        name: ExperimentReportSelectors.rejectAndRedoBtn.name,
+      }),
+    ).toHaveCount(0);
+    await reviewModal.getByRole("button", { name: /取\s*消/ }).click();
   });
 });

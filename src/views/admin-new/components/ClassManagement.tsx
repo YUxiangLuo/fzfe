@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
+    App as AntdApp,
     Table,
     Button,
     Modal,
     Input,
-    message,
     Card,
     Typography,
     Tabs,
@@ -18,11 +18,15 @@ import {
     TeamOutlined,
     UserOutlined
 } from "@ant-design/icons";
-import type { AcademicTerm, Class, Student, User } from "../types";
+import type { AcademicTerm, Class } from "../types";
 import { apiClient } from "../../../utils/apiClient";
+import { createLatestRequestGate } from "../utils/latestRequestGate";
 
 const { Title } = Typography;
 const { Search } = Input;
+
+const successTagStyle = { color: '#237804', background: '#f6ffed', borderColor: '#b7eb8f' };
+const assistantTagStyle = { color: '#006d75', background: '#e6fffb', borderColor: '#87e8de' };
 
 export const formatNullableClassText = (value: string | null | undefined): string => {
     const text = value?.trim();
@@ -41,45 +45,69 @@ export const matchesClassSearch = (classInfo: Pick<Class, 'class_name' | 'class_
 };
 
 const ClassManagement: React.FC = () => {
+    const { message } = AntdApp.useApp();
     const [terms, setTerms] = useState<AcademicTerm[]>([]);
     const [selectedTermId, setSelectedTermId] = useState<number | "all">("all");
     const [classes, setClasses] = useState<Class[]>([]);
     const [filteredClasses, setFilteredClasses] = useState<Class[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState("");
+    const termListRequestGate = useRef(createLatestRequestGate());
+    const classListRequestGate = useRef(createLatestRequestGate());
+    const classDetailsRequestGate = useRef(createLatestRequestGate());
+    const isMountedRef = useRef(true);
 
     const [detailsModalOpen, setDetailsModalOpen] = useState(false);
     const [selectedClass, setSelectedClass] = useState<Class | null>(null);
 
-    const fetchTerms = async () => {
-        try {
-            const data = await apiClient.get<AcademicTerm[]>("/academic-terms");
-            setTerms(data || []);
-        } catch (err: any) {
-            message.error(err.message || "获取学期数据失败");
-        }
-    };
-
-    const fetchClasses = async () => {
-        setIsLoading(true);
-        try {
-            const endpoint = selectedTermId === "all" ? "/classes" : `/classes?term_id=${selectedTermId}`;
-            const data = await apiClient.get(endpoint);
-            setClasses(data || []);
-            setFilteredClasses(data || []);
-        } catch (err: any) {
-            message.error(err.message || "获取班级数据失败");
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
     useEffect(() => {
-        fetchTerms();
+        isMountedRef.current = true;
+        const requestId = termListRequestGate.current.begin();
+        const fetchTerms = async () => {
+            try {
+                const data = await apiClient.get<AcademicTerm[]>("/academic-terms");
+                if (!isMountedRef.current || !termListRequestGate.current.isCurrent(requestId)) return;
+                setTerms(data || []);
+            } catch (err: any) {
+                if (!isMountedRef.current || !termListRequestGate.current.isCurrent(requestId)) return;
+                setTerms([]);
+                message.error(err.message || "获取学期数据失败");
+            }
+        };
+
+        void fetchTerms();
+        return () => {
+            isMountedRef.current = false;
+            termListRequestGate.current.invalidate();
+            classListRequestGate.current.invalidate();
+            classDetailsRequestGate.current.invalidate();
+        };
     }, []);
 
     useEffect(() => {
-        fetchClasses();
+        const requestId = classListRequestGate.current.begin();
+        const fetchClasses = async () => {
+            setIsLoading(true);
+            try {
+                const endpoint = selectedTermId === "all" ? "/classes" : `/classes?term_id=${selectedTermId}`;
+                const data = await apiClient.get<Class[]>(endpoint);
+                if (!isMountedRef.current || !classListRequestGate.current.isCurrent(requestId)) return;
+                setClasses(data || []);
+            } catch (err: any) {
+                if (!isMountedRef.current || !classListRequestGate.current.isCurrent(requestId)) return;
+                // Never leave rows from a previous term visible under a failed
+                // filter request: they would be mislabeled as the new scope.
+                setClasses([]);
+                message.error(err.message || "获取班级数据失败");
+            } finally {
+                if (isMountedRef.current && classListRequestGate.current.isCurrent(requestId)) {
+                    setIsLoading(false);
+                }
+            }
+        };
+
+        void fetchClasses();
+        return () => classListRequestGate.current.invalidate();
     }, [selectedTermId]);
 
     useEffect(() => {
@@ -87,13 +115,21 @@ const ClassManagement: React.FC = () => {
     }, [searchTerm, classes]);
 
     const handleViewDetails = async (classInfo: Class) => {
+        const requestId = classDetailsRequestGate.current.begin();
         try {
-            const details = await apiClient.get(`/classes/${classInfo.class_id}`);
+            const details = await apiClient.get<Class>(`/classes/${classInfo.class_id}`);
+            if (!isMountedRef.current || !classDetailsRequestGate.current.isCurrent(requestId)) return;
             setSelectedClass(details);
             setDetailsModalOpen(true);
         } catch (err: any) {
+            if (!isMountedRef.current || !classDetailsRequestGate.current.isCurrent(requestId)) return;
             message.error(err.message || "获取班级详情失败");
         }
+    };
+
+    const closeDetailsModal = () => {
+        classDetailsRequestGate.current.invalidate();
+        setDetailsModalOpen(false);
     };
 
     const columns = [
@@ -118,7 +154,7 @@ const ClassManagement: React.FC = () => {
             dataIndex: 'term_label',
             key: 'term_label',
             render: (value: string, record: Class) => (
-                <Tag color={record.is_current_term ? 'green' : 'default'}>{value}</Tag>
+                <Tag style={record.is_current_term ? successTagStyle : undefined}>{value}</Tag>
             ),
         },
         {
@@ -129,6 +165,7 @@ const ClassManagement: React.FC = () => {
                     icon={<EyeOutlined />}
                     size="small"
                     onClick={() => handleViewDetails(record)}
+                    aria-label={`查看班级详情：${record.class_name}（${formatNullableClassText(record.class_code)}）`}
                 >
                     查看班级详情
                 </Button>
@@ -145,14 +182,14 @@ const ClassManagement: React.FC = () => {
     const assistantColumns = [
         { title: '用户名', dataIndex: 'username', key: 'username' },
         { title: '姓名', dataIndex: 'full_name', key: 'full_name' },
-        { title: '角色', key: 'role', render: () => <Tag color="cyan">助教</Tag> },
+        { title: '角色', key: 'role', render: () => <Tag style={assistantTagStyle}>助教</Tag> },
     ];
 
     return (
         <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
                 <div>
-                    <Title level={3} style={{ marginBottom: 0 }}>班级管理</Title>
+                    <Title level={2} style={{ marginBottom: 0 }}>班级管理</Title>
                 </div>
             </div>
 
@@ -160,6 +197,7 @@ const ClassManagement: React.FC = () => {
                 <div style={{ marginBottom: 16 }}>
                     <Space wrap>
                         <Select
+                            aria-label="按学期筛选班级"
                             value={selectedTermId}
                             onChange={setSelectedTermId}
                             style={{ width: 220 }}
@@ -186,15 +224,16 @@ const ClassManagement: React.FC = () => {
                     rowKey="class_id"
                     loading={isLoading}
                     pagination={{ pageSize: 10 }}
+                    scroll={{ x: 760 }}
                 />
             </Card>
 
             <Modal
                 title={`班级详情 - ${selectedClass?.class_name || ''}`}
                 open={detailsModalOpen}
-                onCancel={() => setDetailsModalOpen(false)}
+                onCancel={closeDetailsModal}
                 footer={[
-                    <Button key="close" onClick={() => setDetailsModalOpen(false)}>
+                    <Button key="close" onClick={closeDetailsModal}>
                         关闭
                     </Button>
                 ]}
@@ -215,27 +254,43 @@ const ClassManagement: React.FC = () => {
                                 key: 'students',
                                 label: (<span><UserOutlined />学生列表</span>),
                                 children: (
-                                    <Table
-                                        dataSource={selectedClass.students || []}
-                                        columns={studentColumns}
-                                        rowKey="user_id"
-                                        pagination={{ pageSize: 5 }}
-                                        size="small"
-                                    />
+                                    <div
+                                        role="region"
+                                        aria-label="学生列表表格，可左右滚动"
+                                        tabIndex={0}
+                                        style={{ overflowX: 'auto' }}
+                                    >
+                                        <Table
+                                            dataSource={selectedClass.students || []}
+                                            columns={studentColumns}
+                                            rowKey="user_id"
+                                            pagination={{ pageSize: 5 }}
+                                            size="small"
+                                            style={{ minWidth: 560 }}
+                                        />
+                                    </div>
                                 )
                             },
                             {
                                 key: 'assistants',
                                 label: (<span><TeamOutlined />助教列表</span>),
                                 children: (
-                                    <Table
-                                        dataSource={selectedClass.assistants || []}
-                                        columns={assistantColumns}
-                                        rowKey="user_id"
-                                        pagination={{ pageSize: 5 }}
-                                        size="small"
-                                        locale={{ emptyText: '暂无助教' }}
-                                    />
+                                    <div
+                                        role="region"
+                                        aria-label="助教列表表格，可左右滚动"
+                                        tabIndex={0}
+                                        style={{ overflowX: 'auto' }}
+                                    >
+                                        <Table
+                                            dataSource={selectedClass.assistants || []}
+                                            columns={assistantColumns}
+                                            rowKey="user_id"
+                                            pagination={{ pageSize: 5 }}
+                                            size="small"
+                                            locale={{ emptyText: '暂无助教' }}
+                                            style={{ minWidth: 480 }}
+                                        />
+                                    </div>
                                 )
                             }
                         ]} />

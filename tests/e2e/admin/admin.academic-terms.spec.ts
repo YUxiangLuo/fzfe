@@ -33,6 +33,18 @@ test.describe("@admin @academic 学年学期管理", () => {
     try {
       await openTopLevelPage(page, "学年学期管理", "学年学期管理");
 
+      if (originalActiveTerm) {
+        const currentTermRow = tableRowByText(page, originalActiveTerm.term_label);
+        await expect(currentTermRow.getByRole("button", { name: "删除" })).toBeDisabled();
+        await currentTermRow.getByRole("button", { name: "编辑" }).click();
+        const editCurrentModal = await getVisibleModal(page, "编辑学期");
+        const currentSwitch = editCurrentModal.getByRole("switch", { name: "设为当前学期" });
+        await expect(currentSwitch).toBeChecked();
+        await expect(currentSwitch).toBeDisabled();
+        await expect(editCurrentModal).toContainText("当前学期不能直接取消");
+        await editCurrentModal.getByRole("button", { name: /取\s*消/ }).click();
+      }
+
       await page.getByRole("button", { name: "新增学期" }).click();
       const createModal = await getVisibleModal(page, "新增学期");
       await fillFormField(createModal, "学年", academicYear);
@@ -65,12 +77,16 @@ test.describe("@admin @academic 学年学期管理", () => {
       const activeTerms = (await listAcademicTermsWithToken(page, BACKEND_ORIGIN, adminToken))
         .filter((term) => term.is_active);
       expect(activeTerms).toHaveLength(1);
-      expect(activeTerms[0].term_id).toBe(createdTerm!.term_id);
+      const [activeTerm] = activeTerms;
+      if (!activeTerm) {
+        throw new Error("Expected the newly activated academic term to be returned");
+      }
+      expect(activeTerm.term_id).toBe(createdTerm!.term_id);
 
       if (originalActiveTerm) {
         await updateAcademicTermWithToken(page, BACKEND_ORIGIN, adminToken, originalActiveTerm.term_id, { is_active: true });
         await page.reload();
-        await expect(page.getByRole("heading", { name: "学年学期管理", level: 3 })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "学年学期管理", level: 2 })).toBeVisible();
       }
 
       await tableRowByText(page, `${academicYear} 第2学期`)

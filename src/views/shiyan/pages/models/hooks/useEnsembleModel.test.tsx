@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { render, waitFor } from '@testing-library/react';
 import type { RenderResult } from '@testing-library/react';
 import React from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 
 mock.restore();
 
@@ -31,8 +31,8 @@ const completedGuidedSession = () => ({
       eval_y_true: [100, 120],
       eval_predictions: [98, 121],
       prediction_points: [
-        { prediction: 98, std_dev: 4, uncertainty_source: 'empirical', calibration_source: 'internal_validation', interval_lower: 90.16, interval_upper: 105.84, interval_level: 0.95, interval_kind: 'normal_approximation' },
-        { prediction: 121, std_dev: 5, uncertainty_source: 'empirical', calibration_source: 'internal_validation', interval_lower: 111.2, interval_upper: 130.8, interval_level: 0.95, interval_kind: 'normal_approximation' },
+        { prediction: 98, std_dev: 4, uncertainty_source: 'empirical', calibration_source: 'internal_validation', interval_lower: 90.16, interval_upper: 105.84, interval_level: 0.95, interval_kind: 'normal_approximation', coverage_claim: 'none' },
+        { prediction: 121, std_dev: 5, uncertainty_source: 'empirical', calibration_source: 'internal_validation', interval_lower: 111.2, interval_upper: 130.8, interval_level: 0.95, interval_kind: 'normal_approximation', coverage_claim: 'none' },
       ],
       evaluate_months: ['2024-04', '2024-05'],
       metrics: { rmse: 2.1, mae: 1.7, r2: 0.95 },
@@ -53,8 +53,8 @@ const successfulGuidedResult = {
     eval_y_true: [100, 120],
     eval_predictions: [98, 121],
     prediction_points: [
-      { prediction: 98, std_dev: 4, uncertainty_source: 'empirical', calibration_source: 'internal_validation', interval_lower: 90.16, interval_upper: 105.84, interval_level: 0.95, interval_kind: 'normal_approximation' },
-      { prediction: 121, std_dev: 5, uncertainty_source: 'empirical', calibration_source: 'internal_validation', interval_lower: 111.2, interval_upper: 130.8, interval_level: 0.95, interval_kind: 'normal_approximation' },
+      { prediction: 98, std_dev: 4, uncertainty_source: 'empirical', calibration_source: 'internal_validation', interval_lower: 90.16, interval_upper: 105.84, interval_level: 0.95, interval_kind: 'normal_approximation', coverage_claim: 'none' },
+      { prediction: 121, std_dev: 5, uncertainty_source: 'empirical', calibration_source: 'internal_validation', interval_lower: 111.2, interval_upper: 130.8, interval_level: 0.95, interval_kind: 'normal_approximation', coverage_claim: 'none' },
     ],
     evaluate_months: ['2024-04', '2024-05'],
     metrics: { rmse: 2.1, mae: 1.7, r2: 0.95 },
@@ -275,6 +275,30 @@ describe('useEnsembleModel', () => {
     await waitFor(() => expect(view!.getByTestId('error').textContent).toBe('sync failed'));
 
     expect(view.getByTestId('results-ready').textContent).toBe('false');
+  });
+
+  it('does not persist a malformed ensemble response and shows an actionable error', async () => {
+    createGuidedTrainingSession.mockResolvedValueOnce({
+      ...completedGuidedSession(),
+      result: {
+        ...successfulGuidedResult,
+        results: {
+          ...successfulGuidedResult.results,
+          weights: [Number.NaN, 1],
+        },
+      },
+    });
+    const Component = await Harness();
+
+    view = render(
+      <MemoryRouter initialEntries={['/model/weighted-ensemble/results']}>
+        <Component />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(view!.getByTestId('error').textContent).toContain('有限数字'));
+    expect(view.getByTestId('results-ready').textContent).toBe('false');
+    expect(experimentValue.updateState).not.toHaveBeenCalled();
   });
 
   it('preserves the Boosting model chain and refitted stage coefficients', async () => {

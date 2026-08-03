@@ -5,9 +5,9 @@ const Intro: React.FC = () => {
   return (
     <div className="space-y-6">
       <div>
-        <h3 className="text-2xl font-bold text-gray-800 mb-3">ARIMA 法 - 方法步骤</h3>
+        <h3 className="text-2xl font-bold text-gray-800 mb-3">ARIMA 模型 - 方法步骤</h3>
         <p className="text-gray-600 text-base leading-relaxed">
-          ARIMA 法的一般步骤为:
+          ARIMA 模型的一般步骤为：
         </p>
       </div>
 
@@ -19,7 +19,7 @@ const Intro: React.FC = () => {
           <div className="flex-1 pt-1">
             <div className="flex items-center gap-2 mb-1">
               <CheckSquare className="w-5 h-5 text-blue-600" />
-              <p className="text-gray-800 font-medium"><strong>平稳性检验:</strong> 使用 ADF 单位根检验对原始数据进行平稳性检验。</p>
+              <p className="text-gray-800 font-medium"><strong>平稳性检验：</strong>使用 ADF 单位根检验评估原始数据反对单位根零假设的证据。</p>
             </div>
           </div>
         </div>
@@ -31,7 +31,7 @@ const Intro: React.FC = () => {
           <div className="flex-1 pt-1">
             <div className="flex items-center gap-2 mb-1">
               <GitCompare className="w-5 h-5 text-indigo-600" />
-              <p className="text-gray-800 font-medium"><strong>差分处理:</strong> 若当前检验未通过，尝试非季节差分，使序列更接近平稳，再重新检验。</p>
+              <p className="text-gray-800 font-medium"><strong>差分处理：</strong>若反对单位根的证据不足，可尝试非季节差分，使序列更接近平稳，再重新检验。</p>
             </div>
           </div>
         </div>
@@ -43,7 +43,7 @@ const Intro: React.FC = () => {
           <div className="flex-1 pt-1">
             <div className="flex items-center gap-2 mb-1">
               <Target className="w-5 h-5 text-purple-600" />
-              <p className="text-gray-800 font-medium"><strong>模型定阶:</strong> 教科书通常借助 ACF/PACF 与信息准则识别阶数；本系统在固定 d 下执行一次 AICc stepwise 搜索来选择 p、q。</p>
+              <p className="text-gray-800 font-medium"><strong>选择 p、q：</strong>教科书通常借助 ACF/PACF 与信息准则识别阶数；本系统在固定 d 下执行一次以 AICc 为目标的逐步搜索来选择 p、q。</p>
             </div>
           </div>
         </div>
@@ -55,7 +55,7 @@ const Intro: React.FC = () => {
           <div className="flex-1 pt-1">
             <div className="flex items-center gap-2 mb-1">
               <ClipboardCheck className="w-5 h-5 text-pink-600" />
-              <p className="text-gray-800 font-medium"><strong>参数估计与检查:</strong> 检查优胜模型收敛状态；必要时提高迭代上限重试，并用自由度修正的 Ljung–Box 检验记录残差白噪声诊断。</p>
+              <p className="text-gray-800 font-medium"><strong>参数估计与检查：</strong>检查胜出模型收敛状态；必要时提高迭代上限重试，并用自由度修正的 Ljung–Box 检验记录残差白噪声诊断。</p>
             </div>
           </div>
         </div>
@@ -67,16 +67,23 @@ const Intro: React.FC = () => {
           <div className="flex-1 pt-1">
             <div className="flex items-center gap-2 mb-1">
               <TrendingUp className="w-5 h-5 text-green-600" />
-              <p className="text-gray-800 font-medium"><strong>模型预测:</strong> 生成多步ARIMA预测，并将最终销量点预测按 max(0, ŷ) 截断。</p>
+              <p className="text-gray-800 font-medium"><strong>模型预测：</strong>生成多步 ARIMA 预测，并将最终销量点预测按 max(0, ŷ) 截断。</p>
             </div>
           </div>
         </div>
       </div>
 
+      <div className="p-5 bg-amber-50 rounded-lg border border-amber-200">
+        <h4 className="text-base font-semibold text-gray-800 mb-3">“移动平均”术语辨析</h4>
+        <p className="text-gray-700 leading-relaxed text-base">
+          本页 ARIMA 的 MA(q) 建模历史创新项（即模型的一步预测误差），不对最近 q 期观测值求算术平均。本系统另设的移动平均法才会先用最近 n 期观测值的算术平均预测下一期。两者不是同一种算法。
+        </p>
+      </div>
+
       <div className="p-5 bg-sky-50 rounded-lg border border-sky-200">
         <h4 className="text-base font-semibold text-gray-800 mb-3">本系统实现说明</h4>
         <p className="text-gray-700 leading-relaxed text-base">
-          ARIMA 的教科书流程通常结合平稳性检验、ACF/PACF、信息准则和残差诊断。本系统实现非季节 ARIMA：用户固定 d，系统按差分后有效样本量限制 p/q，并执行一次 AICc stepwise 搜索。stepwise 不穷举全部组合。优胜模型必须收敛；零创新的确定性随机游走/漂移边界会被明确标注。原始销量点预测按 max(0, ŷ) 截断；95%区间仍来自未截断的 ARIMA 分布。
+          ARIMA 的教科书流程通常结合平稳性检验、ACF/PACF、信息准则和残差诊断。本系统实现非季节 ARIMA：用户固定 d，系统按差分后有效样本量限制 p、q，并执行一次以 AICc 为目标的逐步搜索；逐步搜索不会穷举全部组合。除页面明确标注的零创新确定性边界案例外，胜出模型必须收敛；该边界案例只接受有限的确定性预测，不代表一般随机 ARIMA 已正常收敛。原始销量点预测按 max(0, ŷ) 截断；名义 95% 区间仍来自未截断的 ARIMA 分布。
         </p>
       </div>
     </div>
