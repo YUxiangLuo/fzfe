@@ -8,6 +8,14 @@ export interface ResultsProps {
   data: {
     weights: number[];
     model_names: string[];
+    weight_diagnostics?: {
+      residual_mse?: Record<string, number>;
+      raw_weights?: Record<string, number>;
+      reliability?: number;
+      equal_weight_rmse?: number;
+      selected_weight_rmse?: number;
+      best_member?: { model_name?: string; rmse?: number };
+    };
   } | null;
   isLoading: boolean;
   error: string | null;
@@ -33,9 +41,11 @@ const Results: React.FC<ResultsProps> = ({
   const modelIdToName: Record<string, string> = {
     ma: '移动平均法',
     es: '指数平滑法',
-    arima: 'ARIMA模型',
-    lstm: 'LSTM模型',
+    arima: 'ARIMA 模型',
+    lstm: 'LSTM 模型',
   };
+  const getModelLabel = (id: string) =>
+    modelIdToName[id] ?? '未识别的基础模型';
 
   const guidedPanel = (
     <GuidedTrainingPanel
@@ -59,7 +69,7 @@ const Results: React.FC<ResultsProps> = ({
   }
 
   const chartData = data.model_names.map((id, index) => ({
-    name: modelIdToName[id] ?? id,
+    name: getModelLabel(id),
     value: data.weights?.[index] ?? 0,
   }));
 
@@ -103,7 +113,7 @@ const Results: React.FC<ResultsProps> = ({
                 {data.model_names?.map((id, index) => (
                   <tr key={id} className="hover:bg-purple-50 transition-colors">
                     <td className="px-6 py-4 whitespace-nowrap text-base text-gray-800 font-medium">
-                      {modelIdToName[id] ?? id}
+                      {getModelLabel(id)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-base text-center text-purple-600 font-bold">
                       {(data.weights?.[index] != null ? data.weights[index] * 100 : 0).toFixed(2)}%
@@ -123,9 +133,54 @@ const Results: React.FC<ResultsProps> = ({
 
       <div className="p-5 bg-purple-50 rounded-lg border border-purple-200">
         <p className="text-gray-700 text-base leading-relaxed">
-          上图表展示各成员的固定权重。系统先按时间顺序内部验证段的残差MSE倒数计算候选权重，再根据验证点数向等权组合收缩；验证证据越少，收缩越强。因此高权重表示该成员在这段内部验证中相对较好，不代表它在独立评估或未来一定最好。
+          以上结果展示各成员的固定权重。系统先按内部时间选择段的残差 MSE 倒数计算候选权重，再根据选择样本数向等权组合收缩；选择证据越少，收缩越强。因此高权重只表示该成员在这段内部选择中相对较好，不代表它在统一评估区间或未来一定最好。
         </p>
       </div>
+
+      {data.weight_diagnostics && (
+        <div className="rounded-lg border border-slate-200 bg-white p-5">
+          <h4 className="text-lg font-semibold text-slate-900">权重选择诊断</h4>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded bg-slate-50 p-3">
+              <div className="text-xs text-slate-500">样本可靠度系数 ρ</div>
+              <div className="mt-1 font-mono text-lg">
+                {typeof data.weight_diagnostics.reliability === 'number'
+                  ? data.weight_diagnostics.reliability.toFixed(3)
+                  : '—'}
+              </div>
+            </div>
+            <div className="rounded bg-slate-50 p-3">
+              <div className="text-xs text-slate-500">等权组合内部选择段 RMSE</div>
+              <div className="mt-1 font-mono text-lg">
+                {typeof data.weight_diagnostics.equal_weight_rmse === 'number'
+                  ? data.weight_diagnostics.equal_weight_rmse.toFixed(3)
+                  : '—'}
+              </div>
+            </div>
+            <div className="rounded bg-slate-50 p-3">
+              <div className="text-xs text-slate-500">收缩权重内部选择段 RMSE</div>
+              <div className="mt-1 font-mono text-lg">
+                {typeof data.weight_diagnostics.selected_weight_rmse === 'number'
+                  ? data.weight_diagnostics.selected_weight_rmse.toFixed(3)
+                  : '—'}
+              </div>
+            </div>
+            <div className="rounded bg-slate-50 p-3">
+              <div className="text-xs text-slate-500">选择段最佳单成员</div>
+              <div className="mt-1 text-sm font-semibold">
+                {data.weight_diagnostics.best_member?.model_name
+                  ? `${getModelLabel(data.weight_diagnostics.best_member.model_name)}；RMSE ${
+                    data.weight_diagnostics.best_member.rmse?.toFixed(3) ?? '—'
+                  }`
+                  : '—'}
+              </div>
+            </div>
+          </div>
+          <p className="mt-3 text-xs leading-5 text-slate-500">
+            以上均来自内部选择段，只用于解释权重如何选出；ρ 越接近 1，候选权重向等权组合收缩得越少。选择后校准段另行估计经验范围，统一评估区间不参与权重或校准。
+          </p>
+        </div>
+      )}
     </div>
   );
 };

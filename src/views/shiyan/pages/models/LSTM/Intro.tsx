@@ -5,9 +5,9 @@ const Intro: React.FC = () => {
   return (
     <div className="space-y-6">
       <div>
-        <h3 className="text-2xl font-bold text-gray-800 mb-3">LSTM 法 - 方法步骤</h3>
+        <h3 className="text-2xl font-bold text-gray-800 mb-3">LSTM 模型 - 方法步骤</h3>
         <p className="text-gray-600 text-base leading-relaxed">
-          LSTM 法的一般步骤为:
+          LSTM 模型的一般步骤为：
         </p>
       </div>
 
@@ -19,7 +19,7 @@ const Intro: React.FC = () => {
           <div className="flex-1 pt-1">
             <div className="flex items-center gap-2 mb-1">
               <Database className="w-5 h-5 text-blue-600" />
-              <p className="text-gray-800 font-medium">只用训练区间拟合数值缩放器和类别 One-Hot 编码器，再构造历史窗口与多步销量标签。</p>
+              <p className="text-gray-800 font-medium">只用训练区间拟合数值缩放器，并对类别字段做独热编码，再构造历史窗口与多步销量标签。</p>
             </div>
           </div>
         </div>
@@ -31,7 +31,7 @@ const Intro: React.FC = () => {
           <div className="flex-1 pt-1">
             <div className="flex items-center gap-2 mb-1">
               <Cpu className="w-5 h-5 text-purple-600" />
-              <p className="text-gray-800 font-medium">按参数预算构建单层 LSTM 与直接多步 Dense 输出头。标准模式用时间顺序验证 loss 早停选轮数，再在全部窗口重拟合。</p>
+              <p className="text-gray-800 font-medium">按参数预算构建单层 LSTM 与直接多步全连接输出层。标准模式根据时间顺序验证损失执行早停并选择轮数，再在全部窗口重拟合。</p>
             </div>
           </div>
         </div>
@@ -52,7 +52,7 @@ const Intro: React.FC = () => {
       <div className="p-5 bg-sky-50 rounded-lg border border-sky-200">
         <h4 className="text-base font-semibold text-gray-800 mb-3">本系统实现说明</h4>
         <p className="text-gray-700 leading-relaxed text-base">
-          教科书重点是 LSTM 单元的门控机制；层数、容量和训练轮数属于工程选择。本系统根据训练长度、预测跨度和编码后特征数动态推导 look-back、隐藏单元、批大小与最大轮数。标准数据量使用带 horizon 隔离的时间验证；过小数据进入明确标注的教学演示模式。模型不会读取未来特征轨迹，也不会自动退回递归单步预测。
+          教科书重点是 LSTM 单元的门控机制；层数、容量和训练轮数属于工程选择。本系统根据训练长度、预测跨度和编码后特征数动态推导回看窗口、隐藏单元、批大小与最大轮数。标准训练模式使用按预测跨度隔离相邻标签的时间验证；监督窗口不足时进入明确标注的教学演示模式。循环计算发生在输入的历史回看窗口内；预测跨度由全连接输出层一次生成，不会逐期把预测值滚回输入。模型不会读取未来特征轨迹。
         </p>
       </div>
     </div>

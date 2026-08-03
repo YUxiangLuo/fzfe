@@ -5,7 +5,7 @@ import { resolve } from "path";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import type { RenderResult } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 
 mock.restore();
 
@@ -90,6 +90,9 @@ describe("EnsembleModelSelection", () => {
     view = await renderEnsembleSelection();
 
     expect(view.getByText("请完成您选择的融合模型")).toBeDefined();
+    expect(
+      view.getByRole("button", { name: "进入加权平均融合" }),
+    ).toBeDefined();
     expect(
       view.queryByRole("button", { name: "暂不训练融合模型，直接评估" }),
     ).toBeNull();

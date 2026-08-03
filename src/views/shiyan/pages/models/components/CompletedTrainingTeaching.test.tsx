@@ -1,7 +1,6 @@
 /// <reference lib="dom" />
 /// <reference types="bun-types" />
 
-import React from 'react';
 import { afterEach, describe, expect, it, mock } from 'bun:test';
 import { cleanup, render, within } from '@testing-library/react';
 import MovingAverageResults from '../MovingAverage/Results';
@@ -68,5 +67,28 @@ describe('completed base-model training teaching records', () => {
       expect(scoped.getByText('保留最终模型与教学记录。')).toBeDefined();
       view.unmount();
     }
+  });
+
+  it('shows the complete ARIMA specification and explains a deterministic boundary', () => {
+    const view = render(
+      <ARIMAAutoParams
+        {...sharedProps}
+        view="params"
+        data={{
+          ...data,
+          order: { p: 0, d: 1, q: 0 },
+          modelSpec: { withIntercept: true, trend: null },
+          convergenceBoundaryCase: true,
+        }}
+        guidedSession={sessionFor('arima')}
+        onShowInformationCriteriaInfo={mock(() => {})}
+      />,
+    );
+
+    expect(view.getByText('本次选定阶数')).toBeDefined();
+    expect(view.getByText(/包含差分方程常数项（对应原序列线性漂移）/)).toBeDefined();
+    expect(view.getByText(/未单独指定（由截距设置决定）/)).toBeDefined();
+    expect(view.getByText('确定性拟合边界')).toBeDefined();
+    expect(view.getByText(/不要把它解释为一般随机 ARIMA 已正常收敛/)).toBeDefined();
   });
 });

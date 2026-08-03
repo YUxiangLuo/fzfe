@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import PredictionResultsTable from '../components/PredictionResultsTable';
 import PredictionChart from '../components/PredictionChart';
+import OuterSelectionAssessmentNote from '../components/OuterSelectionAssessmentNote';
 
 export interface PredictionComparisonProps {
   data: {
@@ -34,6 +35,8 @@ const PredictionComparison: React.FC<PredictionComparisonProps> = ({ data }) => 
           </button>
         </div>
       </div>
+
+      <OuterSelectionAssessmentNote />
 
       {viewMode === 'table' ? (
         <PredictionResultsTable

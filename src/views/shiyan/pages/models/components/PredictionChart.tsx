@@ -20,9 +20,13 @@ interface Prediction {
 
 interface PredictionChartProps {
   data: Prediction[];
+  intervalLabel?: string;
 }
 
-const PredictionChart: React.FC<PredictionChartProps> = ({ data }) => {
+const PredictionChart: React.FC<PredictionChartProps> = ({
+  data,
+  intervalLabel = '经验残差或正态近似回退范围',
+}) => {
   const hasPredictionInterval = data.some((point) => (
     typeof point.intervalLower === 'number'
     && Number.isFinite(point.intervalLower)
@@ -32,7 +36,7 @@ const PredictionChart: React.FC<PredictionChartProps> = ({ data }) => {
 
   return (
     <div style={{ width: '100%', height: 400 }}>
-      <ResponsiveContainer>
+      <ResponsiveContainer width="100%" height={400} minWidth={0}>
         <LineChart
           data={data}
           margin={{
@@ -47,13 +51,13 @@ const PredictionChart: React.FC<PredictionChartProps> = ({ data }) => {
           <YAxis />
           <Tooltip />
           <Legend />
-          <Line strokeWidth={4} type="monotone" dataKey="actual" name="真实值" stroke="#8884d8" activeDot={{ r: 8 }} />
+          <Line strokeWidth={4} type="monotone" dataKey="actual" name="实际值" stroke="#8884d8" activeDot={{ r: 8 }} />
           <Line strokeWidth={4} type="monotone" dataKey="predicted" name="预测值" stroke="#82ca9d" />
           {hasPredictionInterval && (
-            <Line strokeWidth={2} strokeDasharray="6 4" dot={false} type="monotone" dataKey="intervalUpper" name="95%范围上界" stroke="#0ea5e9" />
+            <Line strokeWidth={2} strokeDasharray="6 4" dot={false} type="monotone" dataKey="intervalUpper" name={`${intervalLabel} · 上界`} stroke="#0ea5e9" />
           )}
           {hasPredictionInterval && (
-            <Line strokeWidth={2} strokeDasharray="6 4" dot={false} type="monotone" dataKey="intervalLower" name="95%范围下界" stroke="#0ea5e9" />
+            <Line strokeWidth={2} strokeDasharray="6 4" dot={false} type="monotone" dataKey="intervalLower" name={`${intervalLabel} · 下界`} stroke="#0ea5e9" />
           )}
         </LineChart>
       </ResponsiveContainer>

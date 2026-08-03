@@ -31,7 +31,7 @@ export const useAllModelMetrics = (): ModelMetricsRow[] => {
     }
     if (state.arima_completed) {
       data.push({
-        model: 'ARIMA模型',
+        model: 'ARIMA 模型',
         rmse: state.arima_metrics_rmse,
         mae: state.arima_metrics_mae,
         r2: state.arima_metrics_r2,
@@ -39,7 +39,7 @@ export const useAllModelMetrics = (): ModelMetricsRow[] => {
     }
     if (state.lstm_completed) {
       data.push({
-        model: 'LSTM模型',
+        model: 'LSTM 模型',
         rmse: state.lstm_metrics_rmse,
         mae: state.lstm_metrics_mae,
         r2: state.lstm_metrics_r2,
@@ -55,7 +55,7 @@ export const useAllModelMetrics = (): ModelMetricsRow[] => {
     }
     if (state.ensemble_boosting_completed) {
       data.push({
-        model: 'Boosting融合模型',
+        model: 'Boosting 融合模型',
         rmse: state.ensemble_boosting_metrics_rmse,
         mae: state.ensemble_boosting_metrics_mae,
         r2: state.ensemble_boosting_metrics_r2,
@@ -63,7 +63,7 @@ export const useAllModelMetrics = (): ModelMetricsRow[] => {
     }
     if (state.ensemble_stacking_completed) {
       data.push({
-        model: 'Stacking融合模型',
+        model: 'Stacking 融合模型',
         rmse: state.ensemble_stacking_metrics_rmse,
         mae: state.ensemble_stacking_metrics_mae,
         r2: state.ensemble_stacking_metrics_r2,

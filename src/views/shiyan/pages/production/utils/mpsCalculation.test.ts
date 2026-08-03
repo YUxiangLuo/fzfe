@@ -1,31 +1,39 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, it } from "bun:test";
-import { validatePredictions } from "./predictionValidator";
+import { summarizeFallbackUncertainty, validatePredictions } from "./predictionValidator";
 import { calculateSafetyStock } from "./productionCapacityHelper";
 
 const calibration = { calibration_mean_error: 2, calibration_count: 12 } as const;
+const empiricalInterval = {
+  interval_lower: 900,
+  interval_upper: 1200,
+  interval_level: 0.95,
+  interval_kind: "empirical_residual_quantile",
+  coverage_claim: "none",
+} as const;
 
 describe("MPS Calculation Utils", () => {
   describe("validatePredictions", () => {
     it("validates normal predictions", () => {
       const predictions = [
-        { prediction: 1000, std_dev: 50, upper_error_p99: 120, uncertainty_source: "empirical", ...calibration },
-        { prediction: 1100, std_dev: 55, upper_error_p99: 130, uncertainty_source: "empirical", ...calibration },
+        { prediction: 1000, std_dev: 50, upper_error_p99: 120, uncertainty_source: "empirical", ...calibration, ...empiricalInterval },
+        { prediction: 1100, std_dev: 55, upper_error_p99: 130, uncertainty_source: "empirical", ...calibration, ...empiricalInterval },
       ];
       const result = validatePredictions(predictions);
       expect(result.validatedData).toHaveLength(2);
-      expect(result.hasModifications).toBe(false);
+      expect(result.allWarnings).toEqual([]);
+      expect(result.validatedData[0]).toMatchObject(empiricalInterval);
     });
 
     it("fixes negative predictions", () => {
       const predictions = [
-        { prediction: -100, std_dev: 50, upper_error_p99: 120, uncertainty_source: "empirical", ...calibration },
-        { prediction: 1100, std_dev: 55, upper_error_p99: 130, uncertainty_source: "empirical", ...calibration },
+        { prediction: -100, std_dev: 50, upper_error_p99: 120, uncertainty_source: "empirical", ...calibration, ...empiricalInterval },
+        { prediction: 1100, std_dev: 55, upper_error_p99: 130, uncertainty_source: "empirical", ...calibration, ...empiricalInterval },
       ];
       const result = validatePredictions(predictions);
       expect(result.validatedData[0]?.prediction).toBe(0);
-      expect(result.hasModifications).toBe(true);
+      expect(result.allWarnings.join(' ')).toContain('为负数');
     });
 
     it("rejects invalid predictions instead of replacing them with zero", () => {
@@ -60,13 +68,21 @@ describe("MPS Calculation Utils", () => {
         uncertainty_reason: "样本不足",
         calibration_mean_error: null,
         calibration_count: null,
+        interval_lower: 840,
+        interval_upper: 1160,
+        interval_level: 0.95,
+        interval_kind: "fallback_normal_approximation",
+        coverage_claim: "none",
       }]);
 
       expect(result.validatedData[0]).toMatchObject({
         uncertainty_source: "fallback",
         uncertainty_reason: "样本不足",
       });
-      expect(result.allWarnings.join(" ")).toContain("安全库存应结合业务经验复核");
+      // The student-facing message is owned by ProductionForecastAssumptionNote,
+      // which reads the preserved points through summarizeFallbackUncertainty.
+      expect(summarizeFallbackUncertainty(result.validatedData).fallbackCount).toBe(1);
+      expect(result.allWarnings).toEqual([]);
     });
 
     it("rejects missing, partial, or invalid bias diagnostics", () => {
@@ -74,7 +90,8 @@ describe("MPS Calculation Utils", () => {
         prediction: 1000,
         std_dev: 50,
         upper_error_p99: 120,
-        uncertainty_source: "empirical",
+        uncertainty_source: "empirical" as const,
+        ...empiricalInterval,
       };
       expect(() => validatePredictions([base])).toThrow("偏差诊断");
       expect(() => validatePredictions([{
@@ -87,6 +104,116 @@ describe("MPS Calculation Utils", () => {
         calibration_mean_error: Number.NaN,
         calibration_count: 3,
       }])).toThrow("偏差诊断");
+    });
+
+    it("accepts a complete legacy core outside historical-read mode", () => {
+      const base = {
+        prediction: 1000,
+        std_dev: 50,
+        upper_error_p99: 120,
+        uncertainty_source: "empirical" as const,
+        ...calibration,
+      };
+
+      const result = validatePredictions([base]);
+      expect(result.validatedData).toEqual([base]);
+      expect(result.validatedData[0]).not.toHaveProperty("interval_lower");
+      expect(result.allWarnings.join(" ")).toContain("旧版生产预测");
+    });
+
+    it("still surfaces a legacy prediction in historical-read mode", () => {
+      const base = {
+        prediction: 1000,
+        std_dev: 50,
+        upper_error_p99: 120,
+        uncertainty_source: "empirical" as const,
+        ...calibration,
+      };
+
+      const result = validatePredictions([base], { allowHistoricalMinimalV1: true });
+      expect(result.validatedData[0]).toEqual(base);
+      expect(result.validatedData[0]).not.toHaveProperty("interval_lower");
+      expect(result.allWarnings.join(" ")).toContain("旧版生产预测");
+      expect(result.allWarnings.join(" ")).toContain("预测区间不可用");
+    });
+
+    it("accepts minimal v1 only in explicit historical-read mode", () => {
+      const historical = {
+        prediction: 1000,
+        std_dev: 50,
+        legacy_note: "old sql",
+      };
+
+      expect(() => validatePredictions([historical])).toThrow("upper_error_p99");
+      const result = validatePredictions([historical], {
+        allowHistoricalMinimalV1: true,
+      });
+      expect(result.validatedData[0]).toEqual(historical);
+      expect(result.validatedData[0]).not.toHaveProperty("interval_lower");
+      expect(result.allWarnings.join(" ")).toContain("预测区间不可用");
+    });
+
+    it("rejects partial, malformed, or semantically inconsistent intervals", () => {
+      const base = {
+        prediction: 1000,
+        std_dev: 50,
+        upper_error_p99: 120,
+        uncertainty_source: "empirical",
+        ...calibration,
+      };
+      expect(() => validatePredictions([{
+        ...base,
+        interval_lower: 900,
+      }])).toThrow("区间元数据不完整");
+      expect(() => validatePredictions([{
+        ...base,
+        ...empiricalInterval,
+        interval_lower: 1300,
+      }])).toThrow("区间元数据");
+      expect(() => validatePredictions([{
+        ...base,
+        ...empiricalInterval,
+        interval_kind: "invented_kind",
+      }])).toThrow("区间元数据");
+      expect(() => validatePredictions([{
+        ...base,
+        ...empiricalInterval,
+        coverage_claim: "model_nominal",
+      }])).toThrow("区间元数据");
+    });
+
+    it("does not mistake an incomplete legacy payload for a valid v1 prediction", () => {
+      expect(() => validatePredictions([{
+        prediction: 1000,
+        std_dev: 50,
+        upper_error_p99: 120,
+        uncertainty_source: "empirical",
+        calibration_mean_error: 2,
+      }])).toThrow("偏差诊断");
+    });
+
+    it("rejects partial or mixed interval versions even in historical-read mode", () => {
+      expect(() => validatePredictions([{
+        prediction: 1000,
+        std_dev: 50,
+        interval_lower: 900,
+      }], {
+        allowHistoricalMinimalV1: true,
+      })).toThrow("区间元数据不完整");
+
+      expect(() => validatePredictions([
+        { prediction: 1000, std_dev: 50 },
+        {
+          prediction: 1100,
+          std_dev: 55,
+          upper_error_p99: 130,
+          uncertainty_source: "empirical",
+          ...calibration,
+          ...empiricalInterval,
+        },
+      ], {
+        allowHistoricalMinimalV1: true,
+      })).toThrow("不能混用");
     });
   });
 

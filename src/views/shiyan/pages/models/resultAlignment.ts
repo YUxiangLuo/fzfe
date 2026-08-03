@@ -10,6 +10,11 @@ export interface PredictionRow {
   intervalUpper?: number | null;
   intervalLevel?: number | null;
   intervalKind?: string | null;
+  coverageClaim?: 'model_nominal' | 'none' | null;
+  upperErrorP99?: number | null;
+  calibrationMeanError?: number | null;
+  calibrationCount?: number | null;
+  biasDiagnosticSource?: string | null;
 }
 
 export interface ModelMetrics {
@@ -22,6 +27,16 @@ export interface ArimaOrder {
   p: number;
   d: number;
   q: number;
+}
+
+export interface ArimaModelSpec {
+  withIntercept: boolean;
+  trend: string | null;
+}
+
+export interface ArimaSearchMetadata {
+  modelSpec?: ArimaModelSpec;
+  convergenceBoundaryCase: boolean;
 }
 
 const isFiniteNumber = (value: unknown): value is number => {
@@ -54,6 +69,11 @@ interface ParsedPredictionPoint {
   intervalUpper: number | null;
   intervalLevel: number | null;
   intervalKind: string | null;
+  coverageClaim: 'model_nominal' | 'none' | null;
+  upperErrorP99: number | null;
+  calibrationMeanError: number | null;
+  calibrationCount: number | null;
+  biasDiagnosticSource: string | null;
 }
 
 const parsePredictionPoints = (value: unknown, expectedLength: number): ParsedPredictionPoint[] | null => {
@@ -73,21 +93,7 @@ const parsePredictionPoints = (value: unknown, expectedLength: number): ParsedPr
       throw new Error(`预测点第 ${index + 1} 项的不确定性来源无效`);
     }
 
-    const hasInterval = [
-      item.interval_lower,
-      item.interval_upper,
-      item.interval_level,
-      item.interval_kind,
-    ].some((field) => field !== undefined);
-    if (hasInterval && (
-      !isFiniteNumber(item.interval_lower)
-      || !isFiniteNumber(item.interval_upper)
-      || item.interval_lower > item.interval_upper
-      || !isFiniteNumber(item.interval_level)
-      || Math.abs(item.interval_level - 0.95) > 1e-9
-      || typeof item.interval_kind !== 'string'
-      || item.interval_kind.length === 0
-    )) {
+    if (!hasValidPredictionInterval(item)) {
       throw new Error(`预测点第 ${index + 1} 项的预测区间无效`);
     }
     if (item.uncertainty_reason !== undefined && typeof item.uncertainty_reason !== 'string') {
@@ -98,6 +104,30 @@ const parsePredictionPoints = (value: unknown, expectedLength: number): ParsedPr
     )) {
       throw new Error(`预测点第 ${index + 1} 项的校准数据来源无效`);
     }
+    if (item.upper_error_p99 !== undefined && (
+      !isFiniteNumber(item.upper_error_p99) || item.upper_error_p99 < 0
+    )) {
+      throw new Error(`预测点第 ${index + 1} 项的单侧 P99 压力偏移无效`);
+    }
+    const hasCalibrationMeanError = item.calibration_mean_error !== undefined;
+    const hasCalibrationCount = item.calibration_count !== undefined;
+    if (hasCalibrationMeanError || hasCalibrationCount) {
+      const bothNull = item.calibration_mean_error === null && item.calibration_count === null;
+      const bothValid = (
+        isFiniteNumber(item.calibration_mean_error)
+        && typeof item.calibration_count === 'number'
+        && Number.isInteger(item.calibration_count)
+        && item.calibration_count > 0
+      );
+      if (!bothNull && !bothValid) {
+        throw new Error(`预测点第 ${index + 1} 项的校准偏差与样本数必须同时有效或同时为空`);
+      }
+    }
+    if (item.bias_diagnostic_source !== undefined && item.bias_diagnostic_source !== null && (
+      typeof item.bias_diagnostic_source !== 'string' || item.bias_diagnostic_source.length === 0
+    )) {
+      throw new Error(`预测点第 ${index + 1} 项的偏差诊断来源无效`);
+    }
 
     return {
       prediction: item.prediction,
@@ -105,10 +135,21 @@ const parsePredictionPoints = (value: unknown, expectedLength: number): ParsedPr
       uncertaintySource: item.uncertainty_source as ParsedPredictionPoint['uncertaintySource'],
       uncertaintyReason: typeof item.uncertainty_reason === 'string' ? item.uncertainty_reason : null,
       calibrationSource: typeof item.calibration_source === 'string' ? item.calibration_source : null,
-      intervalLower: hasInterval ? item.interval_lower as number : null,
-      intervalUpper: hasInterval ? item.interval_upper as number : null,
-      intervalLevel: hasInterval ? item.interval_level as number : null,
-      intervalKind: hasInterval ? item.interval_kind as string : null,
+      intervalLower: item.interval_lower,
+      intervalUpper: item.interval_upper,
+      intervalLevel: item.interval_level,
+      intervalKind: item.interval_kind,
+      coverageClaim: item.coverage_claim,
+      upperErrorP99: isFiniteNumber(item.upper_error_p99) ? item.upper_error_p99 : null,
+      calibrationMeanError: isFiniteNumber(item.calibration_mean_error)
+        ? item.calibration_mean_error
+        : null,
+      calibrationCount: typeof item.calibration_count === 'number'
+        ? item.calibration_count
+        : null,
+      biasDiagnosticSource: typeof item.bias_diagnostic_source === 'string'
+        ? item.bias_diagnostic_source
+        : null,
     };
   });
 };
@@ -128,16 +169,48 @@ export const parseModelMetrics = (value: unknown): ModelMetrics => {
 
 export const parseArimaOrder = (value: unknown): ArimaOrder => {
   if (!isRecord(value)) {
-    throw new Error('ARIMA 最优阶数格式无效');
+    throw new Error('ARIMA 阶数格式无效');
   }
 
   const isValidOrder = (order: unknown): order is number =>
     typeof order === 'number' && Number.isInteger(order) && order >= 0;
   if (!isValidOrder(value.p) || !isValidOrder(value.d) || !isValidOrder(value.q)) {
-    throw new Error('ARIMA 最优阶数必须是非负整数');
+    throw new Error('ARIMA 阶数必须是非负整数');
   }
 
   return { p: value.p, d: value.d, q: value.q };
+};
+
+/**
+ * Reads optional ARIMA diagnostics without making completed sessions from an
+ * older backend unreadable. Invalid optional model specifications are omitted;
+ * the deterministic-boundary flag remains fail-closed unless explicitly true.
+ */
+export const parseArimaSearchMetadata = (
+  searchSummaryValue: unknown,
+  metricsValue: unknown,
+): ArimaSearchMetadata => {
+  const searchSummary = isRecord(searchSummaryValue) ? searchSummaryValue : null;
+  const metrics = isRecord(metricsValue) ? metricsValue : null;
+  const rawModelSpec = isRecord(searchSummary?.model_spec)
+    ? searchSummary.model_spec
+    : null;
+  const hasValidTrend = rawModelSpec?.trend === null
+    || typeof rawModelSpec?.trend === 'string';
+  const modelSpec = rawModelSpec
+    && typeof rawModelSpec.with_intercept === 'boolean'
+    && hasValidTrend
+    ? {
+      withIntercept: rawModelSpec.with_intercept,
+      trend: rawModelSpec.trend as string | null,
+    }
+    : undefined;
+
+  return {
+    ...(modelSpec ? { modelSpec } : {}),
+    convergenceBoundaryCase: searchSummary?.convergence_boundary_case === true
+      || metrics?.convergence_boundary_case === true,
+  };
 };
 
 export const alignPredictionRows = ({
@@ -192,9 +265,15 @@ export const alignPredictionRows = ({
         intervalUpper: predictionPoint.intervalUpper,
         intervalLevel: predictionPoint.intervalLevel,
         intervalKind: predictionPoint.intervalKind,
+        coverageClaim: predictionPoint.coverageClaim,
+        upperErrorP99: predictionPoint.upperErrorP99,
+        calibrationMeanError: predictionPoint.calibrationMeanError,
+        calibrationCount: predictionPoint.calibrationCount,
+        biasDiagnosticSource: predictionPoint.biasDiagnosticSource,
       } : {}),
     });
   }
 
   return rows;
 };
+import { hasValidPredictionInterval } from '../../utils/predictionInterval';

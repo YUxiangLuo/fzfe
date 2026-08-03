@@ -50,7 +50,8 @@ describe("productionCapacityHelper", () => {
     expect(calculateCapacityByScenario("abundant", 100, 105)).toBe(110);
   });
 
-  it("uses the three customer-specified Z values in the safety-stock formula", () => {
+  it("uses the fixed one-month, two-parameter safety-stock contract", () => {
+    expect(calculateSafetyStock.length).toBe(2);
     expect(calculateSafetyStock(50, 1.28)).toBe(64);
     expect(calculateSafetyStock(50, 1.65)).toBe(83);
     expect(calculateSafetyStock(50, 2.33)).toBe(117);

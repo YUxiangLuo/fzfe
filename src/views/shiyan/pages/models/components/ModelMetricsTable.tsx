@@ -33,7 +33,11 @@ const ModelMetricsTable: React.FC<ModelMetricsTableProps> = ({
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <div
+          className="overflow-x-auto"
+          tabIndex={0}
+          aria-label={`${title}横向滚动区域`}
+        >
           <table className="min-w-full divide-y divide-gray-200 border border-gray-200 rounded-lg">
             <thead className="bg-gradient-to-r from-blue-50 to-indigo-50">
               <tr>
@@ -77,7 +81,7 @@ const ModelMetricsTable: React.FC<ModelMetricsTableProps> = ({
                   </td>
                   <td
                     className={`px-6 py-4 whitespace-nowrap text-sm text-center font-semibold ${
-                      model.model === highlightRow ? 'text-green-700 font-bold' : 'text-green-600'
+                      model.model === highlightRow ? 'text-green-800 font-bold' : 'text-green-700'
                     }`}
                   >
                     {model.mae !== null ? model.mae.toFixed(4) : '未提供'}

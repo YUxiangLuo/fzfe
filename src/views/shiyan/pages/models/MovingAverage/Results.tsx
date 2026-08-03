@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import PredictionResultsTable from '../components/PredictionResultsTable';
 import PredictionChart from '../components/PredictionChart';
 import GuidedTrainingPanel from '../components/GuidedTrainingPanel';
+import OuterSelectionAssessmentNote from '../components/OuterSelectionAssessmentNote';
 import type { ModelJobProgressEvent } from '../hooks/useModelJob';
 import type { GuidedTrainingSession } from '../../../services/guidedTraining';
 
@@ -50,6 +51,7 @@ const Results: React.FC<ResultsProps> = ({
   return (
     <div className="space-y-6">
       {guidedPanel}
+      <OuterSelectionAssessmentNote />
       <div className="flex justify-end">
         <button
           onClick={() => setViewMode('table')}

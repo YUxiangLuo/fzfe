@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { formatTrainingErrorMessage } from '../components/modelTrainingCopy';
 
 export interface PreprocessingProps {
   normalization: 'minmax' | 'zscore' | null;
@@ -13,7 +14,7 @@ const Preprocessing: React.FC<PreprocessingProps> = ({ normalization, setNormali
     <div className="flex flex-col h-full">
       <div className="flex-1 space-y-6">
         <div>
-          <h3 className="text-2xl font-bold text-gray-800 mb-4">LSTM 法 - 数据预处理</h3>
+          <h3 className="text-2xl font-bold text-gray-800 mb-4">LSTM 模型 - 数据预处理</h3>
         </div>
 
         <div className="p-6 bg-gradient-to-br from-blue-50 to-indigo-50 rounded-lg border border-blue-200 shadow-sm">
@@ -31,9 +32,9 @@ const Preprocessing: React.FC<PreprocessingProps> = ({ normalization, setNormali
                 onChange={() => setNormalization('minmax')}
               />
               <span className="ml-4 flex-1 cursor-pointer">
-                <p className="text-base font-semibold text-gray-800 mb-2">最小-最大归一化</p>
+                <p className="text-base font-semibold text-gray-800 mb-2">最小–最大缩放</p>
                 <p className="text-sm text-gray-700 leading-relaxed">
-                  按训练区间的最小值和最大值做线性缩放；训练值通常落在 [0,1]，评估或未来值超出训练范围时可以小于0或大于1。
+                  按训练区间的最小值和最大值做线性缩放；训练值通常落在 [0, 1]，评估或未来值超出训练范围时可以小于 0 或大于 1。
                 </p>
               </span>
             </label>
@@ -58,13 +59,13 @@ const Preprocessing: React.FC<PreprocessingProps> = ({ normalization, setNormali
         </div>
 
         <div className="p-4 bg-sky-50 rounded-lg border border-sky-200 text-sm text-sky-900 leading-relaxed">
-          两种变换都只应用于数值字段，并且只在训练区间拟合参数；类别字段使用 One-Hot 编码。这样可避免评估数据参与预处理造成信息泄漏。
+          两种变换都只应用于数值字段，并且只在训练区间拟合参数；类别字段使用独热编码。这样可避免评估数据参与预处理造成信息泄漏。
         </div>
 
         {error && (
           <div className="flex items-center gap-2 text-sm text-red-600 bg-red-50 p-4 rounded-lg border border-red-200">
             <AlertTriangle className="w-5 h-5 flex-shrink-0" />
-            <span>{error}</span>
+            <span>{formatTrainingErrorMessage(error)}</span>
           </div>
         )}
       </div>
@@ -74,7 +75,7 @@ const Preprocessing: React.FC<PreprocessingProps> = ({ normalization, setNormali
           onClick={onShowNormalizationInfo}
           className="px-5 py-2 bg-gray-200 text-gray-700 font-medium rounded-md hover:bg-gray-300 transition-colors text-sm"
         >
-          什么是标准化？
+          了解数值缩放方式
         </button>
       </div>
 

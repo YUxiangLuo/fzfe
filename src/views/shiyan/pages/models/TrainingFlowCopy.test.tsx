@@ -1,7 +1,6 @@
 /// <reference lib="dom" />
 /// <reference types="bun-types" />
 
-import React from 'react';
 import { afterEach, describe, expect, it } from 'bun:test';
 import { cleanup, render } from '@testing-library/react';
 import ExponentialSmoothingValidation from './ExponentialSmoothing/Validation';

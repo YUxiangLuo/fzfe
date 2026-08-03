@@ -16,6 +16,15 @@ import type {
   MPSTableRow as GlobalMPSTableRow,
   SelectedBestModel,
 } from '../../contexts/ExperimentContext.zustand';
+import type { ProductionPredictionPoint } from '../../store/experiment/types';
+import {
+  getCompletedProductionPlanError,
+  normalizeProductionForecastResults,
+  normalizeProductionMpsTable,
+  normalizeWritableProductionForecastSnapshot,
+  normalizeWritableProductionForecastResults,
+} from '../../utils/productionPlanContract';
+import { getPredictionIntervalContractVersion } from '../../utils/predictionInterval';
 
 // MPS表格行接口
 export interface MPSTableRow {
@@ -46,19 +55,16 @@ export interface PeriodData {
 // 为了兼容性，保留Period2Data别名
 export type Period2Data = PeriodData;
 
-export interface ProductionPredictionPoint {
-  prediction: number;
-  std_dev: number;
-  upper_error_p99: number;
-  uncertainty_source: 'model' | 'empirical' | 'fallback';
-  uncertainty_reason?: string;
-  calibration_mean_error: number | null;
-  calibration_count: number | null;
-}
+export type { ProductionPredictionPoint } from '../../store/experiment/types';
 
 type PersistExperimentState = (
   updates: Partial<ExperimentState>,
-  options?: { forceSync?: boolean; skipSync?: boolean; throwOnSyncError?: boolean },
+  options?: {
+    forceSync?: boolean;
+    skipSync?: boolean;
+    throwOnSyncError?: boolean;
+    includeUnchangedFields?: ReadonlyArray<keyof ExperimentState>;
+  },
 ) => Promise<void>;
 
 // 生产计划状态接口
@@ -85,6 +91,7 @@ export interface ProductionPlanState {
 
   // 预测结果数据（从预测接口获取的完整数据）
   predictions: ProductionPredictionPoint[] | null;
+  forecastEvidence: string | null;
 
   // 第1期的完整数据（作为参考，自动计算）
   period1Data: PeriodData;
@@ -141,7 +148,10 @@ interface ProductionPlanContextValue {
   updatePeriod2Data: (data: Partial<Period2Data>) => void;
 
   // 保存预测结果（从预测接口获取的完整数据）
-  savePredictions: (predictions: ProductionPredictionPoint[]) => void;
+  savePredictions: (
+    predictions: ProductionPredictionPoint[],
+    forecastEvidence?: string | null,
+  ) => void;
 
   // 生成完整MPS表
   generateFullMPS: (predictions: ProductionPredictionPoint[]) => MPSTableRow[];
@@ -154,6 +164,7 @@ interface ProductionPlanContextValue {
     updateStateFunc: PersistExperimentState,
     mpsTableOverride?: MPSTableRow[],
     predictionsOverride?: ProductionPredictionPoint[],
+    forecastEvidenceOverride?: string | null,
   ) => Promise<void>;
 
   // 重置
@@ -189,40 +200,6 @@ const toPeriodData = (row?: GlobalMPSTableRow): PeriodData => ({
   serviceLevel: row?.service_level ?? null,
 });
 
-const isPredictionPoint = (
-  value: unknown,
-): value is NonNullable<ExperimentState["production_forecast_results"]>[number] => {
-  if (typeof value !== 'object' || value === null) {
-    return false;
-  }
-
-  const prediction = (value as { prediction?: unknown }).prediction;
-  const stdDev = (value as { std_dev?: unknown }).std_dev;
-  const upperErrorP99 = (value as { upper_error_p99?: unknown }).upper_error_p99;
-  const uncertaintySource = (value as { uncertainty_source?: unknown }).uncertainty_source;
-  const calibrationMeanError = (value as { calibration_mean_error?: unknown }).calibration_mean_error;
-  const calibrationCount = (value as { calibration_count?: unknown }).calibration_count;
-  const hasValidCalibration = (
-    calibrationMeanError === null
-    && calibrationCount === null
-  ) || (
-    typeof calibrationMeanError === 'number'
-    && Number.isFinite(calibrationMeanError)
-    && typeof calibrationCount === 'number'
-    && Number.isInteger(calibrationCount)
-    && calibrationCount > 0
-  );
-  return typeof prediction === 'number' && Number.isFinite(prediction)
-    && typeof stdDev === 'number' && Number.isFinite(stdDev) && stdDev >= 0
-    && typeof upperErrorP99 === 'number' && Number.isFinite(upperErrorP99) && upperErrorP99 >= 0
-    && ['model', 'empirical', 'fallback'].includes(String(uncertaintySource))
-    && hasValidCalibration;
-};
-
-const isPersistedMpsRow = (value: unknown): value is GlobalMPSTableRow => {
-  return typeof value === 'object' && value !== null && typeof (value as { period?: unknown }).period === 'number';
-};
-
 export interface ProductionPlanInitializationOptions {
   initialModel?: SelectedBestModel;
   avgDemand?: number;
@@ -237,21 +214,28 @@ export const buildInitialProductionPlanState = ({
   // 使用真实的平均需求（基于历史数据）或默认值
   const defaultAvgDemand = avgDemand ?? 1050;
 
-  const persistedPredictions = Array.isArray(persistedState?.production_forecast_results)
-    && persistedState.production_forecast_results.every(isPredictionPoint)
-    ? persistedState.production_forecast_results
-    : null;
-  const normalizedPredictions = persistedPredictions && persistedPredictions.length > 0
-    ? persistedPredictions
-    : null;
-  const rawPersistedMpsTable = Array.isArray(persistedState?.production_mps_table)
-    ? persistedState.production_mps_table.filter(isPersistedMpsRow)
-    : [];
+  const normalizedPredictions = normalizeProductionForecastResults(
+    persistedState?.production_forecast_results,
+  );
+  const writablePredictions = normalizeWritableProductionForecastResults(
+    persistedState?.production_forecast_results,
+  );
+  const writableForecastSnapshot = normalizeWritableProductionForecastSnapshot(
+    writablePredictions,
+    persistedState?.production_forecast_evidence,
+  );
+  const rawPersistedMpsTable = normalizeProductionMpsTable(
+    persistedState?.production_mps_table,
+  );
   const persistedServiceLevel = resolvePersistedServiceLevel(
     persistedState?.production_target_service_level,
     persistedState?.production_safety_stock_z_score,
   );
-  const hasPersistedPlan = rawPersistedMpsTable.length > 0 && persistedServiceLevel !== null;
+  const hasPersistedPlan = getCompletedProductionPlanError({
+    ...persistedState,
+    production_forecast_results: normalizedPredictions,
+    production_mps_table: rawPersistedMpsTable,
+  }, 'historical-read') === null;
   const persistedMpsTable = hasPersistedPlan ? rawPersistedMpsTable : [];
   const completedSteps = hasPersistedPlan ? [1, 2, 3, 4, 5] : [];
   const currentStep = hasPersistedPlan ? 5 : 1;
@@ -291,7 +275,10 @@ export const buildInitialProductionPlanState = ({
     avgDemand: defaultAvgDemand,
 
     // 预测结果（初始为空，Step1 时调用接口获取）
-    predictions: normalizedPredictions,
+    predictions: hasPersistedPlan
+      ? normalizedPredictions
+      : writableForecastSnapshot?.predictions ?? null,
+    forecastEvidence: writableForecastSnapshot?.forecastEvidence ?? null,
 
     // 第1期的完整数据（初始为空，后续自动填充）
     period1Data: toPeriodData(persistedMpsTable[0]),
@@ -458,10 +445,30 @@ export const ProductionPlanProvider: React.FC<{
   };
 
   // 保存预测结果（从预测接口获取的完整数据）
-  const savePredictions = (predictions: ProductionPredictionPoint[]) => {
+  const savePredictions = (
+    predictions: ProductionPredictionPoint[],
+    forecastEvidence?: string | null,
+  ) => {
+    const writablePredictions = normalizeWritableProductionForecastResults(predictions);
+    if (!writablePredictions) {
+      throw new Error('预测结果不符合当前可写契约');
+    }
+    const writableSnapshot = normalizeWritableProductionForecastSnapshot(
+      writablePredictions,
+      forecastEvidence,
+    );
+    if (!writableSnapshot) {
+      const contractVersion = getPredictionIntervalContractVersion(
+        writablePredictions[0] as unknown as Record<string, unknown>,
+      );
+      throw new Error(contractVersion === 'v2'
+        ? '预测结果缺少有效签名凭证'
+        : '旧版预测结果不能携带新版签名凭证');
+    }
     setState((prev) => ({
       ...prev,
-      predictions: predictions,
+      predictions: writableSnapshot.predictions,
+      forecastEvidence: writableSnapshot.forecastEvidence,
     }));
   };
 
@@ -569,7 +576,7 @@ export const ProductionPlanProvider: React.FC<{
       const serviceLevel = demandForecast > 0 ? Math.max(0, 1 - (stockout / demandForecast)) : 1.0;
 
 
-      // 3. 客户需求文档公式：安全库存 = Z × std_dev × √提前期。
+      // 3. 本实验提前期固定为 1 个月：安全库存 = Z × std_dev。
       const safetyStock = calculateSafetyStock(
         prediction.std_dev,
         state.safetyStockZScore,
@@ -624,6 +631,7 @@ export const ProductionPlanProvider: React.FC<{
     updateStateFunc: PersistExperimentState,
     mpsTableOverride?: MPSTableRow[],
     predictionsOverride?: ProductionPredictionPoint[],
+    forecastEvidenceOverride?: string | null,
   ) => {
     setState((prev) => ({
       ...prev,
@@ -641,8 +649,33 @@ export const ProductionPlanProvider: React.FC<{
       }
 
       // 转换MPS表格数据类型
-      const globalMPSTable = convertToGlobalMPSTable(mpsTableToSave);
+      const normalizedMpsTable = normalizeProductionMpsTable(mpsTableToSave);
+      if (normalizedMpsTable.length !== mpsTableToSave.length) {
+        throw new Error('MPS表包含未完成或无效的数据');
+      }
+      const globalMPSTable = convertToGlobalMPSTable(normalizedMpsTable);
       const predictionsToSave = predictionsOverride ?? currentState.predictions;
+      const writablePredictions = normalizeWritableProductionForecastResults(
+        predictionsToSave,
+      );
+      if (!writablePredictions) {
+        throw new Error('当前预测来自只读历史格式，请重新生成预测后再保存');
+      }
+      const forecastEvidence = forecastEvidenceOverride !== undefined
+        ? forecastEvidenceOverride
+        : currentState.forecastEvidence;
+      const writableSnapshot = normalizeWritableProductionForecastSnapshot(
+        writablePredictions,
+        forecastEvidence,
+      );
+      if (!writableSnapshot) {
+        const contractVersion = getPredictionIntervalContractVersion(
+          writablePredictions[0] as unknown as Record<string, unknown>,
+        );
+        throw new Error(contractVersion === 'v2'
+          ? '当前预测缺少签名凭证，请重新生成预测后再保存'
+          : '旧版预测不能携带新版签名凭证，请重新生成预测后再保存');
+      }
       if (currentState.productionCapacity == null) {
         throw new Error('请先选择月产能模式');
       }
@@ -650,21 +683,42 @@ export const ProductionPlanProvider: React.FC<{
         throw new Error('请先选择目标服务水平');
       }
 
-      await updateStateFunc({
+      const productionPlanUpdate = {
         production_plan_completed: true,
         production_forecast_periods: currentState.forecastPeriods,
         production_initial_inventory: currentState.initialInventory,
         production_target_service_level: currentState.targetServiceLevel,
         production_safety_stock_z_score: currentState.safetyStockZScore,
-        production_forecast_results: predictionsToSave && predictionsToSave.length > 0
-          ? predictionsToSave
-          : null,
+        production_forecast_results: writableSnapshot.predictions,
+        ...(writableSnapshot.contractVersion === 'v2'
+          ? { production_forecast_evidence: writableSnapshot.forecastEvidence }
+          : {}),
         production_mps_table: globalMPSTable,
         production_capacity_mode: currentState.capacityMode,
         production_capacity_scenario: currentState.capacityScenario,
         production_capacity: currentState.productionCapacity,
         production_custom_capacity: currentState.customCapacity,
-      }, { forceSync: true, throwOnSyncError: true });
+      } satisfies Partial<ExperimentState>;
+      const validationError = getCompletedProductionPlanError({
+        ...productionPlanUpdate,
+      });
+      if (validationError) {
+        throw new Error(validationError);
+      }
+
+      await updateStateFunc(
+        productionPlanUpdate,
+        {
+          forceSync: true,
+          throwOnSyncError: true,
+          includeUnchangedFields: [
+            'production_forecast_results',
+            ...(writableSnapshot.contractVersion === 'v2'
+              ? ['production_forecast_evidence' as const]
+              : []),
+          ],
+        },
+      );
 
       setState((prev) => ({
         ...prev,

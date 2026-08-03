@@ -42,7 +42,7 @@ const Validation: React.FC<ValidationProps> = ({ windowSize, isValid, trainDataL
               </div>
             </div>
             <div className="space-y-4">
-              <h3 className="text-2xl font-bold text-gray-800">未通过合法性检验</h3>
+              <h3 className="text-2xl font-bold text-gray-800">参数校验未通过</h3>
               <div className="p-4 bg-red-50 rounded-lg border border-red-200">
                 <div className="flex items-start gap-2">
                   <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
@@ -52,7 +52,7 @@ const Validation: React.FC<ValidationProps> = ({ windowSize, isValid, trainDataL
                 </div>
               </div>
               <p className="text-sm text-gray-500">
-                点击"上一步"重新填写时间窗口
+                点击“上一步”重新填写时间窗口
               </p>
             </div>
           </div>

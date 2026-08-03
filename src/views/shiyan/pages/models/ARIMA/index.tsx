@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
+import { Routes, Route, useNavigate, useLocation } from 'react-router';
 import ModelStepLayout from '../components/ModelStepLayout';
 import Intro from './Intro';
 import Stationarity, { type StationarityProps } from './Stationarity';
@@ -13,12 +13,18 @@ import AutoParams from './AutoParams';
 import ModelComparison from './ModelComparison';
 import { useExperiment, type AdfStationarityRow } from '../../../contexts/ExperimentContext.zustand';
 import { apiClient } from '../../../../../utils/apiClient';
-import { ARIMA_CONSTANTS, MODEL_RETRY_LIMITS } from '../constants';
+import { MODEL_RETRY_LIMITS } from '../constants';
 import { useAutoCalculation } from '../hooks/useAutoCalculation';
 import { useModelJob } from '../hooks/useModelJob';
 import { useGuidedModelTraining } from '../hooks/useGuidedModelTraining';
 import RetryExceededFallback from '../components/RetryExceededFallback';
-import { alignPredictionRows, parseArimaOrder, parseModelMetrics } from '../resultAlignment';
+import {
+  alignPredictionRows,
+  parseArimaOrder,
+  parseArimaSearchMetadata,
+  parseModelMetrics,
+} from '../resultAlignment';
+import { getDifferencingGuidance } from './adfGuidance';
 
 const MODEL_NAME = 'ARIMA 模型';
 const BASE_PATH = '/model/arima';
@@ -27,7 +33,7 @@ const STEPS = [
   { id: 'intro', name: '方法步骤', path: `${BASE_PATH}/intro`, component: Intro },
   { id: 'stationarity', name: '平稳性检验', path: `${BASE_PATH}/stationarity`, component: Stationarity },
   { id: 'differencing', name: '差分阶数选择', path: `${BASE_PATH}/differencing`, component: Differencing },
-  { id: 'autoparams', name: '自动定阶、分阶段训练与结果', path: `${BASE_PATH}/autoparams`, component: AutoParams },
+  { id: 'autoparams', name: 'p、q 搜索、分阶段训练与结果', path: `${BASE_PATH}/autoparams`, component: AutoParams },
 ];
 
 // Hidden pages - not part of the main steps
@@ -69,11 +75,11 @@ const ARIMAStepper: React.FC = () => {
   const isInformationCriteriaInfoPage = useMemo(() => location.pathname === INFORMATION_CRITERIA_INFO_PATH, [location.pathname]);
   const isModelComparisonPage = useMemo(() => location.pathname === MODEL_COMPARISON_PATH, [location.pathname]);
 
-  const isValidDifferencing = useMemo(() => {
-    if (selectedD === '' || selectedD < ARIMA_CONSTANTS.MIN_DIFFERENCING_ORDER || selectedD > ARIMA_CONSTANTS.MAX_DIFFERENCING_ORDER) return false;
-    const adfRow = adfResults.find(r => r.diff_order === selectedD);
-    return adfRow?.stationary ?? false;
-  }, [selectedD, adfResults]);
+  const differencingGuidance = useMemo(
+    () => getDifferencingGuidance(selectedD, adfResults),
+    [selectedD, adfResults],
+  );
+  const isValidDifferencing = differencingGuidance.canContinue;
 
   const currentStepIndex = useMemo(() => {
     if (isAutoregressionInfoPage) {
@@ -116,7 +122,7 @@ const ARIMAStepper: React.FC = () => {
       return { id: 'model-comparison', name: '模型指标对比', path: MODEL_COMPARISON_PATH, component: ModelComparison };
     }
     if (isInformationCriteriaInfoPage) {
-      return { id: 'information-criteria-info', name: '信息准则函数法', path: INFORMATION_CRITERIA_INFO_PATH, component: InformationCriteriaInfo };
+      return { id: 'information-criteria-info', name: '了解信息准则', path: INFORMATION_CRITERIA_INFO_PATH, component: InformationCriteriaInfo };
     }
     return STEPS[currentStepIndex];
   }, [currentStepIndex, isAutoregressionInfoPage, isStationarityTablePage, isDifferencingInfoPage, isDifferencingValidationPage, isModelComparisonPage, isInformationCriteriaInfoPage]);
@@ -146,7 +152,7 @@ const ARIMAStepper: React.FC = () => {
       ),
       onSuccess: async (response) => {
         if (!response.result || response.result.length === 0) {
-          throw new Error("ADF检验未返回有效结果。");
+          throw new Error("ADF 检验未返回有效结果。");
         }
 
         const validResults = response.result.filter(r => r.stationary !== null);
@@ -157,7 +163,7 @@ const ARIMAStepper: React.FC = () => {
         setAdfResults(validResults);
       },
       getErrorMessage: (jobError) =>
-        jobError instanceof Error ? jobError.message : 'ADF检验失败，请重试...',
+        jobError instanceof Error ? jobError.message : 'ADF 检验失败，请重试。',
     });
   }, [productSalesData, runAdfJob, setAdfError, state, updateState]);
 
@@ -202,7 +208,7 @@ const ARIMAStepper: React.FC = () => {
       throw new Error('ARIMA 计算结果格式无效');
     }
     if (response.status !== "success") {
-      throw new Error(response.message || "计算失败，请重试...");
+      throw new Error(response.message || "计算失败，请重试。");
     }
 
     if (!response.results || typeof response.results !== 'object' || Array.isArray(response.results)) {
@@ -211,6 +217,10 @@ const ARIMAStepper: React.FC = () => {
     const apiResults = response.results as Record<string, unknown>;
     const metrics = parseModelMetrics(apiResults.metrics);
     const order = parseArimaOrder(apiResults.best_order);
+    const searchMetadata = parseArimaSearchMetadata(
+      apiResults.search_summary,
+      apiResults.metrics,
+    );
     const fallbackMonths = productSalesData?.monthlySales
       .slice(state.data_window_evaluate_start_index!, state.data_window_evaluate_end_index! + 1)
       .map(item => item.month) || [];
@@ -225,6 +235,7 @@ const ARIMAStepper: React.FC = () => {
       }),
       metrics,
       order,
+      ...searchMetadata,
     };
 
     const recoveredModelState = {
@@ -265,7 +276,7 @@ const ARIMAStepper: React.FC = () => {
     lockPath: location.pathname,
     setTrainingLock,
     getErrorMessage: (jobError) =>
-      jobError instanceof Error ? jobError.message : '遇到错误，请重试...',
+      jobError instanceof Error ? jobError.message : '遇到错误，请重试。',
   });
 
   useAutoCalculation({
@@ -303,12 +314,6 @@ const ARIMAStepper: React.FC = () => {
     }
 
     if (currentStep?.id === 'stationarity-table') {
-      // 在adf检验结果页面
-      const isAnyStationary = adfResults.some(r => r.stationary);
-      if (!isAnyStationary) {
-        setAdfError("所有差分阶数均未通过当前ADF门槛，无法继续进行ARIMA建模。请尝试调整数据窗口或选择其他产品。");
-        return;
-      }
       const nextStep = STEPS[DIFFERENCING_STEP_INDEX];
       if (nextStep) {
         navigate(nextStep.path);
@@ -323,7 +328,7 @@ const ARIMAStepper: React.FC = () => {
 
     if (currentStep?.id === 'differencing-validation') {
       if (!isValidDifferencing) {
-        setTrainingError("差分阶数检验未通过，请返回上一步重新选择。");
+        setTrainingError(differencingGuidance.message);
         return;
       }
       try {
@@ -468,8 +473,8 @@ const ARIMAStepper: React.FC = () => {
 
   const componentProps: { [key: string]: StationarityProps | StationarityTableProps | DifferencingProps | DifferencingValidationProps | {} } = {
     stationarity: { onShowAutoregression: handleShowAutoregression },
-    'stationarity-table': { adfResults, isLoading: isAdfLoading, error: adfError, onRetry: handleAdfRetry, navigate },
-    differencing: { selectedD, setSelectedD, error: trainingError, onShowDifferencingInfo: handleShowDifferencingInfo },
+    'stationarity-table': { adfResults, isLoading: isAdfLoading, error: adfError, onRetry: handleAdfRetry },
+    differencing: { selectedD, setSelectedD, adfResults, error: trainingError, onShowDifferencingInfo: handleShowDifferencingInfo },
     'differencing-validation': { selectedD, adfResults },
     autoparams: {
       view: autoParamsView,

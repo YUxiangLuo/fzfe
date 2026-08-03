@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import {
   Target,
   BarChart3,
@@ -70,7 +70,7 @@ const RoleIntroduction: React.FC = () => {
                     <div>
                       <p className="text-sm text-blue-900 font-medium">需求预测建模</p>
                       <p className="text-xs text-blue-700 mt-1">
-                        运用多种预测模型，选择最适合产品特性的预测方法
+                        运用多种预测模型，选择较适合当前数据与业务约束的预测方法
                       </p>
                     </div>
                   </div>
@@ -88,7 +88,7 @@ const RoleIntroduction: React.FC = () => {
                     <div>
                       <p className="text-sm text-blue-900 font-medium">持续优化改进</p>
                       <p className="text-xs text-blue-700 mt-1">
-                        评估预测准确度，不断调整和优化预测模型
+                        按同一口径评估预测误差，并根据新数据持续复核模型
                       </p>
                     </div>
                   </div>
@@ -104,7 +104,7 @@ const RoleIntroduction: React.FC = () => {
                 <div className="space-y-3">
                   <div className="bg-white/60 rounded-lg p-3 border border-rose-200">
                     <p className="text-sm text-rose-900 font-semibold mb-2">
-                      场景1：淡旺季需求波动
+                      场景 1：淡旺季需求波动
                     </p>
                     <p className="text-xs text-gray-700">
                       产品呈现明显季节性时，应使用 Holt-Winters、SARIMA 等季节模型；本系统的一次指数平滑和非季节 ARIMA 不能直接建模季节项
@@ -112,18 +112,18 @@ const RoleIntroduction: React.FC = () => {
                   </div>
                   <div className="bg-white/60 rounded-lg p-3 border border-rose-200">
                     <p className="text-sm text-rose-900 font-semibold mb-2">
-                      场景2：新产品市场导入
+                      场景 2：新产品市场导入
                     </p>
                     <p className="text-xs text-gray-700">
-                      历史数据有限时，应结合市场研判和同类产品经验，采用简单模型（如移动平均）快速响应
+                      历史数据有限时，可将简单模型（如移动平均）作为初步基准，并结合市场研判和同类产品经验；同时应明确样本不足带来的不确定性
                     </p>
                   </div>
                   <div className="bg-white/60 rounded-lg p-3 border border-rose-200">
                     <p className="text-sm text-rose-900 font-semibold mb-2">
-                      场景3：复杂多因素影响
+                      场景 3：复杂多因素影响
                     </p>
                     <p className="text-xs text-gray-700">
-                      需求受多种因素影响时，可比较 LSTM 或集成模型是否在留出评估段带来改善；本系统 LSTM 只读取预测起点前的历史特征
+                      需求受多种因素影响时，可比较 LSTM 或融合模型是否在留出评估段带来改善；本系统 LSTM 只读取预测起点前的历史特征
                     </p>
                   </div>
                 </div>
@@ -146,7 +146,7 @@ const RoleIntroduction: React.FC = () => {
                     <div className="flex-1">
                       <h4 className="font-semibold text-purple-900 text-sm mb-1">选择数据时段</h4>
                       <p className="text-xs text-gray-700 leading-relaxed">
-                        按时间顺序划分训练集和评估集，为模型训练和结果验证提供基础
+                        按时间顺序划分训练区间和统一评估区间，为模型拟合与同口径比较提供基础
                       </p>
                     </div>
                   </div>
@@ -157,7 +157,7 @@ const RoleIntroduction: React.FC = () => {
                     <div className="flex-1">
                       <h4 className="font-semibold text-purple-900 text-sm mb-1">了解预测模型</h4>
                       <p className="text-xs text-gray-700 leading-relaxed">
-                        学习移动平均、指数平滑、ARIMA、LSTM等模型，以及集成学习方法
+                        学习移动平均、指数平滑、ARIMA、LSTM 等模型，以及融合学习方法
                       </p>
                     </div>
                   </div>
@@ -168,7 +168,7 @@ const RoleIntroduction: React.FC = () => {
                     <div className="flex-1">
                       <h4 className="font-semibold text-purple-900 text-sm mb-1">选择并应用模型</h4>
                       <p className="text-xs text-gray-700 leading-relaxed">
-                        训练多种模型，在同一评估区间比较MAE、RMSE等指标，选择更适合当前数据的方案
+                        训练多种模型，在同一评估区间比较 MAE、RMSE 等误差指标，选择更适合当前数据的方案
                       </p>
                     </div>
                   </div>
@@ -179,7 +179,7 @@ const RoleIntroduction: React.FC = () => {
                     <div className="flex-1">
                       <h4 className="font-semibold text-purple-900 text-sm mb-1">评估预测结果</h4>
                       <p className="text-xs text-gray-700 leading-relaxed">
-                        分析预测误差，评估模型可靠性，为下游生产计划提供数据支持
+                        分析预测误差、不确定性范围及其证据来源，为下游生产计划提供参考
                       </p>
                     </div>
                   </div>

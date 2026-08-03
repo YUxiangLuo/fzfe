@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
+import { Routes, Route, useLocation, useNavigate } from 'react-router';
 import { useExperiment } from '../../contexts/ExperimentContext.zustand';
 import ProductionScenarioIntroduction from './ProductionScenarioIntroduction';
 import ProductionRoleIntroduction from './ProductionRoleIntroduction';
@@ -55,7 +55,6 @@ const ProductionPlanPageV2: React.FC = () => {
           <div className="flex items-center justify-end gap-1.5 flex-1 overflow-x-auto">
             {SUB_STEPS.map((step, index) => {
               const isActive = index === currentSubStepIndex;
-              const isCompleted = index < currentSubStepIndex;
 
               return (
                 <React.Fragment key={step.id}>
@@ -64,9 +63,7 @@ const ProductionPlanPageV2: React.FC = () => {
                       className={`text-xs font-medium transition-colors ${
                         isActive
                           ? 'text-gray-900 font-semibold'
-                          : isCompleted
-                          ? 'text-gray-600'
-                          : 'text-gray-400'
+                          : 'text-gray-600'
                       }`}
                     >
                       {index + 1}. {step.name}

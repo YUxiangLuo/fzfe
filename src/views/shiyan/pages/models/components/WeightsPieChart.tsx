@@ -29,7 +29,7 @@ const renderCustomizedLabel = ({ cx, cy, midAngle, innerRadius, outerRadius, per
 const WeightsPieChart: React.FC<WeightsPieChartProps> = ({ data }) => {
   return (
     <div style={{ width: '100%', height: 400 }}>
-      <ResponsiveContainer>
+      <ResponsiveContainer width="100%" height={400} minWidth={0}>
         <PieChart>
           <Pie
             data={data}
@@ -41,7 +41,7 @@ const WeightsPieChart: React.FC<WeightsPieChartProps> = ({ data }) => {
             fill="#8884d8"
             dataKey="value"
           >
-            {data.map((entry, index) => (
+            {data.map((_entry, index) => (
               <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
             ))}
           </Pie>

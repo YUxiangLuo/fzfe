@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
+import { Routes, Route, useNavigate, useLocation } from 'react-router';
 import ModelStepLayout from '../components/ModelStepLayout';
 import Intro from './Intro';
 import SelectModels, { type SelectModelsProps } from './SelectModels';
@@ -75,7 +75,7 @@ const WeightedEnsembleStepper: React.FC = () => {
 
   const currentStep = useMemo(() => {
     if (isPredictionComparisonPage) {
-      return { id: 'prediction-comparison', name: '真实值预测值对比', path: PREDICTION_COMPARISON_PATH, component: PredictionComparison };
+      return { id: 'prediction-comparison', name: '实际值与预测值对比', path: PREDICTION_COMPARISON_PATH, component: PredictionComparison };
     }
     if (isModelMetricsComparisonPage) {
       return { id: 'model-metrics-comparison', name: '模型指标对比', path: MODEL_METRICS_COMPARISON_PATH, component: ModelMetricsComparison };
@@ -159,7 +159,11 @@ const WeightedEnsembleStepper: React.FC = () => {
   const componentProps: { [key: string]: SelectModelsProps | ResultsProps | PredictionComparisonProps | {} } = {
     'select-models': { selectedModels, setSelectedModels, error },
     results: {
-      data: results ? { weights: results.weights, model_names: results.model_names } : null,
+      data: results ? {
+        weights: results.weights,
+        model_names: results.model_names,
+        weight_diagnostics: results.weight_diagnostics,
+      } : null,
       isLoading,
       error,
       onRetry: handleRetry,

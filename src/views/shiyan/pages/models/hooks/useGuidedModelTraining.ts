@@ -100,15 +100,15 @@ const getTransientGuidedTrainingMessage = (guidedError: unknown): string | null 
   const detail = extractGuidedErrorDetail(guidedError);
 
   if (status === 429 || detail?.includes('模型服务繁忙')) {
-    return '模型服务当前繁忙，请稍后再次点击“重试”。';
+    return '模型服务当前繁忙，请稍后点击“重新同步”。';
   }
 
   if (status === 503) {
-    return detail ?? '模型服务连接短暂中断，请稍后再次点击“重试”。';
+    return '模型服务连接短暂中断，请稍后点击“重新同步”。';
   }
 
   if (status === 409 || detail?.includes('同一模型正在训练或预测')) {
-    return '当前模型已有训练或预测任务在执行，请稍后再次点击“重试”。';
+    return '当前模型已有训练或预测任务在执行，请稍后点击“重新同步”。';
   }
 
   return null;
@@ -116,6 +116,51 @@ const getTransientGuidedTrainingMessage = (guidedError: unknown): string | null 
 
 const isRetryCountExemptError = (guidedError: unknown): boolean => {
   return getTransientGuidedTrainingMessage(guidedError) !== null;
+};
+
+const isGuidedTrainingStillRunning = (guidedError: unknown): boolean => {
+  if (extractGuidedErrorStatus(guidedError) !== 409) {
+    return false;
+  }
+
+  const code = extractGuidedErrorCode(guidedError);
+  const detail = extractGuidedErrorDetail(guidedError);
+  return code === 'MODEL_BUSY'
+    || code === 'GUIDED_STEP_IN_PROGRESS'
+    || detail?.includes('同一模型正在训练或预测') === true
+    || detail?.includes('当前训练步骤仍在执行') === true;
+};
+
+export const GUIDED_SESSION_RESUME_BUDGET_MS = 690_000;
+export const GUIDED_SESSION_RESUME_INITIAL_DELAY_MS = 750;
+export const GUIDED_SESSION_RESUME_MAX_DELAY_MS = 5_000;
+
+export const getGuidedSessionResumeDelay = (attempt: number): number =>
+  Math.min(
+    GUIDED_SESSION_RESUME_INITIAL_DELAY_MS * (2 ** Math.max(0, attempt)),
+    GUIDED_SESSION_RESUME_MAX_DELAY_MS,
+  );
+
+const waitForGuidedSessionResume = async (
+  delayMs: number,
+  signal: AbortSignal,
+) => {
+  await new Promise<void>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason ?? new DOMException('操作已取消', 'AbortError'));
+      return;
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      signal.removeEventListener('abort', handleAbort);
+      resolve();
+    }, delayMs);
+    const handleAbort = () => {
+      window.clearTimeout(timeoutId);
+      reject(signal.reason ?? new DOMException('操作已取消', 'AbortError'));
+    };
+    signal.addEventListener('abort', handleAbort, { once: true });
+  });
 };
 
 const resolveErrorMessage = (
@@ -162,6 +207,7 @@ export function useGuidedModelTraining<TFinalResult>({
   const isMountedRef = useRef(true);
   const inFlightRef = useRef(false);
   const persistDraftRef = useRef(persistDraft);
+  const initializationAbortControllerRef = useRef<AbortController | null>(null);
   const lockOwnerSequenceRef = useRef(0);
   const activeLockRef = useRef<{
     ownerId: number;
@@ -191,6 +237,10 @@ export function useGuidedModelTraining<TFinalResult>({
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      initializationAbortControllerRef.current?.abort(
+        new DOMException('页面已离开', 'AbortError'),
+      );
+      initializationAbortControllerRef.current = null;
       releaseTrainingLock();
     };
   }, [releaseTrainingLock]);
@@ -216,7 +266,7 @@ export function useGuidedModelTraining<TFinalResult>({
     }
   }, [getErrorMessage]);
 
-  const ensureSession = useCallback(async () => {
+  const ensureSession = useCallback(async (signal?: AbortSignal) => {
     if (session) {
       return session;
     }
@@ -227,7 +277,7 @@ export function useGuidedModelTraining<TFinalResult>({
       return null;
     }
 
-    const nextSession = await createGuidedTrainingSession(modelType, requestBody);
+    const nextSession = await createGuidedTrainingSession(modelType, requestBody, signal);
     if (isMountedRef.current) {
       setSession(nextSession);
       setError(nextSession.status === 'failed' ? nextSession.error_message : null);
@@ -246,23 +296,105 @@ export function useGuidedModelTraining<TFinalResult>({
       return;
     }
 
+    const lockOwnerId = ++lockOwnerSequenceRef.current;
+    const abortController = new AbortController();
+    initializationAbortControllerRef.current = abortController;
+    const startedAt = Date.now();
+    let resumeAttempt = 0;
+    let resumeBudgetExpired = false;
+    const resumeBudgetTimeoutId = window.setTimeout(() => {
+      resumeBudgetExpired = true;
+      abortController.abort(
+        new DOMException('恢复训练会话超过总等待时限', 'TimeoutError'),
+      );
+    }, GUIDED_SESSION_RESUME_BUDGET_MS);
+
     try {
       inFlightRef.current = true;
       setIsLoading(true);
-      const initializedSession = await ensureSession();
-      await applyFinalResult(initializedSession);
-      if (initializedSession && initializedSession.status !== 'failed' && isMountedRef.current) {
-        setRetryCount(0);
+      setError(null);
+      acquireTrainingLock(lockOwnerId);
+      while (isMountedRef.current) {
+        try {
+          const initializedSession = await ensureSession(abortController.signal);
+          await applyFinalResult(initializedSession);
+          if (initializedSession && initializedSession.status !== 'failed' && isMountedRef.current) {
+            setError(null);
+            setRetryCount(0);
+          }
+          return;
+        } catch (sessionError) {
+          if (!isMountedRef.current) {
+            return;
+          }
+          if (abortController.signal.aborted) {
+            if (resumeBudgetExpired) throw sessionError;
+            return;
+          }
+          if (!isGuidedTrainingStillRunning(sessionError)) {
+            recordFailure(sessionError, '创建分阶段训练会话失败');
+            return;
+          }
+
+          // A reload can race with a backend step that deliberately keeps
+          // running after the original HTTP client disconnects. Keep the page
+          // in a loading state and resume as soon as that step releases the
+          // model lock instead of presenting the healthy in-flight work as a
+          // failed stage.
+          if (isMountedRef.current) {
+            setError(null);
+            setRetryCount(0);
+          }
+          const elapsedMs = Date.now() - startedAt;
+          const remainingMs = GUIDED_SESSION_RESUME_BUDGET_MS - elapsedMs;
+          if (remainingMs <= 0) {
+            recordFailure(
+              new Error('等待现有训练任务结束已超过 690 秒，请确认任务状态后重试。'),
+              '恢复分阶段训练会话超时',
+            );
+            return;
+          }
+          const delayMs = Math.min(
+            getGuidedSessionResumeDelay(resumeAttempt),
+            remainingMs,
+          );
+          resumeAttempt += 1;
+          await waitForGuidedSessionResume(delayMs, abortController.signal);
+        }
       }
-    } catch (sessionError) {
-      recordFailure(sessionError, '创建分阶段训练会话失败');
+    } catch (initializationError) {
+      if (!isMountedRef.current) {
+        return;
+      }
+      if (resumeBudgetExpired) {
+        recordFailure(
+          new Error('等待现有训练任务结束已超过 690 秒，请确认任务状态后重试。'),
+          '恢复分阶段训练会话超时',
+        );
+        return;
+      }
+      if (!abortController.signal.aborted) {
+        recordFailure(initializationError, '创建分阶段训练会话失败');
+      }
     } finally {
+      window.clearTimeout(resumeBudgetTimeoutId);
       inFlightRef.current = false;
+      if (initializationAbortControllerRef.current === abortController) {
+        initializationAbortControllerRef.current = null;
+      }
+      releaseTrainingLock(lockOwnerId);
       if (isMountedRef.current) {
         setIsLoading(false);
       }
     }
-  }, [applyFinalResult, ensureSession, recordFailure, session]);
+  }, [
+    acquireTrainingLock,
+    applyFinalResult,
+    ensureSession,
+    recordFailure,
+    releaseTrainingLock,
+    session,
+  ]);
 
   const runNextStep = useCallback(async () => {
     if (inFlightRef.current) {

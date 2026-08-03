@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router';
 import { useExperiment } from '../../../contexts/ExperimentContext.zustand';
 import type { ExperimentState } from '../../../store/experiment/types';
 import { alignPredictionRows, parseModelMetrics, type ModelMetrics, type PredictionRow } from '../resultAlignment';
@@ -25,6 +25,18 @@ interface SimpleModelConfig<T> {
 interface SimpleModelResults {
   predictions: PredictionRow[];
   metrics: ModelMetrics;
+  alphaComparison?: {
+    scope?: string;
+    selected_alpha?: number;
+    validation_count?: number;
+    best_alpha_by_rmse?: number;
+    candidates?: Array<{
+      alpha?: number;
+      selected?: boolean;
+      rmse?: number;
+      mae?: number;
+    }>;
+  } | null;
 }
 
 interface SimpleModelApiResults {
@@ -33,6 +45,7 @@ interface SimpleModelApiResults {
   prediction_points?: unknown;
   evaluate_months?: unknown;
   metrics: unknown;
+  alpha_comparison?: unknown;
 }
 
 interface SimpleModelGuidedResult {
@@ -108,6 +121,11 @@ export function useSimpleModel<T extends number | ''>(config: SimpleModelConfig<
         fallbackMonths,
       }),
       metrics,
+      alphaComparison: apiResults.alpha_comparison
+        && typeof apiResults.alpha_comparison === 'object'
+        && !Array.isArray(apiResults.alpha_comparison)
+        ? apiResults.alpha_comparison as SimpleModelResults['alphaComparison']
+        : null,
     };
 
     const recoveredModelState = {

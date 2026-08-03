@@ -6,8 +6,6 @@
  * 2. custom - 自定义输入模式
 */
 
-import { MPS_CALCULATION } from '../config/mpsConstants';
-
 // 产能计算模式
 export type CapacityMode = 'scenario' | 'custom';
 
@@ -83,7 +81,6 @@ const normalizeDemand = (value: unknown): number => {
 export const calculateSafetyStock = (
   stdDev: number,
   zScore: number,
-  leadTimeMonths: number = MPS_CALCULATION.LEAD_TIME_MONTHS,
 ): number => {
   if (!Number.isFinite(stdDev) || stdDev < 0) {
     throw new Error('预测标准差必须是非负有限数字');
@@ -91,10 +88,8 @@ export const calculateSafetyStock = (
   if (!Number.isFinite(zScore) || zScore <= 0) {
     throw new Error('安全库存 Z 值必须是正有限数字');
   }
-  if (!Number.isFinite(leadTimeMonths) || leadTimeMonths <= 0) {
-    throw new Error('提前期必须是正有限数字');
-  }
-  return Math.max(0, Math.round(zScore * stdDev * Math.sqrt(leadTimeMonths)));
+  // 产品契约固定提前期为 1 个月，因此 √L = 1。
+  return Math.max(0, Math.round(zScore * stdDev));
 };
 
 export const calculateForecastLoadPoints = (

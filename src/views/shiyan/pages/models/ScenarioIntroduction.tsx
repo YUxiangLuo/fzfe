@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Swiper, SwiperSlide } from 'swiper/react';
-import { Navigation, Pagination, Autoplay } from 'swiper/modules';
+import { Navigation, Pagination, Autoplay, A11y } from 'swiper/modules';
 import type { Swiper as SwiperType } from 'swiper';
 import 'swiper/css';
 import 'swiper/css/navigation';
@@ -30,7 +30,9 @@ const paginationStyle = `
 const ScenarioIntroduction: React.FC = () => {
   const navigate = useNavigate();
   const [hasViewedAll, setHasViewedAll] = useState(false);
-  const [viewedSlides, setViewedSlides] = useState<Set<number>>(new Set([0])); // 初始包含第一张
+  // Accumulator only: the updater reads `prev` to decide when every slide
+  // has been seen, but the set itself is never rendered.
+  const [, setViewedSlides] = useState<Set<number>>(new Set([0])); // 初始包含第一张
 
   const images = [
     '/images/model1.png',
@@ -75,7 +77,7 @@ const ScenarioIntroduction: React.FC = () => {
         {/* 图片容器：宽度100%，高度为宽度的9/16，但不超过父容器高度 */}
         <div className="relative w-full max-h-full" style={{ aspectRatio: '16/9' }}>
           <Swiper
-            modules={[Navigation, Pagination, Autoplay]}
+            modules={[Navigation, Pagination, Autoplay, A11y]}
             navigation={{
               prevEl: '.swiper-button-prev-custom',
               nextEl: '.swiper-button-next-custom',
@@ -83,6 +85,11 @@ const ScenarioIntroduction: React.FC = () => {
             pagination={{
               clickable: true,
               el: '.swiper-pagination-custom',
+            }}
+            a11y={{
+              prevSlideMessage: '上一张需求预测情景图片',
+              nextSlideMessage: '下一张需求预测情景图片',
+              paginationBulletMessage: '转到第 {{index}} 张需求预测情景图片',
             }}
             loop={true}
             autoplay={{
@@ -107,18 +114,20 @@ const ScenarioIntroduction: React.FC = () => {
 
             {/* 左侧切换按钮 */}
             <button
+              type="button"
               className="swiper-button-prev-custom absolute left-2 top-1/2 -translate-y-1/2 w-10 h-10 bg-white/90 hover:bg-white rounded-full shadow-lg flex items-center justify-center transition-all hover:scale-110 z-10"
               aria-label="上一张图片"
             >
-              <ChevronLeft className="w-6 h-6 text-gray-700" />
+              <ChevronLeft aria-hidden="true" className="w-6 h-6 text-gray-700" />
             </button>
 
             {/* 右侧切换按钮 */}
             <button
+              type="button"
               className="swiper-button-next-custom absolute right-2 top-1/2 -translate-y-1/2 w-10 h-10 bg-white/90 hover:bg-white rounded-full shadow-lg flex items-center justify-center transition-all hover:scale-110 z-10"
               aria-label="下一张图片"
             >
-              <ChevronRight className="w-6 h-6 text-gray-700" />
+              <ChevronRight aria-hidden="true" className="w-6 h-6 text-gray-700" />
             </button>
 
             {/* 底部分页器 */}

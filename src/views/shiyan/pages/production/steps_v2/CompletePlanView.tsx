@@ -8,8 +8,13 @@ import { ProductionPredictionError, predictWithBestModel } from '../../../servic
 import { useToast } from '../../../shared/hooks/useToast';
 import { Toast } from '../../../shared/components/common/Toast';
 import ProductionForecastAssumptionNote from '../components/ProductionForecastAssumptionNote';
+import ProductionValidationWarnings from '../components/ProductionValidationWarnings';
 import ProductionPredictionErrorAlert from '../components/ProductionPredictionErrorAlert';
 import ProductionBiasDiagnostic from '../components/ProductionBiasDiagnostic';
+import {
+  hasReusableProductionForecastSnapshot,
+  isProductionForecastRefreshRequiredError,
+} from '../../../utils/productionPlanContract';
 
 /**
  * 完整计划表（结果视图）
@@ -23,7 +28,13 @@ import ProductionBiasDiagnostic from '../components/ProductionBiasDiagnostic';
  * - (5) 总结
  */
 const CompletePlanView: React.FC = () => {
-  const { state, generateFullMPS, hideCompletePlanTeaching, saveMPSDataToGlobal } = useProductionPlan();
+  const {
+    state,
+    generateFullMPS,
+    hideCompletePlanTeaching,
+    savePredictions,
+    saveMPSDataToGlobal,
+  } = useProductionPlan();
   const { state: experimentState, updateState } = useExperiment();
   const { toast, showToast, hideToast } = useToast();
 
@@ -31,9 +42,11 @@ const CompletePlanView: React.FC = () => {
   const [hasAttempted, setHasAttempted] = useState(false);
   const [canRetryManually, setCanRetryManually] = useState(false);
   const [predictionError, setPredictionError] = useState<ProductionPredictionError | null>(null);
+  const [validationWarnings, setValidationWarnings] = useState<string[]>([]);
   const isGeneratingRef = useRef(false);
   const autoGenerateGuardRef = useRef(false);
   const scheduledAutoGenerateRef = useRef<number | null>(null);
+  const forceForecastRefreshRef = useRef(false);
 
   const handleGenerate = useCallback(async () => {
     if (isGeneratingRef.current) {
@@ -48,17 +61,27 @@ const CompletePlanView: React.FC = () => {
 
     try {
       let predictionsToUse: ProductionPredictionPoint[] | null = null;
+      let forecastEvidenceToUse: string | null = null;
 
-      // 优先复用 Step1 的预测；旧版缓存不符合当前契约时改为重新请求。
-      if (state.predictions && state.predictions.length > 0) {
+      // 可复用快照只有两种互斥形状：完整 v1 core 且无 evidence，或完整
+      // v2 interval 且有 evidence。最小历史 v1、partial 和 mixed 都失败。
+      if (
+        state.predictions
+        && !forceForecastRefreshRef.current
+        && hasReusableProductionForecastSnapshot(
+          state.predictions,
+          state.forecastEvidence,
+        )
+      ) {
         try {
           const validation = validatePredictions(state.predictions);
-          validation.allWarnings.forEach(warning => console.warn(warning));
+          setValidationWarnings(validation.allWarnings);
           const cachedPredictions = validation.validatedData.slice(0, state.forecastPeriods);
           if (cachedPredictions.length < state.forecastPeriods) {
             throw new Error(`预测数据不足：期望 ${state.forecastPeriods} 期，实际 ${cachedPredictions.length} 期`);
           }
           predictionsToUse = cachedPredictions;
+          forecastEvidenceToUse = state.forecastEvidence;
         } catch (cachedPredictionError) {
           console.warn('已缓存的预测数据无效，将重新请求模型预测:', cachedPredictionError);
         }
@@ -76,35 +99,49 @@ const CompletePlanView: React.FC = () => {
         );
 
         const validation = validatePredictions(response.results.predictions);
-        validation.allWarnings.forEach(warning => console.warn(warning));
+        setValidationWarnings(validation.allWarnings);
         predictionsToUse = validation.validatedData.slice(0, state.forecastPeriods);
         if (predictionsToUse.length < state.forecastPeriods) {
           throw new Error(`预测数据不足：期望 ${state.forecastPeriods} 期，实际 ${predictionsToUse.length} 期`);
         }
+        forecastEvidenceToUse = response.results.forecast_evidence ?? null;
+        forceForecastRefreshRef.current = false;
+        savePredictions(predictionsToUse, forecastEvidenceToUse);
       }
 
       const generatedTable = generateFullMPS(predictionsToUse);
-      await saveMPSDataToGlobal(updateState, generatedTable, predictionsToUse);
+      await saveMPSDataToGlobal(
+        updateState,
+        generatedTable,
+        predictionsToUse,
+        forecastEvidenceToUse,
+      );
     } catch (err) {
-      console.error('生成完整计划失败:', err);
       setCanRetryManually(true);
 
       if (err instanceof ProductionPredictionError) {
         setPredictionError(err);
         return;
       }
+      if (isProductionForecastRefreshRequiredError(err)) {
+        forceForecastRefreshRef.current = true;
+        showToast('当前缓存的生产预测已失效，请重新生成需求预测后再保存。', 'error');
+        return;
+      }
+
+      console.error('生成完整计划失败:', err);
       
       // 更详细的错误提示
       let errorMessage = '生成失败，请重试';
       if (err instanceof Error) {
         if (err.message.includes('预测数据不足')) {
-          errorMessage = `预测数据不足：需要${state.forecastPeriods}期数据，请确保模型训练已完成`;
+          errorMessage = `预测数据不足：需要 ${state.forecastPeriods} 期数据，请确认模型训练已完成`;
         } else if (err.message.includes('期1数据不完整') || err.message.includes('期2数据不完整')) {
           errorMessage = '请先完成前5个学习步骤的教学内容';
         } else if (err.message.includes('实验状态未初始化')) {
           errorMessage = '实验状态异常，请刷新页面或重新开始实验';
         } else {
-          errorMessage = err.message;
+          errorMessage = '生成完整生产计划失败，请稍后重试';
         }
       }
       showToast(errorMessage, 'error');
@@ -117,7 +154,9 @@ const CompletePlanView: React.FC = () => {
     generateFullMPS,
     hideToast,
     saveMPSDataToGlobal,
+    savePredictions,
     showToast,
+    state.forecastEvidence,
     state.forecastPeriods,
     state.isFullPlanGenerated,
     state.predictions,
@@ -195,7 +234,7 @@ const CompletePlanView: React.FC = () => {
         </div>
         <div>
           <h3 className="text-xl font-bold text-gray-900">完整计划表与分析</h3>
-          <p className="text-sm text-green-600">Complete Plan View</p>
+          <p className="text-sm text-green-600">完整计划视图</p>
         </div>
       </div>
 
@@ -212,7 +251,7 @@ const CompletePlanView: React.FC = () => {
           <div className="bg-green-50 border-l-4 border-green-400 rounded p-3">
             <div className="font-semibold text-green-900 mb-1">⭐ 重要性</div>
             <p className="text-green-800">
-              尽管实际操作中生产计划是<strong>逐月生成</strong>的，但完整的生产计划表能够帮助企业从<strong>全局视角审视和优化</strong>生产计划。它不仅展示了每个月的生产安排，还为未来的计划调整和资源优化提供了数据支持。通过这一表格，企业可以更好地预测和应对市场需求的变化。
+              尽管实际操作中生产计划需要<strong>逐月滚动更新</strong>，完整计划表仍可用于从全局视角检查各期假设，并为资源和库存调整提供参考。表内结果基于预测需求，不是未来真实结果。
             </p>
           </div>
         </div>
@@ -221,11 +260,12 @@ const CompletePlanView: React.FC = () => {
       {/* 承上启下 */}
       <div className="bg-gradient-to-r from-blue-50 to-green-50 border-l-4 border-green-500 rounded-lg p-5">
         <p className="text-sm text-gray-700 leading-relaxed">
-          经过前面<strong>五个步骤</strong>的深入学习和操作，我们已经成功完成了第二个月的生产计划制定。在这个过程中，详细探讨了如何从<strong>需求量、产出量、库存量、缺货量、服务水平以及预测量</strong>中推导出生产计划的每个关键部分。现在，将把这些知识整合起来，生成一个<strong>完整的生产计划表</strong>。
+          经过前面<strong>五个步骤</strong>，我们已完成第二个月的计划计算，并从<strong>预测需求、产出、库存、模拟缺货、计划内模拟服务水平和预测量</strong>推导各项计划值。现在将按相同口径生成完整计划表。
         </p>
       </div>
 
       <ProductionForecastAssumptionNote predictions={state.predictions ?? []} />
+      <ProductionValidationWarnings warnings={validationWarnings} />
       <ProductionBiasDiagnostic
         predictions={state.predictions ?? []}
         zScore={state.safetyStockZScore}
@@ -292,7 +332,9 @@ const CompletePlanView: React.FC = () => {
             <AlertCircle className="w-5 h-5 text-amber-600 flex-shrink-0" />
             <div className="flex-1">
               <div className="text-sm font-semibold text-amber-900">数据保存遇到问题</div>
-              <div className="text-sm text-amber-800 mt-1">{state.savingError}</div>
+              <div className="text-sm text-amber-800 mt-1">
+                生产计划暂未保存成功，请稍后重试。
+              </div>
               <div className="text-xs text-amber-700 mt-2">
                 💡 您仍可以查看和分析生产计划表。请重试保存，成功后再进入测验。
               </div>
@@ -310,7 +352,7 @@ const CompletePlanView: React.FC = () => {
               <CheckCircle className="w-8 h-8 text-green-600" />
               <div>
                 <div className="text-lg font-bold text-green-900">完整生产计划已生成！</div>
-                <div className="text-sm text-green-700">您已成功掌握MPS（主生产计划）的制定流程</div>
+                <div className="text-sm text-green-700">您已完成 MPS（主生产计划）制定流程练习</div>
               </div>
             </div>
             {/* 保存状态指示 */}
@@ -322,20 +364,20 @@ const CompletePlanView: React.FC = () => {
             )}
           </div>
 
-          {/* (1) 第二个月的成功案例 */}
+          {/* (1) 第二个月的计算示例 */}
           <div className="bg-white border-2 border-blue-200 rounded-lg p-5">
-            <h4 className="font-semibold text-gray-800 mb-3">(1) 第二个月的成功案例</h4>
+            <h4 className="font-semibold text-gray-800 mb-3">(1) 第二个月的计算示例</h4>
             <p className="text-sm text-gray-700 mb-3">
-              在第二个月中，我们运用前几步中学到的公式和逻辑，成功制定了第二个月的生产计划。这一步不仅为我们奠定了坚实的基础，也为未来的生产计划提供了一个清晰的模板。
+              第二个月使用前几步的公式完成了一次计划情景计算。该示例说明各字段如何衔接，实际业务仍需按新数据滚动更新。
             </p>
             <div className="bg-green-50 border border-green-300 rounded-lg p-4">
               <div className="text-sm text-green-800 space-y-2">
                 <p><strong>✓ 第二个月我们学会了：</strong></p>
                 <ul className="ml-4 space-y-1">
-                  <li>• 如何根据需求预测计算需求量、产出量、库存量和缺货量</li>
-                  <li>• 如何评估服务水平，衡量生产计划的有效性</li>
+                  <li>• 如何根据需求预测计算计划产出、库存和模拟缺货量</li>
+                  <li>• 如何计算计划内模拟服务水平并识别供需缺口</li>
                   <li>• 如何计算预测量（需求预测 + 安全库存）</li>
-                  <li>• 如何根据预测量、上月库存和缺货计算投入量</li>
+                  <li>• 如何根据预测量、上月计划库存和模拟缺货计算投入量</li>
                 </ul>
               </div>
             </div>
@@ -345,14 +387,14 @@ const CompletePlanView: React.FC = () => {
           <div className="bg-white border-2 border-purple-200 rounded-lg p-5">
             <h4 className="font-semibold text-gray-800 mb-3">(2) 逐月生成完整生产计划表的逻辑</h4>
             <p className="text-sm text-gray-700 mb-3">
-              尽管我们实际操作时是<strong>逐月生成和调整</strong>生产计划，但为了便于学习和观察，在这一刻，你们将能够看到整个生产计划表的完整展示。这张表格不仅包含了第二个月的结果，还包括了未来各个月份的生产计划数据。<strong>每个月的生产计划都是基于前一个月的计算结果，逐步推导而来的。</strong>
+              尽管我们实际操作时是<strong>逐月生成和调整</strong>生产计划，但为了便于学习和观察，在这一刻，您将能够看到整个生产计划表的完整展示。这张表格不仅包含了第二个月的结果，还包括了未来各个月份的生产计划数据。<strong>每个月的生产计划都是基于前一个月的计算结果，逐步推导而来的。</strong>
             </p>
             <div className="bg-purple-50 border border-purple-300 rounded-lg p-4">
               <div className="text-sm text-purple-800">
                 <p className="font-semibold mb-2">📊 逐月推导逻辑：</p>
                 <div className="space-y-1">
-                  <p>• <strong>第1期</strong>：标准化基准（期初库存=0，产出=需求，无缺货）</p>
-                  <p>• <strong>第2期</strong>：根据第1期期末库存和缺货，计算第2期投入量</p>
+                  <p>• <strong>第1期</strong>：标准化基准（期初库存=0，产出=预测需求，模拟缺货=0）</p>
+                  <p>• <strong>第2期</strong>：根据第1期期末计划库存和模拟缺货，计算第2期投入量</p>
                   <p>• <strong>第3期及之后</strong>：依次推导，每期都基于上期的结果</p>
                 </div>
               </div>
@@ -363,7 +405,7 @@ const CompletePlanView: React.FC = () => {
           <div className="bg-white border-2 border-indigo-200 rounded-lg p-5">
             <h4 className="font-semibold text-gray-800 mb-3">(3) 生成完整生产计划表的步骤</h4>
             <p className="text-sm text-gray-700 mb-3">
-              点击下方“查看最终MPS表”后，你将看到一张完整的生产计划表，其中展示了整个预测时段内的各项关键数据。这张表格将包括：
+              点击下方“查看最终MPS表”后，您将看到一张完整的生产计划表，其中展示了整个预测时段内的各项关键数据。这张表格将包括：
             </p>
             <div className="grid md:grid-cols-2 gap-3">
               <div className="bg-indigo-50 border border-indigo-200 rounded p-3">
@@ -376,15 +418,15 @@ const CompletePlanView: React.FC = () => {
               </div>
               <div className="bg-purple-50 border border-purple-200 rounded p-3">
                 <div className="font-semibold text-purple-900 text-sm mb-1">• 库存量</div>
-                <p className="text-xs text-purple-800">期初库存加上产出量减去实际需求量后的剩余产品数量</p>
+                <p className="text-xs text-purple-800">期初库存加上计划产出量减去预测需求量后的模拟剩余数量</p>
               </div>
               <div className="bg-red-50 border border-red-200 rounded p-3">
-                <div className="font-semibold text-red-900 text-sm mb-1">• 缺货量</div>
-                <p className="text-xs text-red-800">当产出量不足以满足需求时的缺货情况</p>
+                <div className="font-semibold text-red-900 text-sm mb-1">• 模拟缺货量</div>
+                <p className="text-xs text-red-800">当前计划可供量低于预测需求时的模拟缺口</p>
               </div>
               <div className="bg-blue-50 border border-blue-200 rounded p-3">
-                <div className="font-semibold text-blue-900 text-sm mb-1">• 服务水平</div>
-                <p className="text-xs text-blue-800">衡量企业满足市场需求能力的指标</p>
+                <div className="font-semibold text-blue-900 text-sm mb-1">• 计划内模拟服务水平</div>
+                <p className="text-xs text-blue-800">衡量当前预测情景下计划需求覆盖程度的指标</p>
               </div>
               <div className="bg-amber-50 border border-amber-200 rounded p-3">
                 <div className="font-semibold text-amber-900 text-sm mb-1">• 预测量</div>
@@ -397,7 +439,7 @@ const CompletePlanView: React.FC = () => {
           <div className="bg-white border-2 border-green-200 rounded-lg p-5">
             <h4 className="font-semibold text-gray-800 mb-3">(4) 观察与分析完整生产计划表</h4>
             <p className="text-sm text-gray-700 mb-3">
-              看到这张完整的生产计划表后，希望你能够通过观察每个月的数据变化，进一步理解生产计划制定的逻辑与关联。你们可以看到：
+              看到这张完整的生产计划表后，希望您能够通过观察每个月的数据变化，进一步理解生产计划制定的逻辑与关联。您可以看到：
             </p>
             <div className="space-y-3">
               <div className="bg-blue-50 border-l-4 border-blue-400 rounded p-3">
@@ -405,12 +447,12 @@ const CompletePlanView: React.FC = () => {
                 <p className="text-xs text-blue-800">随着需求的变化，投入量将如何相应调整</p>
               </div>
               <div className="bg-purple-50 border-l-4 border-purple-400 rounded p-3">
-                <div className="font-semibold text-purple-900 text-sm mb-1">• 服务水平的动态变化</div>
-                <p className="text-xs text-purple-800">通过不同月份的服务水平，了解生产计划的有效性</p>
+                <div className="font-semibold text-purple-900 text-sm mb-1">• 模拟服务水平的变化</div>
+                <p className="text-xs text-purple-800">通过不同月份的计划内模拟值识别供需缺口</p>
               </div>
               <div className="bg-green-50 border-l-4 border-green-400 rounded p-3">
-                <div className="font-semibold text-green-900 text-sm mb-1">• 库存与缺货的管理</div>
-                <p className="text-xs text-green-800">观察每个月的库存和缺货情况，分析这些量如何影响企业的整体运营</p>
+                <div className="font-semibold text-green-900 text-sm mb-1">• 库存与模拟缺货的权衡</div>
+                <p className="text-xs text-green-800">观察各期计划库存和模拟缺口，比较不同资源配置情景</p>
               </div>
             </div>
           </div>
@@ -420,19 +462,19 @@ const CompletePlanView: React.FC = () => {
             <h4 className="font-semibold text-gray-800 mb-3">(5) 总结</h4>
             <div className="space-y-3 text-sm text-gray-700">
               <p>
-                这张完整的生产计划表不仅是学习的成果，也是未来在实际生产管理中可以参考和应用的工具。尽管在现实中生产计划需要<strong>逐月生成和调整</strong>，但通过这次学习，已经掌握了如何系统性地制定和优化生产计划的方法。
+                这张完整计划表汇总了本次练习结果，可作为理解滚动计划的参考。现实中的生产计划需要随真实需求、库存和产能<strong>逐月更新并重新评估</strong>。
               </p>
               <div className="bg-teal-50 border border-teal-300 rounded-lg p-4">
-                <p className="font-semibold text-teal-900 mb-2">✨ 你已经掌握了：</p>
+                <p className="font-semibold text-teal-900 mb-2">✨ 本次练习覆盖了：</p>
                 <ul className="space-y-1 text-teal-800">
                   <li>• 从<strong>需求预测</strong>到<strong>投入量计算</strong>的全过程</li>
                   <li>• 如何理解和运用生产计划的各个关键变量</li>
                   <li>• 如何生成<strong>完整的生产计划表</strong></li>
-                  <li>• 如何从全局视角<strong>审视和优化</strong>生产计划</li>
+                  <li>• 如何从全局视角<strong>检查和比较</strong>生产计划</li>
                 </ul>
               </div>
               <p className="text-teal-800 bg-teal-50 border-l-4 border-teal-400 rounded p-3">
-                💡 通过这次完整的学习和操作，相信你已经掌握了从需求预测到投入量计算，再到完整生产计划表生成的全过程。
+                💡 您已完成从需求预测到投入量计算，再到完整生产计划表生成的全过程练习。
               </p>
             </div>
           </div>
@@ -442,18 +484,18 @@ const CompletePlanView: React.FC = () => {
             <h4 className="font-semibold text-amber-900 mb-2">💡 从计划中获得的洞察</h4>
             <ul className="text-sm text-amber-800 space-y-1">
               {state.targetServiceLevel != null && summary.avgServiceLevel >= state.targetServiceLevel ? (
-                <li>✅ <strong>达到目标服务水平</strong>：计划的平均实际服务水平为 {(summary.avgServiceLevel * 100).toFixed(1)}%，达到所选目标 {(state.targetServiceLevel * 100).toFixed(0)}%</li>
+                <li>✅ <strong>计划内模拟值达到目标</strong>：平均计划内模拟服务水平为 {(summary.avgServiceLevel * 100).toFixed(1)}%，达到所选规划目标 {(state.targetServiceLevel * 100).toFixed(0)}%</li>
               ) : state.targetServiceLevel != null && summary.avgServiceLevel >= Math.max(0, state.targetServiceLevel - 0.05) ? (
-                <li>⚠️ <strong>接近目标但有提升空间</strong>：平均实际服务水平为 {(summary.avgServiceLevel * 100).toFixed(1)}%，离所选目标 {(state.targetServiceLevel * 100).toFixed(0)}% 仍有差距，可复核产能</li>
+                <li>⚠️ <strong>计划内模拟值接近目标</strong>：平均计划内模拟服务水平为 {(summary.avgServiceLevel * 100).toFixed(1)}%，离所选规划目标 {(state.targetServiceLevel * 100).toFixed(0)}% 仍有差距，可复核产能</li>
               ) : (
-                <li>❌ <strong>实际服务水平低于规划目标</strong>：建议提升产能上限或优化投入策略</li>
+                <li>❌ <strong>计划内模拟服务水平低于规划目标</strong>：可比较更高产能或其他投入策略</li>
               )}
               {summary.periodsWithStockout > 0 ? (
-                <li>• <strong>{summary.periodsWithStockout}期发生缺货</strong>：这些时期的需求超过了可用库存</li>
+                <li>• <strong>{summary.periodsWithStockout} 期存在模拟缺口</strong>：这些时期的预测需求超过计划可供量</li>
               ) : (
-                <li>• <strong>无缺货发生</strong>：完美满足所有需求！</li>
+                <li>• <strong>计划内无模拟缺口</strong>：在当前预测情景下，计划可供量覆盖了预测需求</li>
               )}
-              <li>• <strong>库存管理</strong>：平均库存为{Math.round(summary.avgInventory)}，需要平衡库存成本与服务水平</li>
+              <li>• <strong>库存管理</strong>：平均计划库存为 {Math.round(summary.avgInventory)}，仍需权衡库存成本与供需风险</li>
             </ul>
           </div>
 
@@ -492,7 +534,7 @@ const CompletePlanView: React.FC = () => {
           <p className="text-sm text-blue-900">
             💡 <strong>提示：</strong>
             完整的MPS表格显示在下方。表格包含所有{state.forecastPeriods}期的详细数据，
-            包括需求预测、安全库存、投入量、产出量、库存、缺货和服务水平。
+            包括需求预测、安全库存、投入量、产出量、计划库存、模拟缺货和计划内模拟服务水平。
             您可以滚动查看所有数据列。
           </p>
         </div>

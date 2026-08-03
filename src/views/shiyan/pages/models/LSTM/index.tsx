@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
+import { Routes, Route, useNavigate, useLocation } from 'react-router';
 import ModelStepLayout from '../components/ModelStepLayout';
 import Intro from './Intro';
 import Preprocessing, { type PreprocessingProps } from './Preprocessing';
@@ -13,14 +13,15 @@ import { MODEL_RETRY_LIMITS } from '../constants';
 import { useGuidedModelTraining } from '../hooks/useGuidedModelTraining';
 import RetryExceededFallback from '../components/RetryExceededFallback';
 import { alignPredictionRows, parseModelMetrics } from '../resultAlignment';
+import { MAX_LSTM_ADDITIONAL_FEATURES } from './featureContract';
 
-const MODEL_NAME = 'LSTM模型';
+const MODEL_NAME = 'LSTM 模型';
 const BASE_PATH = '/model/lstm';
 
 const STEPS = [
   { id: 'intro', name: '方法步骤', path: `${BASE_PATH}/intro`, component: Intro },
   { id: 'preprocessing', name: '数据预处理', path: `${BASE_PATH}/preprocessing`, component: Preprocessing },
-  { id: 'build', name: '构建LSTM模型', path: `${BASE_PATH}/build`, component: Build },
+  { id: 'build', name: '选择历史输入特征', path: `${BASE_PATH}/build`, component: Build },
   { id: 'results', name: '分阶段训练与结果', path: `${BASE_PATH}/results`, component: Results },
 ];
 
@@ -94,7 +95,7 @@ const LSTMStepper: React.FC = () => {
       throw new Error('LSTM 计算结果格式无效');
     }
     if (response.status !== "success") {
-      throw new Error(response.message || "计算失败，请重试...");
+      throw new Error(response.message || "计算失败，请重试。");
     }
 
     if (!response.results || typeof response.results !== 'object' || Array.isArray(response.results)) {
@@ -111,6 +112,14 @@ const LSTMStepper: React.FC = () => {
         fallbackMonths: evaluateMonths,
       }),
       metrics,
+      trainingRegime: typeof apiResults.training_regime === 'string'
+        ? apiResults.training_regime
+        : null,
+      trainingMetadata: apiResults.training_metadata
+        && typeof apiResults.training_metadata === 'object'
+        && !Array.isArray(apiResults.training_metadata)
+        ? apiResults.training_metadata
+        : null,
     };
 
     const recoveredModelState = {
@@ -162,7 +171,7 @@ const LSTMStepper: React.FC = () => {
     lockPath: location.pathname,
     setTrainingLock,
     getErrorMessage: (jobError) =>
-      jobError instanceof Error ? jobError.message : '遇到错误，请重试...',
+      jobError instanceof Error ? jobError.message : '遇到错误，请重试。',
   });
 
   useEffect(() => {
@@ -197,10 +206,10 @@ const LSTMStepper: React.FC = () => {
 
   const currentStep = useMemo(() => {
     if (isNormalizationInfoPage) {
-      return { id: 'normalization-info', name: '标准化介绍', path: NORMALIZATION_INFO_PATH, component: NormalizationInfo };
+      return { id: 'normalization-info', name: '数值缩放说明', path: NORMALIZATION_INFO_PATH, component: NormalizationInfo };
     }
     if (isLSTMMethodInfoPage) {
-      return { id: 'lstm-method-info', name: '构建LSTM方法', path: LSTM_METHOD_INFO_PATH, component: LSTMMethodInfo };
+      return { id: 'lstm-method-info', name: 'LSTM 构建方法', path: LSTM_METHOD_INFO_PATH, component: LSTMMethodInfo };
     }
     if (isComparisonPage) {
       return { id: 'comparison', name: '模型对比', path: COMPARISON_PATH, component: ModelComparison };
@@ -221,8 +230,10 @@ const LSTMStepper: React.FC = () => {
   }, [currentStep?.id, target, productFieldOptions]);
 
   const areParamsValid = useMemo(() => {
-    return !!normalization && !!target;
-  }, [normalization, target]);
+    return !!normalization
+      && !!target
+      && features.length <= MAX_LSTM_ADDITIONAL_FEATURES;
+  }, [features.length, normalization, target]);
 
   const normSelected = useMemo(() => {
     return !!normalization;

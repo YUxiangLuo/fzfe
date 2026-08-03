@@ -1,6 +1,6 @@
 import React, { useRef, useEffect } from 'react';
 import { CheckCircle, Circle, Lock, RotateCcw } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { ProductionPlanProvider, useProductionPlan } from './ProductionPlanContextV2';
 import { useExperiment } from '../../contexts/ExperimentContext.zustand';
 import { ROUTES } from '../../constants/routes';
@@ -38,7 +38,7 @@ const ProductionPlanContent: React.FC = () => {
   const learningSteps = [
     { id: 1, title: '规划总览', component: NewStep1 },
     { id: 2, title: '生产变量', component: NewStep2 },
-    { id: 3, title: '服务水平', component: NewStep3 },
+    { id: 3, title: '模拟服务水平', component: NewStep3 },
     { id: 4, title: '预测量', component: NewStep4 },
     { id: 5, title: '投入量', component: NewStep5 },
   ];
@@ -228,7 +228,12 @@ const ProductionPlanContent: React.FC = () => {
                 {/* Button moved to bottom right */}
               </div>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto">
+            <div
+              className="flex-1 min-h-0 overflow-y-auto"
+              role="region"
+              tabIndex={0}
+              aria-label="完整主生产计划表纵向滚动区域"
+            >
               <MPSTableViewV2 />
             </div>
             <div className="mt-4 flex justify-end flex-shrink-0">
@@ -269,7 +274,12 @@ const ProductionPlanContent: React.FC = () => {
                   期1作为参考示例，期2用于渐进式学习，随着学习进度逐步填充完整
                 </p>
               </div>
-              <div className="flex-1 min-h-0 overflow-y-auto">
+              <div
+                className="flex-1 min-h-0 overflow-y-auto"
+                role="region"
+                tabIndex={0}
+                aria-label="主生产计划表纵向滚动区域"
+              >
                 <MPSTableViewV2 />
               </div>
             </div>
@@ -320,9 +330,9 @@ export const ProductionPlanSteps: React.FC = () => {
     return (
       <div className="h-full flex items-center justify-center">
         <div className="text-center max-w-md px-6">
-          <h2 className="text-xl font-semibold text-gray-900">请先完成最佳模型选择</h2>
+          <h2 className="text-xl font-semibold text-gray-900">请先选择后续使用的模型</h2>
           <p className="mt-2 text-sm text-gray-600">
-            生产计划需要基于评估页中选定的最佳模型生成预测结果。
+            生产计划需要基于评估页中选定的模型生成预测结果。
           </p>
           <button
             type="button"

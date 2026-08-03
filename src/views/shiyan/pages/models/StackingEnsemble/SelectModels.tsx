@@ -1,6 +1,7 @@
 import React from 'react';
 import { useExperiment } from '../../../contexts/ExperimentContext.zustand';
 import { AlertTriangle } from 'lucide-react';
+import { formatTrainingErrorMessage } from '../components/modelTrainingCopy';
 
 export interface SelectModelsProps {
   selectedModels: string[];
@@ -14,8 +15,8 @@ const SelectModels: React.FC<SelectModelsProps> = ({ selectedModels, setSelected
   const completedModels = [
     { id: 'moving_average', name: '移动平均法', completed: state.moving_average_completed },
     { id: 'exponential_smoothing', name: '指数平滑法', completed: state.exponential_smoothing_completed },
-    { id: 'arima', name: 'ARIMA模型', completed: state.arima_completed },
-    { id: 'lstm', name: 'LSTM模型', completed: state.lstm_completed },
+    { id: 'arima', name: 'ARIMA 模型', completed: state.arima_completed },
+    { id: 'lstm', name: 'LSTM 模型', completed: state.lstm_completed },
   ].filter(m => m.completed);
 
   const handleToggle = (modelId: string) => {
@@ -36,7 +37,7 @@ const SelectModels: React.FC<SelectModelsProps> = ({ selectedModels, setSelected
 
       <div className="p-6 bg-gradient-to-br from-teal-50 to-emerald-50 rounded-lg border border-teal-200 shadow-sm">
         <label className="block text-lg font-semibold text-gray-800 mb-4">
-          可用的基础模型:
+          可用的基础模型：
         </label>
         <div className="space-y-3">
           {completedModels.length > 0 ? (
@@ -74,7 +75,7 @@ const SelectModels: React.FC<SelectModelsProps> = ({ selectedModels, setSelected
       {error && (
         <div className="flex items-center gap-2 text-sm text-red-600 bg-red-50 p-4 rounded-lg border border-red-200">
           <AlertTriangle className="w-5 h-5 flex-shrink-0" />
-          <span>{error}</span>
+          <span>{formatTrainingErrorMessage(error)}</span>
         </div>
       )}
     </div>

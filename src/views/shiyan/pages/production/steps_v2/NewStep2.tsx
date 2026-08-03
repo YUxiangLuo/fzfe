@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { TrendingUp, ArrowRight, Calculator, Info, Loader2, Package, AlertCircle } from 'lucide-react';
+import { TrendingUp, ArrowRight, Calculator, Info, Loader2, Package } from 'lucide-react';
 import { useProductionPlan } from '../ProductionPlanContextV2';
 import { useToast } from '../../../shared/hooks/useToast';
 import { Toast } from '../../../shared/components/common/Toast';
@@ -11,8 +11,8 @@ const MODEL_NAME_MAP: Record<string, string> = {
   'arima': 'ARIMA',
   'lstm': 'LSTM',
   'ensemble_weighted': '加权平均融合',
-  'ensemble_boosting': 'Boosting集成',
-  'ensemble_stacking': 'Stacking集成',
+  'ensemble_boosting': 'Boosting 融合',
+  'ensemble_stacking': 'Stacking 融合',
 };
 
 /**
@@ -28,6 +28,7 @@ const MODEL_NAME_MAP: Record<string, string> = {
 const NewStep2: React.FC = () => {
   const { state, updatePeriod2Data, completeCurrentStep } = useProductionPlan();
   const { toast, showToast, hideToast } = useToast();
+  const selectedModelName = MODEL_NAME_MAP[state.selectedBestModel] ?? '所选模型';
 
   const [hasCalculated, setHasCalculated] = useState(false);
   const [isPeriod2Loaded, setIsPeriod2Loaded] = useState(false);
@@ -95,7 +96,7 @@ const NewStep2: React.FC = () => {
 
   const handleNext = () => {
     if (!hasCalculated) {
-      showToast('请先计算第2期的库存和缺货', 'error');
+      showToast('请先计算第2期的计划库存和模拟缺货', 'error');
       return;
     }
 
@@ -122,8 +123,8 @@ const NewStep2: React.FC = () => {
           <Package className="w-6 h-6 text-white" />
         </div>
         <div>
-          <h3 className="text-xl font-bold text-gray-900">第2步：需求量、产出量、库存量和缺货量</h3>
-          <p className="text-sm text-green-600">Demand, Output, Inventory & Stockout</p>
+          <h3 className="text-xl font-bold text-gray-900">第2步：预测需求、产出、库存和模拟缺货</h3>
+          <p className="text-sm text-green-600">需求、产出、库存与模拟缺货</p>
         </div>
       </div>
 
@@ -135,10 +136,10 @@ const NewStep2: React.FC = () => {
         </h4>
         <div className="space-y-3 text-sm text-green-800">
           <p>
-            <strong>目的：</strong>详细计算并分析需求量、产出量、库存量和缺货量，帮助你们掌握如何通过这些量来评估生产计划的有效性。
+            <strong>目的：</strong>计算并分析预测需求、计划产出、库存和模拟缺货，理解这些计划量之间的关系。
           </p>
           <p>
-            <strong>重要性：</strong>需求量决定了市场的实际需求，而产出量、库存量和缺货量则反映了企业的生产响应能力。通过这些量的计算，可以判断生产计划是否能够有效满足市场需求，并识别潜在的库存管理问题。
+            <strong>重要性：</strong>本步骤使用模型预测作为计划需求，并据此计算产出、库存和模拟缺货。结果用于比较当前计划在该预测情景下的供需匹配情况，不代表未来真实需求已经发生。
           </p>
         </div>
       </div>
@@ -148,21 +149,21 @@ const NewStep2: React.FC = () => {
         <div className="flex items-start space-x-3 mb-4">
           <div className="w-8 h-8 bg-blue-500 text-white rounded-full flex items-center justify-center text-sm font-bold flex-shrink-0">1</div>
           <div className="flex-1">
-            <h4 className="font-semibold text-gray-800 mb-2">需求量的定义与重要性</h4>
+            <h4 className="font-semibold text-gray-800 mb-2">预测需求的定义与影响</h4>
           </div>
         </div>
 
         <div className="space-y-3 text-sm text-gray-700">
           <p>
-            <strong>需求量</strong>是指市场在某一时段内实际需要的产品数量。它直接由市场需求决定，是制定生产计划的出发点。
+            本实验中的<strong>需求量</strong>是模型对相应时期需求的预测值，也是生产计划计算的需求情景。未来真实需求可能与该预测不同。
           </p>
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
             <p className="text-blue-900">
-              <strong>⚠️ 重要性：</strong>需求量的准确性至关重要，因为它不仅影响当前的生产安排，还影响库存管理和未来的生产计划。
+              <strong>⚠️ 重要性：</strong>预测误差会传导到生产、库存和模拟缺货结果，因此应结合不确定性信息和业务判断复核计划。
             </p>
           </div>
           <p>
-            在第一个月中假设需求量与产出量相等，这意味着市场需求得到了完全满足，没有出现缺货或库存积压的情况。
+            第一月采用标准化假设：产出量等于预测需求，因此该计划情景中的期末库存与模拟缺货量均为 0；这不是对未来真实供需结果的确认。
           </p>
         </div>
       </div>
@@ -178,10 +179,10 @@ const NewStep2: React.FC = () => {
 
         <div className="space-y-3 text-sm text-gray-700">
           <p>
-            <strong>产出量</strong>是指在一个生产周期结束时，企业实际生产出来的产品数量。在前一步中我们提到，产出量与上个月的投入量密切相关。在我们的生产计划中，第二个月的产出量等于第一个月的投入量（但不超过产能上限），即产出量 = min(上月投入量, 产能上限)。因此，准确的投入量计算对于确保产出量满足市场需求非常关键。
+            <strong>产出量</strong>是计划中一个生产周期结束时可完成的产品数量。第二个月的计划产出等于第一个月投入量与产能上限中的较小值，即产出量 = min(上月投入量, 产能上限)。投入假设和产能设置会共同影响供需匹配结果。
           </p>
           <div className="bg-gradient-to-r from-amber-50 to-orange-50 border-2 border-amber-400 rounded-lg p-4">
-            <p className="text-amber-900 font-semibold mb-2">⏱️ 提前期（Lead Time）的影响</p>
+            <p className="text-amber-900 font-semibold mb-2">⏱️ 提前期的影响</p>
             <p className="text-amber-800 text-sm mb-2">
               提前期是指从生产开始到产品完成所需的时间。本实验中提前期为 <strong>1 个月</strong>，这意味着：
             </p>
@@ -208,16 +209,16 @@ const NewStep2: React.FC = () => {
 
         <div className="space-y-3 text-sm text-gray-700">
           <p>
-            <strong>库存量</strong>是指在满足市场需求后，企业在某一时段内剩余的产品数量。合理的库存量管理有助于企业在需求波动时保持稳定的供应，避免因供不应求而导致的缺货情况。
+            本页的<strong>库存量</strong>是期初库存与计划产出覆盖预测需求后的模拟剩余量，可用于比较库存缓冲和供需缺口。
           </p>
           <div className="bg-purple-50 border border-purple-300 rounded-lg p-4">
             <p className="font-semibold text-purple-900 mb-2">计算公式：</p>
             <div className="font-mono text-sm bg-white p-3 rounded border border-purple-200">
-              期末库存 = 期初库存 + 产出量 - 实际需求量
+              期末库存 = 期初库存 + 产出量 - 预测需求量
             </div>
           </div>
           <p>
-            通过这个公式，可以清楚地看出，当产出量大于需求量时，多余的产品将转化为库存。如果我们假设第一个月的产出量刚好等于需求量，那么第一个月的库存量将为 0，这也是我们标准化第一个月的原因之一。
+            在当前计划情景中，当产出量大于预测需求时，差额转化为模拟库存。第一月假设产出量等于预测需求，因此模拟期末库存为 0。
           </p>
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
             <p className="text-blue-900">
@@ -232,22 +233,22 @@ const NewStep2: React.FC = () => {
         <div className="flex items-start space-x-3 mb-4">
           <div className="w-8 h-8 bg-red-500 text-white rounded-full flex items-center justify-center text-sm font-bold flex-shrink-0">4</div>
           <div className="flex-1">
-            <h4 className="font-semibold text-gray-800 mb-2">缺货量的计算与管理</h4>
+            <h4 className="font-semibold text-gray-800 mb-2">模拟缺货量的计算与管理</h4>
           </div>
         </div>
 
         <div className="space-y-3 text-sm text-gray-700">
           <p>
-            <strong>缺货量</strong>是指当产出量不足以满足市场需求时，企业未能满足的那部分需求。这是企业在制定生产计划时必须尽量避免的情况，因为缺货不仅会导致市场份额的流失，还会影响企业的信誉。
+            <strong>模拟缺货量</strong>是指在当前预测需求情景下，期初库存与产出不足以覆盖计划需求的差额。它用于识别计划风险，不是已经发生的真实缺货。
           </p>
           <div className="bg-red-50 border border-red-300 rounded-lg p-4">
             <p className="font-semibold text-red-900 mb-2">计算公式：</p>
             <div className="font-mono text-sm bg-white p-3 rounded border border-red-200">
-              缺货量 = max(0, 实际需求量 - 期初库存 - 产出量)
+              模拟缺货量 = max(0, 预测需求量 - 期初库存 - 产出量)
             </div>
           </div>
           <p>
-            在第一个月的标准化处理过程中，我们假设缺货量为 0，这意味着企业的生产完全满足了市场需求。然而，在实际生产中，需求波动可能导致缺货的发生，因此在制定生产计划时需要特别注意这一点。
+            第一月标准化处理将模拟缺货量设为 0。未来真实需求仍可能波动，因此不能把该假设理解为不会发生缺货。
           </p>
         </div>
       </div>
@@ -259,10 +260,10 @@ const NewStep2: React.FC = () => {
           <p>在第一个月中，我们采用了标准化处理：</p>
           <ul className="ml-4 space-y-1">
             <li>• <strong>期初库存</strong> = 0（标准化基准）</li>
-            <li>• <strong>需求量</strong> = {state.period1Data.demandForecast ?? 'N/A'}（预测需求）</li>
-            <li>• <strong>产出量</strong> = {state.period1Data.productionOutput ?? 'N/A'}（假设正好满足需求）</li>
-            <li>• <strong>期末库存</strong> = 0（因为产出=需求）</li>
-            <li>• <strong>缺货</strong> = 0（无缺货）</li>
+            <li>• <strong>预测需求量</strong> = {state.period1Data.demandForecast ?? '暂无'}</li>
+            <li>• <strong>产出量</strong> = {state.period1Data.productionOutput ?? '暂无'}（标准化为等于预测需求）</li>
+            <li>• <strong>模拟期末库存</strong> = 0（因为产出=预测需求）</li>
+            <li>• <strong>模拟缺货量</strong> = 0（标准化假设）</li>
           </ul>
         </div>
       </div>
@@ -274,7 +275,7 @@ const NewStep2: React.FC = () => {
           <div className="flex-1">
             <h4 className="font-semibold text-green-900 mb-2">第二个月的实例应用</h4>
             <p className="text-sm text-green-800">
-              在第二个月，我们将基于第一个月的产出量和实际需求量来计算库存量和缺货量。这一步的计算结果将直接影响对未来投入量的规划。
+              第二个月使用模型给出的预测需求和计划产出计算库存与模拟缺货。这一情景结果将用于后续投入量规划。
             </p>
           </div>
         </div>
@@ -319,12 +320,12 @@ const NewStep2: React.FC = () => {
                   {/* 模型信息 */}
                   <div className="mb-3 p-3 bg-blue-50 rounded-lg border border-blue-200">
                     <p className="text-sm text-blue-800">
-                      🤖 <strong>使用模型</strong>：{MODEL_NAME_MAP[state.selectedBestModel] || state.selectedBestModel}
+                      🤖 <strong>使用模型</strong>：{selectedModelName}
                     </p>
                   </div>
 
                   <div className="bg-gradient-to-r from-blue-50 to-blue-100 rounded-lg p-4 border border-blue-300">
-                    <div className="text-xs text-blue-700 mb-1">第2期需求量</div>
+                    <div className="text-xs text-blue-700 mb-1">第2期预测需求量</div>
                     <div className="text-3xl font-bold text-blue-900">{period2DemandValue}</div>
                     <div className="text-xs text-blue-600 mt-1">单位：件</div>
                   </div>
@@ -350,7 +351,7 @@ const NewStep2: React.FC = () => {
                       <div className="text-xs text-gray-500 mt-1">= 第1期期末库存</div>
                     </div>
                     <div className="bg-blue-50 p-3 rounded border border-blue-200">
-                      <div className="text-xs text-blue-700">第2期需求量</div>
+                      <div className="text-xs text-blue-700">第2期预测需求量</div>
                       <div className="text-lg font-bold text-blue-900">{period2Demand}</div>
                       <div className="text-xs text-blue-600 mt-1">需求预测结果</div>
                     </div>
@@ -394,7 +395,7 @@ const NewStep2: React.FC = () => {
                   className="w-full px-4 py-3 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition-colors flex items-center justify-center space-x-2"
                 >
                   <Calculator className="w-5 h-5" />
-                  <span>计算库存量和缺货量</span>
+                  <span>计算库存量和模拟缺货量</span>
                 </button>
 
                 {/* 计算结果 */}
@@ -407,7 +408,7 @@ const NewStep2: React.FC = () => {
                       <div className="bg-purple-50 border border-purple-200 rounded-lg p-4 mb-3">
                         <div className="text-sm font-semibold text-purple-900 mb-2">库存量计算：</div>
                         <div className="font-mono text-sm text-purple-800 space-y-1">
-                          <div>期末库存 = 期初库存 + 产出量 - 实际需求量</div>
+                          <div>期末库存 = 期初库存 + 产出量 - 预测需求量</div>
                           <div className="ml-4">= {period2BeginningInventory} + {productionOutput} - {period2Demand}</div>
                           <div className="ml-4">= {period2BeginningInventory + productionOutput - period2Demand}</div>
                           <div className="ml-4 font-bold text-purple-900">
@@ -421,16 +422,16 @@ const NewStep2: React.FC = () => {
 
                       {/* 缺货计算 */}
                       <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-                        <div className="text-sm font-semibold text-red-900 mb-2">缺货量计算：</div>
+                        <div className="text-sm font-semibold text-red-900 mb-2">模拟缺货量计算：</div>
                         <div className="font-mono text-sm text-red-800 space-y-1">
-                          <div>缺货量 = max(0, 实际需求量 - 期初库存 - 产出量)</div>
+                          <div>模拟缺货量 = max(0, 预测需求量 - 期初库存 - 产出量)</div>
                           <div className="ml-4">
                             = max(0, {period2Demand} - ({period2BeginningInventory} + {productionOutput}))
                           </div>
                           <div className="ml-4">= max(0, {period2Demand - period2BeginningInventory - productionOutput})</div>
                           <div className="ml-4 font-bold text-red-900">
-                            缺货量 = {stockout}
-                            {stockout! > 0 && <span className="ml-2">⚠️ 发生缺货！</span>}
+                            模拟缺货量 = {stockout}
+                            {stockout! > 0 && <span className="ml-2">⚠️ 当前计划存在缺口</span>}
                           </div>
                         </div>
                       </div>
@@ -441,7 +442,7 @@ const NewStep2: React.FC = () => {
                       <div className="text-sm font-semibold text-gray-800 mb-3">📋 第2期结果总结：</div>
                       <div className="grid grid-cols-2 gap-3 text-sm">
                         <div className="bg-white p-2 rounded">
-                          <span className="text-gray-600">需求量：</span>
+                          <span className="text-gray-600">预测需求量：</span>
                           <span className="font-bold text-gray-900 ml-2">{period2Demand}</span>
                         </div>
                         <div className="bg-white p-2 rounded">
@@ -453,7 +454,7 @@ const NewStep2: React.FC = () => {
                           <span className="font-bold text-purple-700 ml-2">{endingInventory}</span>
                         </div>
                         <div className="bg-white p-2 rounded">
-                          <span className="text-gray-600">缺货量：</span>
+                          <span className="text-gray-600">模拟缺货量：</span>
                           <span className={`font-bold ml-2 ${stockout! > 0 ? 'text-red-600' : 'text-green-600'}`}>
                             {stockout}
                           </span>
@@ -464,10 +465,10 @@ const NewStep2: React.FC = () => {
                       <div className="mt-3 p-3 bg-white rounded border border-blue-200">
                         <p className="text-xs text-gray-700">
                           {productionOutput > period2Demand
-                            ? `✓ 产出量（${productionOutput}）大于需求量（${period2Demand}），剩余的产品将成为库存（${endingInventory}）。`
+                            ? `计划产出量（${productionOutput}）大于预测需求量（${period2Demand}），情景中的期末库存为 ${endingInventory}。`
                             : productionOutput < period2Demand
-                            ? `⚠️ 产出量（${productionOutput}）小于需求量（${period2Demand}），会出现缺货情况（${stockout}），需要在后续生产计划中进行调整。`
-                            : `✓ 产出量（${productionOutput}）刚好等于需求量（${period2Demand}），库存和缺货均为0。`
+                            ? `计划产出量（${productionOutput}）小于预测需求量（${period2Demand}），模拟缺口为 ${stockout}，可在后续计划中调整。`
+                            : `计划产出量（${productionOutput}）等于预测需求量（${period2Demand}），情景中的期末库存和模拟缺口均为 0。`
                           }
                         </p>
                       </div>
@@ -484,8 +485,8 @@ const NewStep2: React.FC = () => {
       <div className="bg-blue-50 border-l-4 border-blue-500 rounded-lg p-4">
         <h4 className="font-semibold text-blue-900 mb-2">💡 关键理解</h4>
         <ul className="text-sm text-blue-800 space-y-1">
-          <li>• 理解<strong>需求量、产出量、库存量与缺货量</strong>之间的关系，是制定生产计划的核心步骤之一</li>
-          <li>• 只有通过准确计算这些量，才能合理安排生产，确保企业的市场供应平衡</li>
+          <li>• 理解<strong>预测需求、产出、库存与模拟缺货</strong>之间的关系，是制定生产计划的核心步骤之一</li>
+          <li>• 这些计算用于比较计划方案；真实供需结果仍取决于未来需求、产能和执行情况</li>
           <li>• <strong>提前期</strong>（1个月）的存在要求我们必须提前规划投入量</li>
           <li>• 通过这一过程，逐步实现对生产计划的有效管理</li>
         </ul>
@@ -495,7 +496,7 @@ const NewStep2: React.FC = () => {
       {hasCalculated && (
         <div className="bg-green-50 border border-green-200 rounded-lg p-4">
           <p className="text-sm text-green-800">
-            ✓ 已完成第2期的库存和缺货计算，右侧表格已同步更新。请点击“下一步”，我们来学习如何评估“服务水平”。
+            已完成第2期的库存和模拟缺货计算，右侧表格已同步更新。请点击“下一步”，学习如何计算计划内模拟服务水平。
           </p>
         </div>
       )}

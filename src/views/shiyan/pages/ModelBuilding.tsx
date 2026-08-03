@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo } from 'react';
-import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { Navigate, Routes, Route, useLocation, useNavigate } from 'react-router';
 import { useExperiment } from '../contexts/ExperimentContext.zustand';
 import { useStepStartRecorder } from '../hooks/useStepStartRecorder';
 import ScenarioIntroduction from './models/ScenarioIntroduction';
@@ -16,6 +16,7 @@ import LSTMModelRoutes from './models/LSTM';
 import WeightedEnsembleModelRoutes from './models/WeightedEnsemble';
 import BoostingEnsembleModelRoutes from './models/BoostingEnsemble';
 import StackingEnsembleModelRoutes from './models/StackingEnsemble';
+import { getModelSubrouteRedirectPath } from '../utils/modelRouteGuards';
 
 const CURRENT_STEP = 5;
 
@@ -55,6 +56,7 @@ const ModelBuilding: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { state, recordStepEvent } = useExperiment();
+  const subStepProgressRef = useRef<HTMLDivElement>(null);
 
   useStepStartRecorder(CURRENT_STEP, state.highest_completed_step, recordStepEvent);
 
@@ -100,21 +102,43 @@ const ModelBuilding: React.FC = () => {
     return index >= 0 ? index : 0;
   }, [isModelRoute, isEnsembleRoute, location.pathname, subSteps]);
 
+  useEffect(() => {
+    const container = subStepProgressRef.current;
+    const activeStep = container?.querySelector<HTMLElement>('[data-current-sub-step="true"]');
+    if (!container || !activeStep) return;
+
+    container.scrollLeft = Math.max(
+      0,
+      activeStep.offsetLeft - (container.clientWidth - activeStep.clientWidth) / 2,
+    );
+  }, [currentSubStepIndex]);
+
+  const subrouteRedirectPath = getModelSubrouteRedirectPath(location.pathname, state);
+  if (subrouteRedirectPath) {
+    return <Navigate to={subrouteRedirectPath} replace />;
+  }
+
   return (
     <div className="h-full flex flex-col overflow-hidden">
-      <div className="px-8 pt-6 pb-4 flex-shrink-0 bg-gray-50">
-        <div className="flex items-center justify-between gap-4">
+      <div className="flex-shrink-0 bg-gray-50 px-4 pb-4 pt-6 sm:px-8">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <h1 className="text-2xl font-bold text-gray-900 whitespace-nowrap">步骤 5: 建立需求预测</h1>
-          <div className="flex items-center gap-2 flex-1 overflow-x-auto">
+          <div
+            ref={subStepProgressRef}
+            className="flex items-center gap-2 flex-1 overflow-x-auto"
+            role="region"
+            aria-label="需求预测阶段进度"
+            tabIndex={0}
+          >
             {subSteps.map((step, index) => {
               const isActive = index === currentSubStepIndex;
-              const isCompleted = index < currentSubStepIndex;
               return (
                 <React.Fragment key={step.id}>
                   <div className="flex items-center gap-2 px-2 py-1 whitespace-nowrap">
                     <span
+                      data-current-sub-step={isActive ? 'true' : undefined}
                       className={`text-sm font-medium transition-colors ${
-                        isActive ? 'text-gray-900 font-semibold' : isCompleted ? 'text-gray-600' : 'text-gray-400'
+                        isActive ? 'text-gray-900 font-semibold' : 'text-gray-600'
                       }`}
                     >
                       {index + 1}. {step.name}
@@ -130,7 +154,7 @@ const ModelBuilding: React.FC = () => {
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 px-8 pb-6 overflow-y-auto">
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-6 sm:px-8">
         <Routes>
           <Route path="scenario" element={<ScenarioIntroduction />} />
           <Route path="role-intro" element={<RoleIntroduction />} />
