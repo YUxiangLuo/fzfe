@@ -37,8 +37,47 @@ const DATASET_NAME_MIN_LENGTH = 2;
 const MAX_DATASET_NAME_LENGTH = 100;
 const MAX_DATASET_NOTES_LENGTH = 200;
 const MAX_DATASET_FILE_SIZE = 50 * 1024 * 1024; // 50MB
+const MAX_DATASET_ROWS = 100_000;
+const MAX_DATASET_SEGMENTS = 1_000;
+const MAX_DATASET_SEGMENT_ROWS = 10_000;
+export const DATASET_UPLOAD_TIMEOUT_MS = 120_000;
 const ALLOWED_DATASET_EXTENSIONS = [".csv"];
 type DatasetRefreshResult = "applied" | "failed" | "stale";
+
+const stripHttpStatusPrefix = (message: string): string =>
+    message.replace(/^HTTP\s+\d{3}(?:\s+[^-]+)?\s*-\s*/i, '').trim();
+
+export const getDatasetUploadErrorMessage = (error: unknown): string => {
+    const payload = typeof error === 'object' && error !== null
+        ? (error as { payload?: unknown }).payload
+        : null;
+    const payloadRecord = typeof payload === 'object' && payload !== null
+        ? payload as Record<string, unknown>
+        : null;
+
+    if (typeof payloadRecord?.message === 'string' && payloadRecord.message.trim()) {
+        return payloadRecord.message.trim();
+    }
+
+    const missingHeaders = Array.isArray(payloadRecord?.missing_headers)
+        ? payloadRecord.missing_headers.filter(
+            (value): value is string => typeof value === 'string' && value.trim().length > 0,
+        )
+        : [];
+    if (missingHeaders.length > 0) {
+        return `缺少必需列：${missingHeaders.join('、')}`;
+    }
+
+    if (typeof payloadRecord?.error === 'string' && payloadRecord.error.trim()) {
+        return payloadRecord.error.trim();
+    }
+
+    if (error instanceof Error && error.message.trim()) {
+        return stripHttpStatusPrefix(error.message) || '上传失败，请检查文件后重试';
+    }
+
+    return '上传失败，请检查文件后重试';
+};
 
 const ExperimentDataView: React.FC = () => {
     const { message, modal } = AntdApp.useApp();
@@ -190,7 +229,9 @@ const ExperimentDataView: React.FC = () => {
         formData.append("description", values.notes ? values.notes.trim() : "");
 
         try {
-            const newDataset = await apiClient.postFormData("/datasets", formData);
+            const newDataset = await apiClient.postFormData("/datasets", formData, {
+                timeoutMs: DATASET_UPLOAD_TIMEOUT_MS,
+            });
             if (!isMountedRef.current) return;
             // A list request that started before this mutation does not contain
             // the newly created row and must never overwrite the local commit.
@@ -213,7 +254,7 @@ const ExperimentDataView: React.FC = () => {
                 message.warning('上传成功，但列表刷新失败，请手动刷新页面');
             }
         } catch (err: any) {
-            if (isMountedRef.current) message.error(`上传失败: ${err.message}`);
+            if (isMountedRef.current) message.error(`上传失败：${getDatasetUploadErrorMessage(err)}`);
         } finally {
             finishMutation();
         }
@@ -404,7 +445,11 @@ const ExperimentDataView: React.FC = () => {
                         <Upload {...uploadProps} maxCount={1} accept=".csv">
                             <Button icon={<UploadOutlined />}>选择文件</Button>
                         </Upload>
-                        <Text type="secondary" style={{ display: 'block', marginTop: 8 }}>仅支持CSV格式，文件大小不超过50MB</Text>
+                        <Text type="secondary" style={{ display: 'block', marginTop: 8 }}>
+                            仅支持CSV格式；文件不超过50MB；整个CSV最多{MAX_DATASET_ROWS.toLocaleString('en-US')}条数据记录（不含表头），
+                            最多{MAX_DATASET_SEGMENTS.toLocaleString('en-US')}个行业/公司/产品组合，每个组合最多
+                            {MAX_DATASET_SEGMENT_ROWS.toLocaleString('en-US')}条
+                        </Text>
                     </Form.Item>
                 </Form>
             </Modal>
