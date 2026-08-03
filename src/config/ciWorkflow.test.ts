@@ -5,14 +5,33 @@ import path from "node:path";
 const CI_WORKFLOW = path.resolve(import.meta.dir, "../../.github/workflows/ci.yml");
 
 describe("frontend CI backend revision selection", () => {
-  test("resolves the backend revision once and shares it across both browser jobs", async () => {
+  test("resolves the backend revision once and shares it across verification and browser jobs", async () => {
     const workflow = await readFile(CI_WORKFLOW, "utf8");
 
-    expect(workflow.match(/^    needs: resolve-backend-ref$/gm)).toHaveLength(2);
+    expect(workflow.match(/^    needs: resolve-backend-ref$/gm)).toHaveLength(3);
     expect(
       workflow.match(/ref: \$\{\{ needs\.resolve-backend-ref\.outputs\.backend_ref \}\}/g),
-    ).toHaveLength(2);
+    ).toHaveLength(3);
     expect(workflow).not.toContain("inputs.backend_ref || 'main'");
+  });
+
+  test("generates ignored E2E fixtures before clean-checkout typechecking", async () => {
+    const workflow = await readFile(CI_WORKFLOW, "utf8");
+    const verifyJob = workflow
+      .split("\n  verify:", 2)[1]
+      ?.split("\n  browser-smoke:", 1)[0];
+
+    expect(verifyJob).toBeDefined();
+    expect(verifyJob).toContain("Check out frontend");
+    expect(verifyJob).toContain("path: fzfe");
+    expect(verifyJob).toContain("Check out backend fixture definitions");
+    expect(verifyJob).toContain("path: fzbe");
+    expect(verifyJob).toContain("working-directory: fzfe");
+    expect(verifyJob).toContain("E2E_BACKEND_DIR: ../fzbe");
+    expect(verifyJob).toContain("run: bun run e2e:gen");
+    expect(verifyJob!.indexOf("Generate E2E fixtures")).toBeLessThan(
+      verifyJob!.indexOf("- name: Typecheck"),
+    );
   });
 
   test("keeps manual selection explicit and automatic selection branch-aware", async () => {

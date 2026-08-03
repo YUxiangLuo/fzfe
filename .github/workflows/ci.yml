@@ -109,14 +109,27 @@ jobs:
           printf 'Selected backend ref %q (%s)\n' "$selected_ref" "$selection_reason"
 
   verify:
+    needs: resolve-backend-ref
     if: github.event_name != 'schedule'
     name: Typecheck, test, build, and audit
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: fzfe
 
     steps:
-      - name: Check out repository
+      - name: Check out frontend
         uses: actions/checkout@v6
+        with:
+          path: fzfe
+
+      - name: Check out backend fixture definitions
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ github.repository_owner }}/fzbe
+          ref: ${{ needs.resolve-backend-ref.outputs.backend_ref }}
+          path: fzbe
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
@@ -125,6 +138,11 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Generate E2E fixtures
+        env:
+          E2E_BACKEND_DIR: ../fzbe
+        run: bun run e2e:gen
 
       - name: Typecheck
         run: bun run typecheck
