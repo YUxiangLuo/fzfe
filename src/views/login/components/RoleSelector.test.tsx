@@ -15,6 +15,7 @@ describe("RoleSelector", () => {
     expect(view.getByRole("button", { name: /教师/ })).not.toBeNull();
     expect(view.getByRole("button", { name: /助教/ })).not.toBeNull();
     expect(view.getByRole("button", { name: /管理员/ })).not.toBeNull();
+    expect(view.getByRole("heading", { level: 2, name: "请选择您的身份" })).not.toBeNull();
   });
 
   it("only shows the student role in register mode", () => {

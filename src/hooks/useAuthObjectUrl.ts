@@ -1,9 +1,10 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { createAuthObjectUrl } from "../utils/authFile";
 
 interface UseAuthObjectUrlOptions {
   onError?: (error: unknown) => void;
   logErrors?: boolean;
+  retryKey?: unknown;
 }
 
 /**
@@ -20,36 +21,45 @@ export function useAuthObjectUrl(
   filePath: string | null | undefined,
   options: UseAuthObjectUrlOptions = {},
 ): string | null {
-  const { onError, logErrors = true } = options;
+  const { onError, logErrors = true, retryKey } = options;
   const [url, setUrl] = useState<string | null>(null);
   const urlRef = useRef<string | null>(null);
   const requestIdRef = useRef(0);
+  const revokeOwnedUrl = useCallback(() => {
+    const ownedUrl = urlRef.current;
+    if (!ownedUrl) return;
 
-  useEffect(() => {
+    // Clear ownership before invoking the browser API so StrictMode replays or
+    // nested cleanup cannot revoke the same URL twice.
+    urlRef.current = null;
+    URL.revokeObjectURL(ownedUrl);
+  }, []);
+
+  useLayoutEffect(() => {
     const requestId = ++requestIdRef.current;
 
+    // A URL belongs to the exact file/retry dependency set that produced it.
+    // Clear it before starting the replacement request so consumers never pair
+    // a newly-rendered report state with the previous report's PDF.
+    revokeOwnedUrl();
+    setUrl(null);
+
     if (!filePath) {
-      setUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return null;
-      });
-      urlRef.current = null;
       return;
     }
 
     let cancelled = false;
+    const controller = new AbortController();
 
-    createAuthObjectUrl(filePath)
+    createAuthObjectUrl(filePath, controller.signal)
       .then((objectUrl) => {
         if (cancelled || requestId !== requestIdRef.current) {
           URL.revokeObjectURL(objectUrl);
           return;
         }
-        setUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
-          return objectUrl;
-        });
+        revokeOwnedUrl();
         urlRef.current = objectUrl;
+        setUrl(objectUrl);
       })
       .catch((err) => {
         if (cancelled || requestId !== requestIdRef.current) return;
@@ -57,26 +67,19 @@ export function useAuthObjectUrl(
           console.error("Failed to load authenticated file:", err);
         }
         onError?.(err);
-        setUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
-          return null;
-        });
-        urlRef.current = null;
+        revokeOwnedUrl();
+        setUrl(null);
       });
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [filePath, logErrors, onError]);
+  }, [filePath, logErrors, onError, retryKey, revokeOwnedUrl]);
 
   useEffect(() => {
-    return () => {
-      if (urlRef.current) {
-        URL.revokeObjectURL(urlRef.current);
-        urlRef.current = null;
-      }
-    };
-  }, []);
+    return revokeOwnedUrl;
+  }, [revokeOwnedUrl]);
 
   return url;
 }

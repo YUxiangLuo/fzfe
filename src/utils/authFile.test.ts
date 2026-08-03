@@ -79,4 +79,17 @@ describe("fetchFileBlob", () => {
     await expect(fetchFileBlob("manuals/example.pdf")).rejects.toThrow("权限不足");
     expect(clearSessionAndRedirectMock).not.toHaveBeenCalled();
   });
+
+  it("forwards an external AbortSignal to the authenticated file request", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("pdf", { status: 200 }));
+    const controller = new AbortController();
+    const { fetchFileBlob } = await loadAuthFileModule();
+
+    await fetchFileBlob("manuals/example.pdf", controller.signal);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://files.example.com/manuals/example.pdf",
+      expect.objectContaining({ signal: controller.signal }),
+    );
+  });
 });

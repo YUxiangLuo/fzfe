@@ -32,7 +32,26 @@ export class ApiTimeoutError extends Error {
   }
 }
 
+export class ApiNetworkError extends Error {
+  readonly code = 'CLIENT_NETWORK_ERROR';
+
+  constructor() {
+    super('网络连接失败，请检查网络连接后重试');
+    this.name = 'ApiNetworkError';
+  }
+}
+
 const BASE_URL = API_BASE_URL;
+
+const normalizeRequestError = (error: unknown): unknown => {
+  if (
+    error instanceof TypeError
+    && /failed to fetch|networkerror|network request failed|load failed/i.test(error.message)
+  ) {
+    return new ApiNetworkError();
+  }
+  return error;
+};
 
 /**
  * 根据API端点自动确定超时时间
@@ -234,12 +253,34 @@ const getNestedErrorMessage = (value: unknown): string | null => {
   return parseZodIssueMessages(message) ?? message;
 };
 
-const handleResponse = async <T = any>(response: Response, endpoint: string): Promise<T> => {
-  if (response.status === 401 && endpoint !== '/users/me/password') {
-    clearSessionAndRedirect();
-    throw new Error("会话已过期，请重新登录");
+const CURRENT_PASSWORD_MISMATCH_MESSAGE = "当前密码错误";
+
+const isCurrentPasswordMismatchResponse = (
+  response: Response,
+  endpoint: string,
+  parsedBody: unknown,
+): boolean => {
+  if (response.status !== 401 || endpoint.split("?", 1)[0] !== "/users/me/password") {
+    return false;
   }
 
+  if (response.headers.has("WWW-Authenticate")) {
+    return false;
+  }
+
+  // The authenticated change-password route uses this exact structured error
+  // only after JWT verification succeeds. Hono's JWT middleware instead returns
+  // a plain "Unauthorized" response with a WWW-Authenticate header. Preserve the
+  // session only for the narrow, documented business error and fail closed for
+  // every other 401 so an expired/invalid token still signs the user out.
+  return (
+    parsedBody !== null
+    && typeof parsedBody === "object"
+    && (parsedBody as Record<string, unknown>).error === CURRENT_PASSWORD_MISMATCH_MESSAGE
+  );
+};
+
+const handleResponse = async <T = any>(response: Response, endpoint: string): Promise<T> => {
   const rawBody = await response.text();
   let parsedBody: unknown = null;
 
@@ -249,6 +290,14 @@ const handleResponse = async <T = any>(response: Response, endpoint: string): Pr
     } catch {
       parsedBody = rawBody;
     }
+  }
+
+  if (
+    response.status === 401
+    && !isCurrentPasswordMismatchResponse(response, endpoint, parsedBody)
+  ) {
+    clearSessionAndRedirect();
+    throw new Error("会话已过期，请重新登录");
   }
 
   if (!response.ok) {
@@ -326,15 +375,19 @@ const request = async <T = any>(
         throw timeoutError;
       }
 
-      throw err;
+      throw normalizeRequestError(err);
     } finally {
       abortContext.cleanup();
     }
   }
 
   // 调用方显式传入 null 时才禁用超时。
-  const response = await fetch(buildUrl(endpoint), config);
-  return handleResponse<T>(response, endpoint);
+  try {
+    const response = await fetch(buildUrl(endpoint), config);
+    return await handleResponse<T>(response, endpoint);
+  } catch (error) {
+    throw normalizeRequestError(error);
+  }
 };
 
 export const apiClient = {
