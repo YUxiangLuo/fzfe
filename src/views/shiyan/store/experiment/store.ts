@@ -27,12 +27,14 @@ import {
 } from "./resetPatches";
 import {
   createExperimentStateSyncController,
+  didProductSelectionChange,
   type UpdateStateOptions,
 } from "./stateSyncController";
 import {
   buildInitialUiState,
   mergeExperimentUiState,
 } from "./storeHelpers";
+import { createStateAuthorityGuard } from "./stateAuthorityGuard";
 import {
   applyBestModelChangeTransition,
   applyCompanyChangeTransition,
@@ -41,7 +43,6 @@ import {
   applyIndustryChangeTransition,
   applyProductChangeTransition,
 } from "./transitions";
-import { STEPS } from "../../constants/steps";
 import { hasCompletedAllSelectedEnsembleModels } from "../../utils/ensembleProgress";
 import { toastEventBus } from "../../utils/toastEventBus";
 import type {
@@ -106,7 +107,11 @@ export interface ExperimentStore {
   productSalesData: ProductSalesData | null;
   productFieldOptions: string[] | null;
 
-  initialize: () => Promise<void>;
+  initialize: (options?: {
+    throwOnError?: boolean;
+    /** Apply authoritative state without replacing the active route with the global loading screen. */
+    background?: boolean;
+  }) => Promise<ExperimentState>;
   setIsSubmitting: (isSubmitting: boolean) => void;
   setTrainingLock: (isLocked: boolean, lockPath?: string | null) => void;
   updateState: (
@@ -139,7 +144,7 @@ export interface ExperimentStore {
   resetWeightedEnsembleModel: () => Promise<void>;
   resetBoostingEnsembleModel: () => Promise<void>;
   resetStackingEnsembleModel: () => Promise<void>;
-  createNewExperiment: () => Promise<void>;
+  createNewExperiment: (options?: { rejectedReportId?: number }) => Promise<ExperimentState>;
 }
 
 export const useExperimentStore = create<ExperimentStore>()(
@@ -148,6 +153,16 @@ export const useExperimentStore = create<ExperimentStore>()(
       // Request versioning counters — scoped to the store closure
       // so they reset together with the store (e.g. in tests).
       let trainingLockCount = 0;
+      type InitializationOutcome =
+        | { kind: "success"; state: ExperimentState }
+        | { kind: "superseded" }
+        | { kind: "failure"; error: unknown };
+      interface SharedInitialization {
+        outcome: Promise<InitializationOutcome>;
+        getTolerantFallback: () => ExperimentState;
+      }
+      let blockingInitialization: SharedInitialization | null = null;
+      const stateAuthorityGuard = createStateAuthorityGuard();
       const mergeUiState = (
         currentUi: ExperimentUiState,
         updates: Partial<ExperimentUiState>,
@@ -161,7 +176,12 @@ export const useExperimentStore = create<ExperimentStore>()(
       const stateSyncController = createExperimentStateSyncController({
         repository: experimentRepository,
         getState: () => get().state,
-        setState: (state) => set({ state }),
+        setState: (state) => {
+          stateAuthorityGuard.commitAuthoritativeState(() => set((current) => ({
+            state,
+            ui: mergeUiState(current.ui, { loading: false }),
+          })));
+        },
         onLocalStateChange: (previousState, nextState) => {
           logger.stateChange("updateState", previousState, nextState);
         },
@@ -176,6 +196,12 @@ export const useExperimentStore = create<ExperimentStore>()(
           logger.action("updateState:ignoreStaleServerResponse", {
             responseVersion,
             latestVersion,
+          });
+        },
+        onIgnoreStaleAttemptResponse: (responseExperimentId, latestExperimentId) => {
+          logger.action("updateState:ignoreStaleAttemptResponse", {
+            responseExperimentId,
+            latestExperimentId,
           });
         },
         onRemoteProductSelectionChanged: () => {
@@ -217,21 +243,56 @@ export const useExperimentStore = create<ExperimentStore>()(
         }
       },
 
-      initialize: async () => {
+      initialize: async (options = {}) => {
         logger.action("initialize");
-        const fetchState = async (retryCount = 0): Promise<void> => {
+        const { throwOnError = false, background = false } = options;
+        // A focus event can arrive after a blocking hydrate synchronously sets
+        // store.ui.loading but before React updates the guard's loading ref. A
+        // new background generation would supersede that blocking owner while
+        // deliberately refusing to clear its loading flag. Share the current
+        // hydrate instead: it already represents the freshest authority and
+        // remains responsible for settling the blocking loading state.
+        const interpretInitialization = async (
+          initialization: SharedInitialization,
+        ): Promise<ExperimentState> => {
+          const outcome = await initialization.outcome;
+          if (outcome.kind === "success") return outcome.state;
+          if (outcome.kind === "superseded") {
+            if (throwOnError) {
+              throw new Error("实验状态刷新已被更新的请求取代");
+            }
+            return get().state;
+          }
+          if (throwOnError) throw outcome.error;
+          return initialization.getTolerantFallback();
+        };
+        if (background && blockingInitialization) {
+          return await interpretInitialization(blockingInitialization);
+        }
+        const hydrationGeneration = stateAuthorityGuard.beginHydration();
+        const fetchState = async (retryCount = 0): Promise<InitializationOutcome> => {
           const maxRetries = 2;
-          set((current) => ({
-            ui: mergeUiState(current.ui, { loading: true }),
-          }));
+          if (!stateAuthorityGuard.isHydrationCurrent(hydrationGeneration)) {
+            return { kind: "superseded" };
+          }
           try {
             const fetchedState = await experimentRepository.getActive();
+            if (!stateAuthorityGuard.isHydrationCurrent(hydrationGeneration)) {
+              return { kind: "superseded" };
+            }
             logger.stateChange("initialize", buildInitialState(), fetchedState);
-            set((current) => ({
-              state: fetchedState,
-              ui: mergeUiState(current.ui, { loading: false }),
-            }));
+            const previousState = get().state;
+            const committed = stateAuthorityGuard.commitHydration(hydrationGeneration, () => {
+              set({ state: fetchedState });
+            });
+            if (committed && didProductSelectionChange(previousState, fetchedState)) {
+              productResourceController.invalidateAndResetProductDependentResources();
+            }
+            return { kind: "success", state: get().state };
           } catch (error) {
+            if (!stateAuthorityGuard.isHydrationCurrent(hydrationGeneration)) {
+              return { kind: "superseded" };
+            }
             logger.error("initialize", error);
             console.warn(`Experiment state fetch attempt ${retryCount + 1} failed:`, error);
 
@@ -242,19 +303,50 @@ export const useExperimentStore = create<ExperimentStore>()(
               await new Promise(resolve => setTimeout(resolve, 1000 * (retryCount + 1)));
               return fetchState(retryCount + 1);
             }
-
-            const currentState = get().state;
-            if (currentState.experiment_id) {
-              addToast("实验状态同步失败，但将继续使用当前状态", "info");
-            } else {
-              set({ state: buildInitialState() });
+            return { kind: "failure", error };
+          }
+        };
+        let hasAppliedTolerantFallback = false;
+        let settleOutcome!: (outcome: InitializationOutcome) => void;
+        const initialization: SharedInitialization = {
+          outcome: new Promise<InitializationOutcome>((resolve) => {
+            settleOutcome = resolve;
+          }),
+          getTolerantFallback: () => {
+            if (!hasAppliedTolerantFallback) {
+              const currentState = get().state;
+              if (currentState.experiment_id) {
+                addToast("实验状态同步失败，但将继续使用当前状态", "info");
+              } else {
+                set({ state: buildInitialState() });
+              }
+              hasAppliedTolerantFallback = true;
             }
+            return get().state;
+          },
+        };
+        if (!background) {
+          blockingInitialization = initialization;
+          set((current) => ({
+            ui: mergeUiState(current.ui, { loading: true }),
+          }));
+        }
+        void fetchState().then(
+          settleOutcome,
+          (error) => settleOutcome({ kind: "failure", error }),
+        );
+        if (background) return await interpretInitialization(initialization);
+
+        try {
+          return await interpretInitialization(initialization);
+        } finally {
+          if (blockingInitialization === initialization) {
+            blockingInitialization = null;
             set((current) => ({
               ui: mergeUiState(current.ui, { loading: false }),
             }));
           }
-        };
-        await fetchState();
+        }
       },
 
       updateState: async (updates, options = {}) => {
@@ -395,12 +487,19 @@ export const useExperimentStore = create<ExperimentStore>()(
         await get().updateState(buildResetStackingEnsemblePatch(), { forceSync: true, throwOnSyncError: true });
       },
 
-      createNewExperiment: async () => {
+      createNewExperiment: async (options = {}) => {
         logger.action("createNewExperiment");
         try {
-          const newState = await experimentRepository.create();
+          const newState = options.rejectedReportId !== undefined
+            ? await experimentRepository.retryRejected(options.rejectedReportId)
+            : await experimentRepository.create();
           await get().updateState(newState, { skipSync: true });
-          logger.stateChange("createNewExperiment", {}, newState);
+          // updateState may reject a response whose state_version is older
+          // than an authoritative state already in the store. Navigation must
+          // use the state that actually won, not the discarded response.
+          const appliedState = get().state;
+          logger.stateChange("createNewExperiment", {}, appliedState);
+          return appliedState;
         } catch (error) {
           logger.error("createNewExperiment", error);
           console.error("Failed to create experiment:", error);

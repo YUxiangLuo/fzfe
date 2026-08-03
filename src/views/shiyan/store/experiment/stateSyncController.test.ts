@@ -8,6 +8,7 @@ import type { ExperimentState } from "./types";
 
 const createRepositoryStub = (): ExperimentRepository => ({
   create: mock(async () => buildInitialState()),
+  retryRejected: mock(async () => buildInitialState()),
   getActive: mock(async () => buildInitialState()),
   save: mock(async (experimentId, updates, expectedVersion) => ({
     ...buildInitialState(),
@@ -49,6 +50,49 @@ describe("stateSyncController", () => {
     expect(onLocalStateChange).toHaveBeenCalledTimes(1);
     expect(repository.save).toHaveBeenCalledTimes(1);
     expect(onSyncSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it("includes explicitly requested unchanged forecasts and evidence in the completion patch", async () => {
+    const forecasts = [{ prediction: 100, std_dev: 10 }];
+    let currentState: ExperimentState = {
+      ...buildInitialState(),
+      experiment_id: 42,
+      status: "In Progress",
+      production_forecast_results: forecasts,
+      production_forecast_evidence: "already-persisted-evidence",
+    };
+    const repository = createRepositoryStub();
+    const controller = createExperimentStateSyncController({
+      repository,
+      getState: () => currentState,
+      setState: (state) => {
+        currentState = state;
+      },
+      onLocalStateChange: mock(() => {}),
+      onSyncSuccess: mock(() => {}),
+      onSyncError: mock(() => {}),
+      onIgnoreStaleResponse: mock(() => {}),
+      onRemoteProductSelectionChanged: mock(() => {}),
+      onCompletedStepRecordError: mock(() => {}),
+    });
+
+    await controller.updateState({
+      production_plan_completed: true,
+      production_forecast_results: forecasts,
+      production_forecast_evidence: "already-persisted-evidence",
+    }, {
+      forceSync: true,
+      includeUnchangedFields: [
+        "production_forecast_results",
+        "production_forecast_evidence",
+      ],
+    });
+
+    expect(repository.save).toHaveBeenCalledWith(42, {
+      production_plan_completed: true,
+      production_forecast_results: forecasts,
+      production_forecast_evidence: "already-persisted-evidence",
+    }, 0);
   });
 
   it("ignores an older authoritative skipSync patch for the current experiment", async () => {
@@ -93,6 +137,89 @@ describe("stateSyncController", () => {
     expect(onLocalStateChange).not.toHaveBeenCalled();
     expect(repository.save).not.toHaveBeenCalled();
     expect(onIgnoreStaleResponse).toHaveBeenCalledWith(3, 11);
+  });
+
+  it("does not let a delayed older attempt replace a newer descendant", async () => {
+    let currentState: ExperimentState = {
+      ...buildInitialState(),
+      experiment_id: 888,
+      retry_of_experiment_id: 777,
+      state_version: 1,
+      current_step: 2,
+    };
+    const repository = createRepositoryStub();
+    const onLocalStateChange = mock(() => {});
+    const onIgnoreStaleAttemptResponse = mock(() => {});
+    const controller = createExperimentStateSyncController({
+      repository,
+      getState: () => currentState,
+      setState: (state) => {
+        currentState = state;
+      },
+      onLocalStateChange,
+      onSyncSuccess: mock(() => {}),
+      onSyncError: mock(() => {}),
+      onIgnoreStaleResponse: mock(() => {}),
+      onIgnoreStaleAttemptResponse,
+      onRemoteProductSelectionChanged: mock(() => {}),
+      onCompletedStepRecordError: mock(() => {}),
+    });
+
+    await controller.updateState({
+      ...buildInitialState(),
+      experiment_id: 777,
+      retry_of_experiment_id: 123,
+      state_version: 99,
+      current_step: 7,
+      highest_completed_step: 6,
+    }, { skipSync: true });
+
+    expect(currentState).toMatchObject({
+      experiment_id: 888,
+      retry_of_experiment_id: 777,
+      state_version: 1,
+      current_step: 2,
+    });
+    expect(onLocalStateChange).not.toHaveBeenCalled();
+    expect(repository.save).not.toHaveBeenCalled();
+    expect(onIgnoreStaleAttemptResponse).toHaveBeenCalledWith(777, 888);
+  });
+
+  it("invalidates product resources when an authoritative skipSync state changes selection", async () => {
+    let currentState: ExperimentState = {
+      ...buildInitialState(),
+      experiment_id: 42,
+      state_version: 3,
+      selected_industry: "旧行业",
+      selected_company: "旧企业",
+      selected_product: "旧产品",
+    };
+    const repository = createRepositoryStub();
+    const onRemoteProductSelectionChanged = mock(() => {});
+    const controller = createExperimentStateSyncController({
+      repository,
+      getState: () => currentState,
+      setState: (state) => {
+        currentState = state;
+      },
+      onLocalStateChange: mock(() => {}),
+      onSyncSuccess: mock(() => {}),
+      onSyncError: mock(() => {}),
+      onIgnoreStaleResponse: mock(() => {}),
+      onRemoteProductSelectionChanged,
+      onCompletedStepRecordError: mock(() => {}),
+    });
+
+    await controller.updateState({
+      ...buildInitialState(),
+      experiment_id: 43,
+      state_version: 0,
+    }, { skipSync: true });
+
+    expect(currentState.experiment_id).toBe(43);
+    expect(currentState.selected_product).toBeNull();
+    expect(onRemoteProductSelectionChanged).toHaveBeenCalledTimes(1);
+    expect(repository.save).not.toHaveBeenCalled();
   });
 
   it("records completed step events for each newly completed step", async () => {
@@ -381,6 +508,69 @@ describe("stateSyncController", () => {
     expect(currentState.selected_industry).toBe("remote-industry");
     expect(currentState.selected_company).toBe("local-company");
     expect(currentState.state_version).toBe(6);
+  });
+
+  it("retains explicitly included evidence fields when conflict rebase finds equal remote values", async () => {
+    const forecasts = [{ prediction: 100, std_dev: 10 }];
+    let currentState: ExperimentState = {
+      ...buildInitialState(),
+      experiment_id: 42,
+      state_version: 2,
+      production_forecast_results: forecasts,
+      production_forecast_evidence: "signed-evidence",
+    };
+    const repository = createRepositoryStub();
+    repository.save = mock()
+      .mockRejectedValueOnce(Object.assign(new Error("version conflict"), { status: 409 }))
+      .mockImplementationOnce(async (experimentId, updates, expectedVersion) => ({
+        ...buildInitialState(),
+        experiment_id: experimentId,
+        production_forecast_results: forecasts,
+        production_forecast_evidence: "signed-evidence",
+        ...updates,
+        status: "In Progress" as const,
+        state_version: expectedVersion + 1,
+      }));
+    repository.getActive = mock(async () => ({
+      ...buildInitialState(),
+      experiment_id: 42,
+      production_forecast_results: forecasts,
+      production_forecast_evidence: "signed-evidence",
+      status: "In Progress" as const,
+      state_version: 5,
+    }));
+    const controller = createExperimentStateSyncController({
+      repository,
+      getState: () => currentState,
+      setState: (state) => { currentState = state; },
+      onLocalStateChange: mock(() => {}),
+      onSyncSuccess: mock(() => {}),
+      onSyncError: mock(() => {}),
+      onIgnoreStaleResponse: mock(() => {}),
+      onRemoteProductSelectionChanged: mock(() => {}),
+      onCompletedStepRecordError: mock(() => {}),
+    });
+
+    await controller.updateState({
+      production_plan_completed: true,
+      production_forecast_results: forecasts,
+      production_forecast_evidence: "signed-evidence",
+    }, {
+      forceSync: true,
+      throwOnSyncError: true,
+      includeUnchangedFields: [
+        "production_forecast_results",
+        "production_forecast_evidence",
+      ],
+    });
+
+    expect(repository.save).toHaveBeenNthCalledWith(2, 42, {
+      production_plan_completed: true,
+      production_forecast_results: forecasts,
+      production_forecast_evidence: "signed-evidence",
+    }, 5);
+    expect(currentState.production_plan_completed).toBeTrue();
+    expect(currentState.production_forecast_evidence).toBe("signed-evidence");
   });
 
   it("does not send an empty forced patch when the requested value is unchanged", async () => {

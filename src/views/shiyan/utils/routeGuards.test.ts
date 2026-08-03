@@ -118,6 +118,15 @@ describe("routeGuards", () => {
         status: "In Progress",
       }),
     ).toBe(false);
+
+    expect(
+      canAccessReport({
+        quiz_about_model_completed: false,
+        quiz_about_plan_completed: false,
+        current_step: 7,
+        status: "Completed",
+      }),
+    ).toBe(true);
   });
 
   it("routes report fallback to the missing quiz before allowing report access", () => {

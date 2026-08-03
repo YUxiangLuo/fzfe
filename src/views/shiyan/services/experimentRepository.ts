@@ -2,6 +2,7 @@ import {
   createExperimentState,
   getExperimentState,
   recordStepEvent,
+  retryRejectedExperimentState,
   updateExperimentState,
 } from "./experiment";
 import type {
@@ -12,6 +13,7 @@ type StepEventType = "STARTED" | "COMPLETED";
 
 type ExperimentRepositoryDependencies = {
   createExperimentState: typeof createExperimentState;
+  retryRejectedExperimentState: typeof retryRejectedExperimentState;
   getExperimentState: typeof getExperimentState;
   updateExperimentState: typeof updateExperimentState;
   recordStepEvent: typeof recordStepEvent;
@@ -19,6 +21,7 @@ type ExperimentRepositoryDependencies = {
 
 export interface ExperimentRepository {
   create: () => Promise<ExperimentState>;
+  retryRejected: (rejectedReportId: number) => Promise<ExperimentState>;
   getActive: () => Promise<ExperimentState>;
   save: (
     experimentId: number,
@@ -35,6 +38,7 @@ export interface ExperimentRepository {
 export const createExperimentRepository = (
   dependencies: ExperimentRepositoryDependencies = {
     createExperimentState,
+    retryRejectedExperimentState,
     getExperimentState,
     updateExperimentState,
     recordStepEvent,
@@ -42,6 +46,10 @@ export const createExperimentRepository = (
 ): ExperimentRepository => ({
   create: async () => {
     return await dependencies.createExperimentState();
+  },
+
+  retryRejected: async (rejectedReportId) => {
+    return await dependencies.retryRejectedExperimentState(rejectedReportId);
   },
 
   getActive: async () => {
