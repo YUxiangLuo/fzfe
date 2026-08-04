@@ -16,6 +16,7 @@ interface ModelStepLayoutProps {
   isPreviousDisabled?: boolean;
   children: React.ReactNode;
   nextButtonText?: string;
+  footerPrimaryAction?: React.ReactNode;
 }
 
 const ModelStepLayout: React.FC<ModelStepLayoutProps> = ({
@@ -28,6 +29,7 @@ const ModelStepLayout: React.FC<ModelStepLayoutProps> = ({
   isPreviousDisabled = false,
   children,
   nextButtonText = '下一步',
+  footerPrimaryAction,
 }) => {
   const currentStepIndex = steps.findIndex(step => step.id === currentStepId);
   const progressRef = useRef<HTMLDivElement>(null);
@@ -43,10 +45,32 @@ const ModelStepLayout: React.FC<ModelStepLayoutProps> = ({
     );
   }, [currentStepId]);
 
+  const previousButton = (
+    <button
+      onClick={onPrevious}
+      disabled={isPreviousDisabled}
+      className="flex min-h-11 items-center gap-2 rounded-lg bg-gray-100 px-4 py-3 font-medium text-gray-700 transition-colors hover:bg-gray-200 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-400 sm:px-6"
+    >
+      <ChevronLeft className="h-5 w-5" />
+      上一步
+    </button>
+  );
+
+  const nextButton = (
+    <button
+      onClick={onNext}
+      disabled={isNextDisabled}
+      className="flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-4 py-3 font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-300 sm:px-6"
+    >
+      {nextButtonText}
+      <ChevronRight className="h-5 w-5" />
+    </button>
+  );
+
   return (
-    <div className="h-full flex flex-col bg-white rounded-xl shadow-sm border border-gray-200">
+    <div className="flex h-full min-h-0 flex-col rounded-xl border border-gray-200 bg-white shadow-sm">
       {/* Header with Title and Progress Bar */}
-      <div className="border-b border-gray-200 p-4 sm:p-6">
+      <div className="shrink-0 border-b border-gray-200 p-4 sm:p-6">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-bold text-gray-800">{title}</h2>
         </div>
@@ -103,7 +127,7 @@ const ModelStepLayout: React.FC<ModelStepLayoutProps> = ({
 
       {/* Content Area */}
       <div
-        className="flex-1 overflow-y-auto p-4 sm:p-6"
+        className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6"
         role="region"
         tabIndex={0}
         aria-label={`${title}内容滚动区域`}
@@ -112,26 +136,35 @@ const ModelStepLayout: React.FC<ModelStepLayoutProps> = ({
       </div>
 
       {/* Footer Navigation */}
-      <div className="p-4 bg-gray-50 border-t border-gray-200 rounded-b-xl">
-        <div className="flex justify-between items-center">
-          <button
-            onClick={onPrevious}
-            disabled={isPreviousDisabled}
-            className="flex items-center gap-2 rounded-lg bg-gray-100 px-4 py-3 font-medium text-gray-700 transition-colors hover:bg-gray-200 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-400 sm:px-6"
+      <div className="shrink-0 rounded-b-xl border-t border-gray-200 bg-gray-50 p-4">
+        {footerPrimaryAction ? (
+          <div
+            className="grid grid-cols-2 items-center gap-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]"
+            role="group"
+            aria-label={`${title}步骤操作`}
           >
-            <ChevronLeft className="w-5 h-5" />
-            上一步
-          </button>
+            <div className="col-span-2 row-start-1 flex w-full min-w-0 max-w-full justify-center sm:col-span-1 sm:col-start-2 sm:w-auto sm:max-w-xs md:max-w-md">
+              {footerPrimaryAction}
+            </div>
 
-          <button
-            onClick={onNext}
-            disabled={isNextDisabled}
-            className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-3 font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-300 sm:px-6"
+            <div className="col-start-1 row-start-2 flex justify-start sm:row-start-1">
+              {previousButton}
+            </div>
+
+            <div className="col-start-2 row-start-2 flex justify-end sm:col-start-3 sm:row-start-1">
+              {nextButton}
+            </div>
+          </div>
+        ) : (
+          <div
+            className="flex items-center justify-between"
+            role="group"
+            aria-label={`${title}步骤操作`}
           >
-            {nextButtonText}
-            <ChevronRight className="w-5 h-5" />
-          </button>
-        </div>
+            {previousButton}
+            {nextButton}
+          </div>
+        )}
       </div>
     </div>
   );

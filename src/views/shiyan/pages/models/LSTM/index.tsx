@@ -14,6 +14,7 @@ import { useGuidedModelTraining } from '../hooks/useGuidedModelTraining';
 import RetryExceededFallback from '../components/RetryExceededFallback';
 import { alignPredictionRows, parseModelMetrics } from '../resultAlignment';
 import { MAX_LSTM_ADDITIONAL_FEATURES } from './featureContract';
+import { GuidedTrainingPrimaryAction } from '../components/GuidedTrainingPrimaryAction';
 
 const MODEL_NAME = 'LSTM 模型';
 const BASE_PATH = '/model/lstm';
@@ -352,9 +353,6 @@ const LSTMStepper: React.FC = () => {
       guidedSession: guidedTrainingSession,
       isLoading,
       error,
-      onRetry: handleRetry,
-      onInitialize: initializeGuidedTrainingSession,
-      onRunNextStep: runNextGuidedTrainingStep,
     },
   };
 
@@ -384,6 +382,18 @@ const LSTMStepper: React.FC = () => {
       isPreviousDisabled={retryCount >= MODEL_RETRY_LIMITS.maxFailures || isLoading}
       isNextDisabled={isLoading || !!error || isNormalizationInfoPage || isLSTMMethodInfoPage || (currentStep?.id === 'preprocessing'&&!normSelected) || (currentStep?.id === 'build'&&!areParamsValid) || (currentStep?.id === 'results' && !results)}
       nextButtonText={isComparisonPage ? '完成' : '下一步'}
+      footerPrimaryAction={currentStep.id === 'results' ? (
+        <GuidedTrainingPrimaryAction
+          session={guidedTrainingSession}
+          isLoading={isLoading}
+          error={error}
+          onInitialize={initializeGuidedTrainingSession}
+          onRunNextStep={runNextGuidedTrainingStep}
+          onRetry={handleRetry}
+          onRestart={discardAndRestartTraining}
+          isRetryExhausted={retryCount >= MODEL_RETRY_LIMITS.maxFailures}
+        />
+      ) : undefined}
     >
       {renderContent()}
     </ModelStepLayout>

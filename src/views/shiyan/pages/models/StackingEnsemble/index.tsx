@@ -9,6 +9,7 @@ import { MODEL_RETRY_LIMITS } from '../constants';
 import { useAutoCalculation } from '../hooks/useAutoCalculation';
 import { useEnsembleModel } from '../hooks/useEnsembleModel';
 import RetryExceededFallback from '../components/RetryExceededFallback';
+import { GuidedTrainingPrimaryAction } from '../components/GuidedTrainingPrimaryAction';
 
 const MODEL_NAME = 'Stacking 融合';
 const BASE_PATH = '/model/stacking-ensemble';
@@ -147,10 +148,7 @@ const StackingEnsembleStepper: React.FC = () => {
       data: results,
       isLoading,
       error,
-      onRetry: handleRetry,
       guidedSession,
-      onInitialize: initializeGuidedSession,
-      onRunNextStep: runNextGuidedStep,
       currentProgress,
       progressEvents,
     },
@@ -183,6 +181,18 @@ const StackingEnsembleStepper: React.FC = () => {
       nextButtonText={
         currentStep?.id === 'model-metrics-comparison' ? '完成' : '下一步'
       }
+      footerPrimaryAction={currentStep.id === 'results' ? (
+        <GuidedTrainingPrimaryAction
+          session={guidedSession ?? null}
+          isLoading={isLoading}
+          error={error}
+          onInitialize={initializeGuidedSession}
+          onRunNextStep={runNextGuidedStep}
+          onRetry={handleRetry}
+          onRestart={discardAndRestart}
+          isRetryExhausted={retryCount >= MODEL_RETRY_LIMITS.maxFailures}
+        />
+      ) : null}
     >
       {renderContent()}
     </ModelStepLayout>

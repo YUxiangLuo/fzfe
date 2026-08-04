@@ -11,6 +11,7 @@ import { useExperiment } from '../../../contexts/ExperimentContext.zustand';
 import { useSimpleModel } from '../hooks/useSimpleModel';
 import { MODEL_RETRY_LIMITS } from '../constants';
 import RetryExceededFallback from '../components/RetryExceededFallback';
+import { GuidedTrainingPrimaryAction } from '../components/GuidedTrainingPrimaryAction';
 import { isValidMovingAverageWindow } from './movingAverageValidation';
 
 const MODEL_NAME = '移动平均法';
@@ -195,9 +196,6 @@ const MovingAverageStepper: React.FC = () => {
       guidedSession,
       isLoading,
       error,
-      onRetry: handleRetry,
-      onInitialize: initializeGuidedSession,
-      onRunNextStep: runNextGuidedStep,
       currentProgress,
       progressEvents,
     },
@@ -236,6 +234,18 @@ const MovingAverageStepper: React.FC = () => {
       // 计算请求loading的时候 计算请求返回错误的时候 window验证失败的时候不能点击下一步
       isNextDisabled={isLoading || !!error || (isValidationPage && !isValidWindowSize) || (currentStep.id === 'results' && !results)}
       nextButtonText={getNextButtonText()}
+      footerPrimaryAction={currentStep.id === 'results' ? (
+        <GuidedTrainingPrimaryAction
+          session={guidedSession}
+          isLoading={isLoading}
+          error={error}
+          onInitialize={initializeGuidedSession}
+          onRunNextStep={runNextGuidedStep}
+          onRetry={handleRetry}
+          onRestart={discardAndRestart}
+          isRetryExhausted={retryCount >= MODEL_RETRY_LIMITS.maxFailures}
+        />
+      ) : undefined}
     >
       {renderContent()}
     </ModelStepLayout>

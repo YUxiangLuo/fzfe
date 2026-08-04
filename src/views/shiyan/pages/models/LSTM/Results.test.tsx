@@ -10,7 +10,6 @@ const commonProps = {
   guidedSession: null,
   isLoading: false,
   error: null,
-  onRetry: () => {},
 };
 
 describe("LSTM results", () => {

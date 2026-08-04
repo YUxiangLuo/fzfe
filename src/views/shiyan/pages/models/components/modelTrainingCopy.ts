@@ -21,6 +21,14 @@ export const formatGuidedTrainingCopy = (
   return copy;
 };
 
+export const isTransientTrainingError = (error: string | null): boolean => {
+  if (!error) return false;
+  return error.includes('已有训练或预测任务在执行')
+    || error.includes('当前训练步骤仍在执行')
+    || error.includes('模型服务当前繁忙')
+    || error.includes('模型服务连接短暂中断');
+};
+
 /**
  * Model services may return Python validation details. Keep useful Chinese
  * messages, but never show students raw implementation errors or field names.

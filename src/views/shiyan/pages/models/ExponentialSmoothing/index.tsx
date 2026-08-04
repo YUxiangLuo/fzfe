@@ -10,6 +10,7 @@ import ModelComparison from './ModelComparison';
 import { useSimpleModel } from '../hooks/useSimpleModel';
 import { EXPONENTIAL_SMOOTHING_CONSTANTS, MODEL_RETRY_LIMITS } from '../constants';
 import RetryExceededFallback from '../components/RetryExceededFallback';
+import { GuidedTrainingPrimaryAction } from '../components/GuidedTrainingPrimaryAction';
 
 const MODEL_NAME = '指数平滑法';
 const BASE_PATH = '/model/exponential-smoothing';
@@ -172,9 +173,6 @@ const ExponentialSmoothingStepper: React.FC = () => {
       guidedSession,
       isLoading,
       error,
-      onRetry: handleRetry,
-      onInitialize: initializeGuidedSession,
-      onRunNextStep: runNextGuidedStep,
       currentProgress,
       progressEvents,
     },
@@ -211,6 +209,18 @@ const ExponentialSmoothingStepper: React.FC = () => {
       isPreviousDisabled={retryCount >= MODEL_RETRY_LIMITS.maxFailures || isLoading}
       isNextDisabled={isLoading || !!error || (isValidationPage && !isValidAlpha) || (currentStep.id === 'results' && !results)}
       nextButtonText={getNextButtonText()}
+      footerPrimaryAction={currentStep.id === 'results' ? (
+        <GuidedTrainingPrimaryAction
+          session={guidedSession}
+          isLoading={isLoading}
+          error={error}
+          onInitialize={initializeGuidedSession}
+          onRunNextStep={runNextGuidedStep}
+          onRetry={handleRetry}
+          onRestart={discardAndRestart}
+          isRetryExhausted={retryCount >= MODEL_RETRY_LIMITS.maxFailures}
+        />
+      ) : undefined}
     >
       {renderContent()}
     </ModelStepLayout>

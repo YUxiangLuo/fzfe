@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 /// <reference types="bun-types" />
 
-import { afterEach, describe, expect, it, mock } from 'bun:test';
+import { afterEach, describe, expect, it } from 'bun:test';
 import { cleanup, render } from '@testing-library/react';
 import GuidedTrainingPanel from './GuidedTrainingPanel';
 import type { GuidedTrainingSession } from '../../../services/guidedTraining';
@@ -96,9 +96,6 @@ describe('GuidedTrainingPanel teaching output', () => {
         session={completedSession}
         isLoading={false}
         error={null}
-        onInitialize={mock(() => {})}
-        onRunNextStep={mock(() => {})}
-        onRetry={mock(() => {})}
       />,
     );
 
@@ -170,9 +167,6 @@ describe('GuidedTrainingPanel teaching output', () => {
         session={session}
         isLoading={false}
         error={null}
-        onInitialize={mock(() => {})}
-        onRunNextStep={mock(() => {})}
-        onRetry={mock(() => {})}
       />,
     );
 
@@ -213,15 +207,12 @@ describe('GuidedTrainingPanel teaching output', () => {
         session={session}
         isLoading={false}
         error={null}
-        onInitialize={mock(() => {})}
-        onRunNextStep={mock(() => {})}
-        onRetry={mock(() => {})}
       />,
     );
 
     expect(view.getAllByText('模型训练阶段').length).toBeGreaterThan(0);
     expect(view.getAllByText('系统正在执行当前模型训练阶段。').length).toBeGreaterThan(0);
-    expect(view.getByRole('button', { name: '执行下一阶段' })).toBeDefined();
+    expect(view.queryByRole('button')).toBeNull();
     expect(view.container.textContent).not.toContain('request_id');
     expect(view.container.textContent).not.toContain('https://internal.example');
     expect(view.container.textContent).not.toContain('/srv/private');
@@ -234,9 +225,6 @@ describe('GuidedTrainingPanel teaching output', () => {
         session={null}
         isLoading
         error={null}
-        onInitialize={mock(() => {})}
-        onRunNextStep={mock(() => {})}
-        onRetry={mock(() => {})}
       />,
     );
 
@@ -251,14 +239,11 @@ describe('GuidedTrainingPanel teaching output', () => {
         session={completedSession}
         isLoading={false}
         error="当前模型已有训练或预测任务在执行，请稍后点击“重新同步”。"
-        onInitialize={mock(() => {})}
-        onRunNextStep={mock(() => {})}
-        onRetry={mock(() => {})}
       />,
     );
 
     expect(view.getByText('当前训练仍在处理中')).toBeDefined();
     expect(view.queryByText('当前阶段执行失败')).toBeNull();
-    expect(view.getByRole('button', { name: '重新同步' })).toBeDefined();
+    expect(view.queryByRole('button')).toBeNull();
   });
 });

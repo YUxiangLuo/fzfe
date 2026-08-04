@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 /// <reference types="bun-types" />
 
-import { afterEach, describe, expect, it, mock } from 'bun:test';
+import { afterEach, describe, expect, it } from 'bun:test';
 import { cleanup, render } from '@testing-library/react';
 import Results from './Results';
 
@@ -22,10 +22,7 @@ describe('Boosting training result explanation', () => {
         }}
         isLoading={false}
         error={null}
-        onRetry={mock(() => {})}
         guidedSession={null}
-        onInitialize={mock(() => {})}
-        onRunNextStep={mock(() => {})}
       />,
     );
 
@@ -52,10 +49,7 @@ describe('Boosting training result explanation', () => {
         }}
         isLoading={false}
         error={null}
-        onRetry={mock(() => {})}
         guidedSession={null}
-        onInitialize={mock(() => {})}
-        onRunNextStep={mock(() => {})}
       />,
     );
 
@@ -83,10 +77,7 @@ describe('Boosting training result explanation', () => {
         }}
         isLoading={false}
         error={null}
-        onRetry={mock(() => {})}
         guidedSession={null}
-        onInitialize={mock(() => {})}
-        onRunNextStep={mock(() => {})}
       />,
     );
 

@@ -320,7 +320,7 @@ test.describe("@shiyan model training step", () => {
     await studentApp.expectHash("/model/weighted-ensemble/results");
     try {
       await runGuidedTrainingAttempt(page);
-      await expect(page.getByRole("button", { name: "校验数据" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: /正在校验数据/ })).toBeDisabled();
 
       const profileLink = page.getByRole("link", { name: "个人信息" });
       await expect(profileLink).toHaveAttribute("aria-disabled", "true");

@@ -53,6 +53,7 @@ const createGuidedTrainingSession = mock(async (
 const runGuidedTrainingStep = mock(async () => completedGuidedSession());
 const discardGuidedTrainingSession = mock(async () => undefined);
 const setTrainingLock = mock((_isLocked: boolean, _lockPath?: string | null) => {});
+const onFinalResult = mock(async () => undefined);
 
 interface VirtualClock {
   advanceBy: (durationMs: number) => void;
@@ -144,7 +145,7 @@ const Harness = async () => {
         selected_company: 'factory',
         selected_product: 'widget',
       }),
-      onFinalResult: async () => undefined,
+      onFinalResult,
       lockPath: '/model/moving-average/results',
       setTrainingLock,
       getErrorMessage: (error) =>
@@ -206,7 +207,9 @@ describe('useGuidedModelTraining', () => {
     runGuidedTrainingStep.mockClear();
     runGuidedTrainingStep.mockResolvedValue(completedGuidedSession());
     discardGuidedTrainingSession.mockClear();
+    discardGuidedTrainingSession.mockResolvedValue(undefined);
     setTrainingLock.mockClear();
+    onFinalResult.mockClear();
   });
 
   afterEach(() => {
@@ -529,5 +532,34 @@ describe('useGuidedModelTraining', () => {
     await waitFor(() => expect(view!.getByTestId('retry-count').textContent).toBe('0'));
     expect(view.getByTestId('error').textContent).toBe('');
     expect(view.getByTestId('session-status').textContent).toBe('');
+  });
+
+  it('retries superseded cleanup without running a stage or applying its stale result', async () => {
+    createGuidedTrainingSession.mockResolvedValueOnce({
+      ...completedGuidedSession(),
+      status: 'superseded',
+    });
+    discardGuidedTrainingSession
+      .mockRejectedValueOnce(new Error('first discard failed'))
+      .mockRejectedValueOnce(new Error('second discard failed'));
+    const Component = await Harness();
+
+    view = render(<Component />);
+    fireEvent.click(view.getByRole('button', { name: 'init' }));
+    await waitFor(() => expect(view!.getByTestId('session-status').textContent).toBe('superseded'));
+    expect(onFinalResult).not.toHaveBeenCalled();
+
+    fireEvent.click(view.getByRole('button', { name: 'restart' }));
+    await waitFor(() => expect(discardGuidedTrainingSession).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(view!.getByTestId('error').textContent).toBe('first discard failed'));
+
+    fireEvent.click(view.getByRole('button', { name: 'retry' }));
+    await waitFor(() => expect(discardGuidedTrainingSession).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(view!.getByTestId('error').textContent).toBe('second discard failed'));
+
+    expect(runGuidedTrainingStep).not.toHaveBeenCalled();
+    expect(onFinalResult).not.toHaveBeenCalled();
+    expect(view.getByTestId('session-status').textContent).toBe('superseded');
+    expect(view.getByTestId('retry-count').textContent).toBe('0');
   });
 });

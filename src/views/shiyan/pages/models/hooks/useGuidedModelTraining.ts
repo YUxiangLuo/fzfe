@@ -286,7 +286,7 @@ export function useGuidedModelTraining<TFinalResult>({
   }, [buildRequestBody, modelType, session]);
 
   const applyFinalResult = useCallback(async (targetSession: GuidedTrainingSession | null) => {
-    if (targetSession?.result) {
+    if (targetSession?.status === 'completed' && targetSession.result) {
       await onFinalResult(targetSession.result as TFinalResult, targetSession);
     }
   }, [onFinalResult]);
@@ -415,7 +415,9 @@ export function useGuidedModelTraining<TFinalResult>({
       }
 
       if (!nextStepId) {
-        await applyFinalResult(currentSession);
+        if (currentSession.status === 'completed') {
+          await applyFinalResult(currentSession);
+        }
         return;
       }
 
@@ -485,6 +487,14 @@ export function useGuidedModelTraining<TFinalResult>({
       return;
     }
 
+    // Superseded sessions can retain their former result payload. Retrying
+    // them as a training step could re-apply stale output; recovery must retry
+    // the failed discard instead.
+    if (session.status === 'superseded') {
+      await discardAndRestart();
+      return;
+    }
+
     if (session.status !== 'completed') {
       await runNextStep();
       return;
@@ -509,7 +519,15 @@ export function useGuidedModelTraining<TFinalResult>({
         setIsLoading(false);
       }
     }
-  }, [applyFinalResult, initializeSession, recordFailure, retryCount, runNextStep, session]);
+  }, [
+    applyFinalResult,
+    discardAndRestart,
+    initializeSession,
+    recordFailure,
+    retryCount,
+    runNextStep,
+    session,
+  ]);
 
   return {
     session,

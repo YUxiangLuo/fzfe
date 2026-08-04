@@ -18,6 +18,7 @@ import { useAutoCalculation } from '../hooks/useAutoCalculation';
 import { useModelJob } from '../hooks/useModelJob';
 import { useGuidedModelTraining } from '../hooks/useGuidedModelTraining';
 import RetryExceededFallback from '../components/RetryExceededFallback';
+import { GuidedTrainingPrimaryAction } from '../components/GuidedTrainingPrimaryAction';
 import {
   alignPredictionRows,
   parseArimaOrder,
@@ -482,9 +483,6 @@ const ARIMAStepper: React.FC = () => {
       guidedSession: guidedTrainingSession,
       isLoading: isTrainingLoading,
       error: trainingError,
-      onRetry: handleTrainingRetry,
-      onInitialize: initializeGuidedTrainingSession,
-      onRunNextStep: runNextGuidedTrainingStep,
       onShowInformationCriteriaInfo: handleShowInformationCriteriaInfo,
     },
   };
@@ -537,6 +535,18 @@ const ARIMAStepper: React.FC = () => {
         (currentStep.id === 'autoparams' && !results)
       }
       nextButtonText={isModelComparisonPage ? '完成' : '下一步'}
+      footerPrimaryAction={currentStep.id === 'autoparams' ? (
+        <GuidedTrainingPrimaryAction
+          session={guidedTrainingSession}
+          isLoading={isTrainingLoading}
+          error={trainingError}
+          onInitialize={initializeGuidedTrainingSession}
+          onRunNextStep={runNextGuidedTrainingStep}
+          onRetry={handleTrainingRetry}
+          onRestart={discardAndRestartTraining}
+          isRetryExhausted={trainingRetryCount >= MODEL_RETRY_LIMITS.maxFailures}
+        />
+      ) : undefined}
     >
       {renderContent()}
     </ModelStepLayout>

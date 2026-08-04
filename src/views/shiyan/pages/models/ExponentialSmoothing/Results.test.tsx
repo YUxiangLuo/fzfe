@@ -28,7 +28,6 @@ describe("ExponentialSmoothing results", () => {
         guidedSession={null}
         isLoading={false}
         error={null}
-        onRetry={() => {}}
       />,
     );
 
@@ -53,7 +52,6 @@ describe("ExponentialSmoothing results", () => {
         guidedSession={null}
         isLoading={false}
         error={null}
-        onRetry={() => {}}
       />,
     );
 

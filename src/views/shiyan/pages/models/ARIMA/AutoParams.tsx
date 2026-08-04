@@ -33,9 +33,6 @@ interface AutoParamsProps {
   guidedSession?: GuidedTrainingSession | null;
   isLoading: boolean;
   error: string | null;
-  onRetry: () => void;
-  onInitialize?: () => void;
-  onRunNextStep?: () => void;
   onShowInformationCriteriaInfo: () => void;
   currentProgress?: ModelJobProgressEvent | null;
   progressEvents?: ModelJobProgressEvent[];
@@ -47,9 +44,6 @@ const AutoParams: React.FC<AutoParamsProps> = ({
   guidedSession,
   isLoading,
   error,
-  onRetry,
-  onInitialize,
-  onRunNextStep,
   onShowInformationCriteriaInfo,
 }) => {
   const [viewMode, setViewMode] = useState<'table' | 'chart'>('table');
@@ -60,9 +54,6 @@ const AutoParams: React.FC<AutoParamsProps> = ({
       session={guidedSession ?? null}
       isLoading={isLoading}
       error={error}
-      onInitialize={onInitialize ?? (() => {})}
-      onRunNextStep={onRunNextStep ?? (() => {})}
-      onRetry={onRetry}
     />
   );
 

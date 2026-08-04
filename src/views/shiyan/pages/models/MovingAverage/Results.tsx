@@ -14,9 +14,6 @@ export interface ResultsProps {
   guidedSession?: GuidedTrainingSession | null;
   isLoading: boolean;
   error: string | null;
-  onRetry: () => void;
-  onInitialize?: () => void;
-  onRunNextStep?: () => void;
   currentProgress?: ModelJobProgressEvent | null;
   progressEvents?: ModelJobProgressEvent[];
 }
@@ -26,9 +23,6 @@ const Results: React.FC<ResultsProps> = ({
   guidedSession,
   isLoading,
   error,
-  onRetry,
-  onInitialize,
-  onRunNextStep,
 }) => {
   const [viewMode, setViewMode] = useState<'table' | 'chart'>('table');
 
@@ -38,9 +32,6 @@ const Results: React.FC<ResultsProps> = ({
       session={guidedSession ?? null}
       isLoading={isLoading}
       error={error}
-      onInitialize={onInitialize ?? (() => {})}
-      onRunNextStep={onRunNextStep ?? (() => {})}
-      onRetry={onRetry}
     />
   );
 

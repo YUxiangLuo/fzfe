@@ -81,4 +81,28 @@ describe('model metrics accessibility', () => {
     expect(pendingStep.className).toContain('text-gray-600');
     expect(pendingStep.className).not.toContain('text-gray-400');
   });
+
+  it('keeps a model primary action in the responsive footer outside the scroll region', () => {
+    const view = render(
+      <ModelStepLayout
+        title="指数平滑法"
+        steps={[{ id: 'results', name: '分阶段训练与结果' }]}
+        currentStepId="results"
+        onNext={() => {}}
+        onPrevious={() => {}}
+        footerPrimaryAction={<button type="button">执行 指数平滑</button>}
+      >
+        <div>很长的阶段输出</div>
+      </ModelStepLayout>,
+    );
+
+    const content = view.getByRole('region', { name: '指数平滑法内容滚动区域' });
+    const action = view.getByRole('button', { name: '执行 指数平滑' });
+    const footer = view.getByRole('group', { name: '指数平滑法步骤操作' });
+
+    expect(content.contains(action)).toBe(false);
+    expect(footer.contains(action)).toBe(true);
+    expect(footer.className).toContain('grid-cols-2');
+    expect(footer.className).toContain('sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]');
+  });
 });

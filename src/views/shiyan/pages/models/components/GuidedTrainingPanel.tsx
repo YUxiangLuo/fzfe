@@ -2,17 +2,14 @@ import React, { useMemo } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
-  ChevronRight,
   Circle,
   Loader2,
-  Play,
-  RotateCcw,
 } from 'lucide-react';
-import Button from '../../../shared/components/common/Button';
 import type { GuidedTrainingSession, GuidedTrainingStep } from '../../../services/guidedTraining';
 import {
   formatGuidedTrainingCopy,
   formatTrainingErrorMessage,
+  isTransientTrainingError,
 } from './modelTrainingCopy';
 import { CALIBRATION_SOURCE_LABELS } from '../../../utils/uncertaintyVocabulary';
 
@@ -313,9 +310,6 @@ interface GuidedTrainingPanelProps {
   session: GuidedTrainingSession | null;
   isLoading: boolean;
   error: string | null;
-  onInitialize: () => void;
-  onRunNextStep: () => void;
-  onRetry: () => void;
   title: string;
 }
 
@@ -434,13 +428,6 @@ const outputRows = (output: unknown) => {
     .filter((row) => row.value.length > 0);
 };
 
-const isTransientTrainingError = (error: string | null) => {
-  if (!error) return false;
-  return error.includes('已有训练或预测任务在执行')
-    || error.includes('模型服务当前繁忙')
-    || error.includes('模型服务连接短暂中断');
-};
-
 const StepMarker: React.FC<{ step: GuidedTrainingStep; isLoading: boolean }> = ({ step, isLoading }) => {
   const markerClass = step.status === 'completed'
     ? 'bg-green-100 text-green-700'
@@ -469,9 +456,6 @@ const GuidedTrainingPanel: React.FC<GuidedTrainingPanelProps> = ({
   session,
   isLoading,
   error,
-  onInitialize,
-  onRunNextStep,
-  onRetry,
   title,
 }) => {
   const activeStep = useMemo(
@@ -489,10 +473,6 @@ const GuidedTrainingPanel: React.FC<GuidedTrainingPanelProps> = ({
         <p className="mt-2 text-sm leading-6 text-gray-700">
           系统会把模型训练拆成若干阶段依次执行；每个阶段只提交一次，完成后保留关键输入、输出和判断依据。
         </p>
-        <Button onClick={onInitialize} disabled={isLoading} className="mt-4">
-          {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-          开始分阶段训练
-        </Button>
         {isLoading && (
           <p className="mt-3 text-sm font-medium text-blue-700" role="status" aria-live="polite">
             正在同步训练进度，请稍候…
@@ -505,28 +485,18 @@ const GuidedTrainingPanel: React.FC<GuidedTrainingPanelProps> = ({
   return (
     <div className="space-y-5">
       <div className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div>
-            <h3 className="text-xl font-bold text-gray-900">{title}</h3>
-            {activeStep && (
-              <p className="mt-2 text-sm leading-6 text-gray-700">
-                当前阶段：<span className="font-semibold text-blue-700">
-                  {formatGuidedTrainingCopy(activeStep.label, '模型训练阶段', 100)}
-                </span>。
-                {formatGuidedTrainingCopy(
-                  activeStep.description,
-                  '系统正在执行当前模型训练阶段。',
-                )}
-              </p>
-            )}
-          </div>
-          {session?.status !== 'completed' && (
-            <Button onClick={onRunNextStep} disabled={isLoading || session?.status === 'running' || !!error || !session?.next_step_id}>
-              {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ChevronRight className="h-4 w-4" />}
-              {activeStep
-                ? formatGuidedTrainingCopy(activeStep.actionLabel, '执行下一阶段', 100)
-                : '执行下一阶段'}
-            </Button>
+        <div>
+          <h3 className="text-xl font-bold text-gray-900">{title}</h3>
+          {activeStep && (
+            <p className="mt-2 text-sm leading-6 text-gray-700">
+              当前阶段：<span className="font-semibold text-blue-700">
+                {formatGuidedTrainingCopy(activeStep.label, '模型训练阶段', 100)}
+              </span>。
+              {formatGuidedTrainingCopy(
+                activeStep.description,
+                '系统正在执行当前模型训练阶段。',
+              )}
+            </p>
           )}
         </div>
 
@@ -544,10 +514,6 @@ const GuidedTrainingPanel: React.FC<GuidedTrainingPanelProps> = ({
                 {transientError ? '当前训练仍在处理中' : '当前阶段执行失败'}
               </p>
               <p className="mt-1 leading-6">{formatTrainingErrorMessage(error)}</p>
-              <Button onClick={onRetry} variant="outline" size="sm" className="mt-3">
-                <RotateCcw className="h-4 w-4" />
-                {transientError ? '重新同步' : '重试当前阶段'}
-              </Button>
             </div>
           </div>
         )}
