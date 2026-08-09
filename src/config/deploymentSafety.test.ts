@@ -47,6 +47,8 @@ describe("frontend deployment safety", () => {
     expect(updateScript).toContain("bunx vite build");
     expect(updateScript).toContain("dist/release.json");
     expect(updateScript).toContain("release-assets.txt");
+    expect(updateScript).toContain("find images -type f -name '*-v[0-9]*.webp'");
+    expect(updateScript).toContain("images/*-v[0-9]*.webp");
     expect(updateScript).toContain("copy_manifest_assets");
     expect(updateScript).toContain("assert_backend_checkout_unchanged");
     expect(updateScript.indexOf("bunx vite build")).toBeLessThan(
@@ -66,6 +68,11 @@ describe("frontend deployment safety", () => {
     expect(nginxConfig).toContain('add_header X-Content-Type-Options "nosniff" always;');
     expect(nginxConfig).toContain("expires -1;");
     expect(nginxConfig).toContain("expires 1y;");
+    expect(nginxConfig).toContain("gzip on;");
+    expect(nginxConfig).toContain("gzip_vary on;");
+    expect(nginxConfig).toContain("text/javascript");
+    expect(nginxConfig).toContain("application/javascript");
+    expect(nginxConfig).toContain("image/svg+xml");
     expect(updateScript).toContain('current_link="/var/www/fangzhen-current"');
     expect(updateScript).toContain("sudo mv -Tf");
     expect(updateScript).toContain("sudo nginx -t");

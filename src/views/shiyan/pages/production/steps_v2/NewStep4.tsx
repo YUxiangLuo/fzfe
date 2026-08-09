@@ -199,12 +199,12 @@ const NewStep4: React.FC = () => {
             </h5>
             <div className="bg-white p-3 rounded border border-purple-300 mb-3">
               <div className="font-mono text-sm text-gray-800 text-center">
-                安全库存 = max(0, round(Z × 预测误差标准差))
+                安全库存 = max(0, round(Z × 规划波动尺度))
               </div>
             </div>
             <div className="text-xs text-purple-800 space-y-1">
               <div>• <strong>目标服务水平</strong>：您在第1步选择了 {targetServiceLevel == null ? '未设置' : `${(targetServiceLevel * 100).toFixed(0)}%`}，对应 Z = {safetyStockZScore ?? '未设置'}。</div>
-              <div>• <strong>预测误差标准差</strong>：模型用历史校准误差估计需求预测的不确定程度。</div>
+              <div>• <strong>规划波动尺度</strong>：通常使用历史校准误差标准差；外层范围观察明显偏窄时，系统至少采用外层 RMSE 作为保守下限。</div>
               <div>• <strong>提前期</strong>：本实验固定为 1 个月（√L = 1），不作为可变计算输入。</div>
               <div className="mt-2 text-xs bg-purple-100 border-l-4 border-purple-400 pl-3 py-2 rounded">
                 这是客户需求文档指定的简化公式。目标服务水平是规划参数，不等同于对未来真实服务水平作保证。
@@ -252,7 +252,7 @@ const NewStep4: React.FC = () => {
           {/* 与前几步的关联 */}
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
             <p className="text-sm text-blue-900">
-              预测量的计算直接依赖于<strong>需求点预测</strong>、所选目标对应的 <strong>Z 值</strong>和模型给出的<strong>预测误差标准差</strong>。
+              预测量的计算直接依赖于<strong>需求点预测</strong>、所选目标对应的 <strong>Z 值</strong>和系统给出的<strong>规划波动尺度</strong>。
             </p>
           </div>
         </div>
@@ -342,12 +342,12 @@ const NewStep4: React.FC = () => {
               <div className="border-t-2 border-amber-200 pt-4">
                 <h5 className="text-sm font-semibold text-gray-700 mb-3">计算过程：</h5>
 
-                {/* 步骤1：获取预测误差标准差 */}
+                {/* 步骤1：获取规划波动尺度 */}
                 <div className="bg-white border border-gray-300 rounded-lg p-4 mb-3">
                   <div className="text-sm font-semibold text-gray-800 mb-2">步骤1：获取参数</div>
                   <div className="font-mono text-sm text-gray-700 space-y-1">
                     <div>目标服务水平对应 Z = {safetyStockZScore}</div>
-                    <div>预测误差标准差 σ = {period2StdDev.toFixed(1)}</div>
+                    <div>规划波动尺度 σ = {period2StdDev.toFixed(1)}</div>
                     <div>固定提前期 L = 1 个月</div>
                   </div>
                 </div>

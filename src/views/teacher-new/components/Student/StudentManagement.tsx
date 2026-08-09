@@ -24,6 +24,7 @@ import {
     ExclamationCircleOutlined
 } from '@ant-design/icons';
 import { apiClient } from '../../../../utils/apiClient';
+import { validateNewPasswordFormRule } from '../../../../utils/passwordPolicy';
 import type { Student } from '../../types';
 import { getErrorMessage } from '../../utils/error';
 import { useTermManagedClasses } from '../../utils/useTermManagedClasses';
@@ -502,10 +503,10 @@ const StudentManagement: React.FC = () => {
                         name="password"
                         rules={[
                             { required: true, message: '请输入密码' },
-                            { min: 6, message: '密码至少6个字符' },
+                            { validator: validateNewPasswordFormRule },
                         ]}
                     >
-                        <Input.Password placeholder="至少6个字符" />
+                        <Input.Password placeholder="至少8位，含字母和数字" />
                     </Form.Item>
                     <Form.Item
                         label="邮箱（可选）"
@@ -550,10 +551,10 @@ const StudentManagement: React.FC = () => {
                         name="newPassword"
                         rules={[
                             { required: true, message: '请输入新密码' },
-                            { min: 6, message: '密码至少6个字符' },
+                            { validator: validateNewPasswordFormRule },
                         ]}
                     >
-                        <Input.Password placeholder="至少6个字符" />
+                        <Input.Password placeholder="至少8位，含字母和数字" />
                     </Form.Item>
                     <Form.Item
                         label="确认密码"

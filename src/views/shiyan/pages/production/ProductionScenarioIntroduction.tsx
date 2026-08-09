@@ -36,8 +36,8 @@ const ProductionScenarioIntroduction: React.FC = () => {
 
 
   const images = [
-    '/images/plan1.png',
-    '/images/plan2.png',
+    { webp: '/images/plan1-v2.webp', png: '/images/plan1.png', width: 1440, height: 1178 },
+    { webp: '/images/plan2-v2.webp', png: '/images/plan2.png', width: 1440, height: 1181 },
   ];
 
   const handleSlideChange = (swiper: SwiperType) => {
@@ -100,14 +100,22 @@ const ProductionScenarioIntroduction: React.FC = () => {
             onSlideChange={handleSlideChange}
             className="w-full h-full rounded-lg overflow-hidden"
           >
-            {images.map((img, index) => (
-              <SwiperSlide key={index}>
+            {images.map((image, index) => (
+              <SwiperSlide key={image.webp}>
                 <div className="w-full h-full flex items-center justify-center bg-gray-100">
-                  <img
-                    src={img}
-                    alt={`生产计划情景 ${index + 1}`}
-                    className="max-w-full max-h-full object-contain"
-                  />
+                  <picture className="contents">
+                    <source srcSet={image.webp} type="image/webp" />
+                    <img
+                      src={image.png}
+                      alt={`生产计划情景 ${index + 1}`}
+                      width={image.width}
+                      height={image.height}
+                      loading={index === 0 ? 'eager' : 'lazy'}
+                      fetchPriority={index === 0 ? 'high' : 'low'}
+                      decoding="async"
+                      className="max-w-full max-h-full object-contain"
+                    />
+                  </picture>
                 </div>
               </SwiperSlide>
             ))}

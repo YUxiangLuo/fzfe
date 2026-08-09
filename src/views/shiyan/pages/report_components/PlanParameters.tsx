@@ -98,7 +98,7 @@ export const PlanParameters: React.FC<PlanParametersProps> = ({
               unit={state.production_capacity == null ? undefined : '件'}
             />
           </div>
-          <p className="mt-3 text-xs text-gray-500">本实验提前期固定为 1 个月，安全库存 = max(0, round(Z × 预测误差标准差))。</p>
+          <p className="mt-3 text-xs text-gray-500">本实验提前期固定为 1 个月，安全库存 = max(0, round(Z × 规划波动尺度))；通常采用误差标准差，外层范围明显偏窄时至少取外层 RMSE。</p>
         </div>
 
         {legacyPredictionNotice}

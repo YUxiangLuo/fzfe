@@ -86,6 +86,25 @@ describe('ProductionForecastAssumptionNote', () => {
     expect(view.getByRole('alert').textContent).toContain('回退原因：可用残差不足，改用训练序列一阶差分尺度');
   });
 
+  it('explains the conservative planning floor after poor outer inclusion', () => {
+    const view = render(
+      <ProductionForecastAssumptionNote
+        predictions={[
+          {
+            uncertainty_source: 'fallback',
+            uncertainty_reason: 'outer_evaluation_undercoverage_rmse_floor',
+          },
+        ]}
+      />,
+    );
+
+    const alert = view.getByRole('alert');
+    expect(alert.textContent).toContain('提高到至少外层 RMSE');
+    expect(alert.textContent).toContain('仍不构成覆盖率保证');
+    expect(alert.textContent).toContain('外层观察纳入率低于 80%');
+    expect(alert.textContent).not.toContain('历史偏差诊断也不可用');
+  });
+
   it('replaces unknown fallback reasons instead of exposing backend details', () => {
     const view = render(
       <ProductionForecastAssumptionNote

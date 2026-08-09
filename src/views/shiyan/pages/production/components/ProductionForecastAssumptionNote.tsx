@@ -40,6 +40,9 @@ const ProductionForecastAssumptionNote: React.FC<ProductionForecastAssumptionNot
   mayUseLstm = false,
 }) => {
   const fallbackSummary = summarizeFallbackUncertainty(predictions);
+  const usesOuterEvaluationFloor = predictions.some(
+    point => point.uncertainty_reason === 'outer_evaluation_undercoverage_rmse_floor',
+  );
 
   return (
     <div className={`space-y-3 ${className}`}>
@@ -75,7 +78,11 @@ const ProductionForecastAssumptionNote: React.FC<ProductionForecastAssumptionNot
           <TriangleAlert className="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-600" />
           <div className="space-y-1">
             <p className="font-semibold">{fallbackSummary.fallbackCount} 期误差区间与安全库存标准差使用了回退估计</p>
-            <p>可用残差信息不足，这些期的区间和安全库存应结合业务经验复核；历史偏差诊断也不可用。</p>
+            <p>
+              {usesOuterEvaluationFloor
+                ? '外层回放显示原误差范围明显偏窄；系统已把这些期用于安全库存的波动尺度提高到至少外层 RMSE，并重新生成保守范围。该下限仍不构成覆盖率保证，计划还需结合业务压力情景复核。'
+                : '可用残差信息不足，这些期的区间和安全库存应结合业务经验复核；历史偏差诊断也不可用。'}
+            </p>
             {fallbackSummary.reasons.length > 0 && (
               <p className="text-xs text-amber-700">回退原因：{fallbackSummary.reasons.join('；')}</p>
             )}

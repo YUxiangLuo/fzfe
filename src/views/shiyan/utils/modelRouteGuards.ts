@@ -34,8 +34,26 @@ const ENSEMBLE_MODEL_ROUTE_PREFIXES = {
   "/model/stacking-ensemble": "stacking_ensemble",
 } as const;
 
+const STATIC_MODEL_ROUTES = new Set([
+  "/model",
+  "/model/",
+  "/model/scenario",
+  "/model/role-intro",
+  "/model/window",
+  "/model/model-intro",
+  "/model/model-select",
+  "/model/ensemble-intro",
+  "/model/ensemble-select",
+]);
+
 const matchesRoutePrefix = (pathname: string, prefix: string): boolean => (
   pathname === prefix || pathname.startsWith(`${prefix}/`)
+);
+
+const isKnownModelRoute = (pathname: string): boolean => (
+  STATIC_MODEL_ROUTES.has(pathname)
+  || [...Object.keys(BASE_MODEL_ROUTE_PREFIXES), ...Object.keys(ENSEMBLE_MODEL_ROUTE_PREFIXES)]
+    .some((prefix) => matchesRoutePrefix(pathname, prefix))
 );
 
 export const hasCompletedAllSelectedBaseModels = (
@@ -60,6 +78,10 @@ export const getModelSubrouteRedirectPath = (
   pathname: string,
   state: ModelRouteProgressState,
 ): string | null => {
+  if (pathname.startsWith("/model/") && !isKnownModelRoute(pathname)) {
+    return "/model/scenario";
+  }
+
   const selectedBaseModels = normalizeBaseModelSelection(state.selected_base_models);
   const selectedEnsembleModels = normalizeEnsembleModelSelection(
     state.selected_ensemble_models,

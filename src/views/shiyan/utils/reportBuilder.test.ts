@@ -194,7 +194,8 @@ describe("reportBuilder", () => {
     expect(markdown).toContain("**选定模型**: 加权平均融合");
     expect(markdown).toContain("95%");
     expect(markdown).toContain("| 安全库存 Z 值 | 1.65 |");
-    expect(markdown).toContain("Z × 预测误差标准差");
+    expect(markdown).toContain("Z × 规划波动尺度");
+    expect(markdown).toContain("外层范围明显偏窄时至少取外层 RMSE");
     expect(markdown).toContain("提前期固定为 1 个月");
     expect(markdown).not.toContain("历史平均低估");
     expect(markdown).not.toContain("回退估计期数");

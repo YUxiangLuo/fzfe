@@ -16,6 +16,11 @@ let experimentValue = {
     loading: false,
   },
   state: {
+    current_step: 3,
+    highest_completed_step: 2,
+    quiz_about_model_completed: false,
+    quiz_about_plan_completed: false,
+    status: 'In Progress',
     selected_ensemble_models: ['weighted_ensemble'],
     ensemble_weighted_completed: true,
     ensemble_boosting_completed: false,
@@ -100,6 +105,11 @@ describe('MainLayout', () => {
         loading: false,
       },
       state: {
+        current_step: 3,
+        highest_completed_step: 2,
+        quiz_about_model_completed: false,
+        quiz_about_plan_completed: false,
+        status: 'In Progress',
         selected_ensemble_models: ['weighted_ensemble'],
         ensemble_weighted_completed: true,
         ensemble_boosting_completed: false,
@@ -154,7 +164,7 @@ describe('MainLayout', () => {
     });
   });
 
-  it('redirects locked step routes back to industry inside the shared shell', async () => {
+  it('redirects locked step routes to the authoritative resume step inside the shared shell', async () => {
     experimentValue = {
       ...experimentValue,
       isStepUnlocked: (step: number) => step < 6,
@@ -166,16 +176,17 @@ describe('MainLayout', () => {
     expect(view.getByTestId('sidebar')).toBeDefined();
 
     await waitFor(() => {
-      expect(view!.getByTestId('location-display').textContent).toBe('/industry');
+      expect(view!.getByTestId('location-display').textContent).toBe('/product');
     });
     expect(view.queryByText('evaluation page')).toBeNull();
-    expect(view.getByText('industry page')).toBeDefined();
+    expect(view.getByText('product page')).toBeDefined();
   });
 
   it('redirects evaluation back to ensemble selection when selected ensemble models are incomplete', async () => {
     experimentValue = {
       ...experimentValue,
       state: {
+        ...experimentValue.state,
         selected_ensemble_models: ['weighted_ensemble', 'boosting_ensemble'],
         ensemble_weighted_completed: true,
         ensemble_boosting_completed: false,
@@ -193,10 +204,29 @@ describe('MainLayout', () => {
     expect(view.getByText('model page')).toBeDefined();
   });
 
+  it('redirects a legacy plural model route to the supported singular route', async () => {
+    view = await renderMainLayout('/models');
+
+    await waitFor(() => {
+      expect(view!.getByTestId('location-display').textContent).toBe('/model');
+    });
+    expect(view.getByText('model page')).toBeDefined();
+  });
+
+  it('redirects an unknown route to the authoritative resume step instead of a blank shell', async () => {
+    view = await renderMainLayout('/definitely-missing');
+
+    await waitFor(() => {
+      expect(view!.getByTestId('location-display').textContent).toBe('/product');
+    });
+    expect(view.getByText('product page')).toBeDefined();
+  });
+
   it('renders evaluation when the step is unlocked and all selected ensemble models are completed', async () => {
     experimentValue = {
       ...experimentValue,
       state: {
+        ...experimentValue.state,
         selected_ensemble_models: ['weighted_ensemble', 'boosting_ensemble'],
         ensemble_weighted_completed: true,
         ensemble_boosting_completed: true,

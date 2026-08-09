@@ -23,6 +23,7 @@ import {
     isSessionExpired,
 } from '../../../utils/session';
 import { apiClient } from '../../../utils/apiClient';
+import { validateNewPasswordFormRule } from '../../../utils/passwordPolicy';
 import { ADMIN_DEFAULT_ROUTE, ADMIN_ROUTES } from '../routes';
 
 const { Header, Sider, Content } = Layout;
@@ -376,10 +377,10 @@ const AdminLayout: React.FC = () => {
                         name="newPassword"
                         rules={[
                             { required: true, message: '请输入新密码' },
-                            { min: 6, message: '密码至少需要6个字符' },
+                            { validator: validateNewPasswordFormRule },
                         ]}
                     >
-                        <Input.Password placeholder="至少6个字符" autoComplete="new-password" />
+                        <Input.Password placeholder="至少8位，含字母和数字" autoComplete="new-password" />
                     </Form.Item>
                     <Form.Item
                         label="确认新密码"

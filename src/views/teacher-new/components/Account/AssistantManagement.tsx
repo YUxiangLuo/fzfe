@@ -19,6 +19,7 @@ import {
     SwapOutlined
 } from '@ant-design/icons';
 import { apiClient } from '../../../../utils/apiClient';
+import { validateNewPasswordFormRule } from '../../../../utils/passwordPolicy';
 import type { User, Class } from '../../types';
 import { isAbortError, getErrorMessage } from '../../utils/error';
 import { getSessionUserOrThrow } from '../../../../utils/session';
@@ -395,10 +396,10 @@ const AssistantManagement: React.FC = () => {
                         name="password"
                         rules={[
                             { required: true, message: '请输入密码' },
-                            { min: 6, message: '密码至少6个字符' },
+                            { validator: validateNewPasswordFormRule },
                         ]}
                     >
-                        <Input.Password placeholder="至少6个字符" />
+                        <Input.Password placeholder="至少8位，含字母和数字" />
                     </Form.Item>
                     <Form.Item
                         label="分配到班级"

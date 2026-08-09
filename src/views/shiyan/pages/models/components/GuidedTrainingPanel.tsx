@@ -362,7 +362,7 @@ const formatValue = (value: unknown, key?: string): string => {
     return typeof value === 'string' && value.length > 0 ? '模型产物已保存' : '';
   }
   if (value === null) {
-    return '无';
+    return key === 'mape' ? '不适用（实际值均为 0）' : '无';
   }
   if (value === undefined) {
     return '';

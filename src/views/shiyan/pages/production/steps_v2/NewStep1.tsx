@@ -435,7 +435,7 @@ const NewStep1: React.FC = () => {
           })}
         </div>
         <p className="mt-3 text-xs text-indigo-700">
-          本实验的提前期固定为 1 个月（√L = 1），因此安全库存固定按 Z × 预测误差标准差计算，不提供可变提前期输入。
+          本实验的提前期固定为 1 个月（√L = 1），因此安全库存按 Z × 规划波动尺度计算；该尺度通常来自误差标准差，外层范围明显偏窄时至少取外层 RMSE。不提供可变提前期输入。
         </p>
         <p className="mt-2 text-xs leading-relaxed text-indigo-700">
           这里的 90% / 95% / 99% 是<strong>单侧</strong>服务水平，Z 取单侧正态分位数（例如 95% 对应 Z ≈ 1.65），

@@ -24,6 +24,7 @@ import {
     BookOutlined
 } from '@ant-design/icons';
 import { apiClient } from '../../../../utils/apiClient';
+import { validateNewPasswordFormRule } from '../../../../utils/passwordPolicy';
 import type { User, Class } from '../../types';
 import { formatDate } from '../../utils/format';
 import { isAbortError, getErrorMessage, isFormValidationError } from '../../utils/error';
@@ -267,10 +268,10 @@ const PersonalInfo: React.FC = () => {
                         name="newPassword"
                         rules={[
                             { required: true, message: '请输入新密码' },
-                            { min: 6, message: '密码长度不能少于6个字符' },
+                            { validator: validateNewPasswordFormRule },
                         ]}
                     >
-                        <Input.Password placeholder="至少6个字符" />
+                        <Input.Password placeholder="至少8位，含字母和数字" />
                     </Form.Item>
                     <Form.Item
                         label="确认新密码"

@@ -22,8 +22,15 @@ describe("routeGuards", () => {
     expect(shouldHideSidebar("/model")).toBe(false);
   });
 
-  it("redirects protected step routes back to industry when the step is locked", () => {
+  it("redirects protected routes to the resume step when state is available", () => {
     expect(getProtectedRouteRedirectPath(4, (step) => step <= 3)).toBe("/industry");
+    expect(getProtectedRouteRedirectPath(7, (step) => step <= 3, {
+      current_step: 3,
+      highest_completed_step: 2,
+      quiz_about_model_completed: false,
+      quiz_about_plan_completed: false,
+      status: "In Progress",
+    })).toBe("/product");
     expect(getProtectedRouteRedirectPath(4, (step) => step <= 4)).toBeNull();
   });
 

@@ -11,7 +11,21 @@ export const shouldHideSidebar = (pathname: string): boolean =>
 export const getProtectedRouteRedirectPath = (
   step: number,
   isStepUnlocked: (step: number) => boolean,
-): string | null => (isStepUnlocked(step) ? null : ROUTES.INDUSTRY);
+  state?: Pick<
+    ExperimentState,
+    | "current_step"
+    | "highest_completed_step"
+    | "quiz_about_model_completed"
+    | "quiz_about_plan_completed"
+    | "status"
+  >,
+): string | null => (
+  isStepUnlocked(step)
+    ? null
+    : state
+      ? getExperimentResumePath(state)
+      : ROUTES.INDUSTRY
+);
 
 export const canAccessModelQuiz = (
   isStepUnlocked: (step: number) => boolean,

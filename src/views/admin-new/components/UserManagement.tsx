@@ -26,7 +26,7 @@ import type { UploadFile } from 'antd/es/upload/interface';
 import type { User } from "../types";
 import { apiClient } from "../../../utils/apiClient";
 import { getSessionUser } from "../../../utils/session";
-import { validatePassword } from "../utils/validation";
+import { validateNewPasswordFormRule } from "../../../utils/passwordPolicy";
 import { formatAdminDateTime } from "../utils/dateTime";
 import { buildUserDeletionWarning } from "../utils/deletionWarnings";
 
@@ -47,13 +47,7 @@ const roleLabels: Record<string, string> = {
     admin: "管理员",
 };
 
-const validatePasswordRule = (_: unknown, value: string) => {
-    if (!value) return Promise.resolve();
-    const result = validatePassword(value, { minLength: 6 });
-    return result.valid
-        ? Promise.resolve()
-        : Promise.reject(new Error(result.error || '密码格式不正确'));
-};
+const validatePasswordRule = validateNewPasswordFormRule;
 
 const renderUserFormFields = () => (
     <>

@@ -827,7 +827,7 @@ ${stripHtmlTags(analyses.selection)}
 |------|-----|
 | 目标服务水平 | ${state.production_target_service_level == null ? "未设置" : `${state.production_target_service_level * 100}%`} |
 | 安全库存 Z 值 | ${state.production_safety_stock_z_score ?? "未设置"} |
-| 安全库存公式 | max(0, round(Z × 预测误差标准差))，提前期固定为 1 个月 |
+| 安全库存公式 | max(0, round(Z × 规划波动尺度))，通常采用误差标准差；外层范围明显偏窄时至少取外层 RMSE；提前期固定为 1 个月 |
 | 产能模式 | ${formatCapacityMode(state)} |
 | 产能上限/期 | ${state.production_capacity == null ? "未设置" : `${state.production_capacity.toLocaleString()} 件`} |
 ${fallbackAuditRows}

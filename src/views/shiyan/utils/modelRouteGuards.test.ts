@@ -74,4 +74,11 @@ describe("model subroute guards", () => {
       selected_base_models: [],
     }))).toBe("/model/model-intro");
   });
+
+  it("redirects unknown nested model routes instead of rendering an empty model shell", () => {
+    expect(getModelSubrouteRedirectPath("/model/definitely-missing", progressState()))
+      .toBe("/model/scenario");
+    expect(getModelSubrouteRedirectPath("/model/moving-average/results", progressState()))
+      .toBeNull();
+  });
 });

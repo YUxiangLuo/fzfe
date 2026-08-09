@@ -255,17 +255,27 @@ const ProductionPlanContent: React.FC = () => {
         </div>
       ) : (
         // 正常布局：左侧教学内容 + 右侧MPS表格
-        <div className="flex gap-4 flex-1 min-h-0 overflow-hidden">
-          {/* 左侧：概念学习区（可滚动） */}
-          <div ref={scrollContainerRef} className="flex-1 min-w-0 h-full overflow-y-auto">
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
+        <div
+          data-testid="production-learning-layout"
+          className="flex flex-col gap-4 flex-1 min-h-0 overflow-y-auto lg:flex-row lg:overflow-hidden"
+        >
+          {/* 小屏纵向堆叠；lg 及以上恢复左右双栏。 */}
+          <div
+            ref={scrollContainerRef}
+            data-testid="production-learning-pane"
+            className="min-w-0 flex-none overflow-visible lg:h-full lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
+          >
+            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-5">
               <CurrentStepComponent />
             </div>
           </div>
 
           {/* 右侧：MPS表格（固定高度，表格内容可滚动） */}
-          <div className="flex-1 min-w-0 h-full overflow-y-auto">
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-5 h-full flex flex-col">
+          <div
+            data-testid="production-mps-pane"
+            className="min-w-0 flex-none lg:h-full lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
+          >
+            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-5 lg:h-full flex flex-col">
               <div className="mb-4 flex-shrink-0">
                 <h2 className="text-xl font-semibold text-gray-900 mb-2">
                   主生产计划表（MPS）
@@ -275,7 +285,7 @@ const ProductionPlanContent: React.FC = () => {
                 </p>
               </div>
               <div
-                className="flex-1 min-h-0 overflow-y-auto"
+                className="min-h-[24rem] overflow-auto lg:min-h-0 lg:flex-1"
                 role="region"
                 tabIndex={0}
                 aria-label="主生产计划表纵向滚动区域"

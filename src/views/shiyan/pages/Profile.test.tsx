@@ -3,7 +3,7 @@
 
 import { resolve } from 'path';
 import { afterEach, describe, expect, it, mock } from 'bun:test';
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 mock.restore();
@@ -63,7 +63,7 @@ describe('Profile accessibility', () => {
     expect(view.getByLabelText('确认新密码')).toBeDefined();
   });
 
-  it('announces password validation errors to assistive technology', async () => {
+  it('associates the visible password policy with the new-password field', async () => {
     const { default: Profile } = await import('./Profile');
     let view!: ReturnType<typeof render>;
 
@@ -76,12 +76,9 @@ describe('Profile accessibility', () => {
     });
     await waitFor(() => expect(view.getByText(/超长姓名与 Unicode/)).toBeDefined());
 
-    fireEvent.input(view.getByLabelText('当前密码'), { target: { value: 'current123' } });
-    fireEvent.input(view.getByLabelText('新密码'), { target: { value: 'newpass1' } });
-    fireEvent.input(view.getByLabelText('确认新密码'), { target: { value: 'different1' } });
-    fireEvent.click(view.getByRole('button', { name: '保存新密码' }));
-
-    expect(view.getByRole('alert').textContent).toContain('新密码长度不能少于6位');
+    const input = view.getByLabelText('新密码');
+    expect(input.getAttribute('aria-describedby')).toBe('profile-password-policy');
+    expect(view.getByText('至少8位，且必须同时包含字母和数字')).toBeDefined();
     expect(apiPut).not.toHaveBeenCalled();
   });
 });

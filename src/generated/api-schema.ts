@@ -1839,7 +1839,7 @@ export interface components {
         };
         ProductionPredictionPoint: {
             prediction: number;
-            /** @description 客户安全库存公式使用的中心化误差标准差。 */
+            /** @description 安全库存公式使用的规划波动尺度。通常为中心化误差标准差；当至少 4 个外层观察点的区间纳入率低于 80% 时，不得低于该模型外层 RMSE，并以 fallback 来源明确标记。 */
             std_dev: number;
             /** @description 单侧 P99 误差压力偏移，仅用于独立诊断；当前客户安全库存与产能公式不读取该字段。 */
             upper_error_p99: number;
@@ -2025,6 +2025,7 @@ export interface components {
             /** Format: email */
             email?: string;
             phone_number?: string;
+            /** @description 必须同时包含字母和数字 */
             password?: string;
         };
         EnrollStudentRequest: {
@@ -2280,6 +2281,7 @@ export interface components {
             /** Format: email */
             email?: string;
             phone?: string;
+            /** @description 必须同时包含字母和数字 */
             password?: string;
         };
         CreateTeacherRequest: {
@@ -2288,10 +2290,12 @@ export interface components {
             /** Format: email */
             email?: string;
             phone?: string;
+            /** @description 必须同时包含字母和数字 */
             password?: string;
         };
         CreateAssistantWithClassesRequest: {
             username: string;
+            /** @description 必须同时包含字母和数字 */
             password: string;
             full_name: string;
             /** Format: email */
@@ -2307,14 +2311,20 @@ export interface components {
         };
         ChangePasswordRequest: {
             currentPassword: string;
+            /** @description 必须同时包含字母和数字 */
             newPassword: string;
         };
         AdminChangePasswordRequest: {
+            /** @description 必须同时包含字母和数字 */
             newPassword: string;
         };
         ResetPasswordRequest: {
+            /** @description 必须同时包含字母和数字 */
             newPassword?: string;
-            /** @deprecated */
+            /**
+             * @deprecated
+             * @description 必须同时包含字母和数字
+             */
             new_password?: string;
         };
     };
@@ -5846,6 +5856,7 @@ export interface operations {
             content: {
                 "application/json": {
                     username: string;
+                    /** @description 必须同时包含字母和数字 */
                     password: string;
                     name: string;
                     /** Format: email */
@@ -6128,6 +6139,7 @@ export interface operations {
                 "multipart/form-data": {
                     /** Format: binary */
                     file: string;
+                    /** @description 可选统一密码；提供时必须同时包含字母和数字 */
                     password?: string;
                 };
             };
@@ -6192,6 +6204,7 @@ export interface operations {
                 "multipart/form-data": {
                     /** Format: binary */
                     file: string;
+                    /** @description 可选统一密码；提供时必须同时包含字母和数字 */
                     password?: string;
                 };
             };

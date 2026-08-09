@@ -18,6 +18,7 @@ const UNCERTAINTY_REASON_LABELS: Record<string, string> = {
   first_difference_rms_floor: '差分波动接近零但存在稳定趋势，改用一阶差分均方根作为启发式尺度',
   insufficient_residuals: '残差和差分样本不足，改用启发式基准波动',
   nonfinite_scale: '估计尺度无效，改用启发式基准波动',
+  outer_evaluation_undercoverage_rmse_floor: '外层观察纳入率低于 80%，改用外层 RMSE 作为规划波动下限',
 };
 
 export const describeUncertaintyReason = (reason: string): string =>

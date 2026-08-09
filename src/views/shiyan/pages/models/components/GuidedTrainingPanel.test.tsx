@@ -140,6 +140,28 @@ describe('GuidedTrainingPanel teaching output', () => {
     expect(view.container.textContent).not.toContain('residual autocorrelation remains');
   });
 
+  it('labels MAPE as unavailable when every actual value is zero', () => {
+    const session: GuidedTrainingSession = {
+      ...completedSession,
+      steps: [{
+        ...completedSession.steps[0]!,
+        output: { metrics: { rmse: 0, mae: 0, mape: null, r2: 1 } },
+      }],
+    };
+
+    const view = render(
+      <GuidedTrainingPanel
+        title="分阶段训练"
+        session={session}
+        isLoading={false}
+        error={null}
+      />,
+    );
+
+    expect(view.getByText(/MAPE：不适用（实际值均为 0）/)).toBeDefined();
+    expect(view.container.textContent).not.toContain('MAPE：0');
+  });
+
   it('drops unknown output keys, unknown enum values, and unsafe text values', () => {
     const session: GuidedTrainingSession = {
       ...completedSession,

@@ -18,9 +18,12 @@ import {
   Save,
 } from "lucide-react";
 import { getRoleByBackendValue } from "../../../config/roles";
+import {
+  MIN_NEW_PASSWORD_LENGTH,
+  validateNewPasswordPolicy,
+} from "../../../utils/passwordPolicy";
 
 const TOTAL_EXPERIMENT_STEPS = 7;
-const MIN_PASSWORD_LENGTH = 6;
 
 interface UserClassInfo {
   class_id: number;
@@ -99,8 +102,9 @@ const Profile: React.FC = () => {
       setPasswordError('新密码和确认密码不匹配。');
       return;
     }
-    if (!passwordData.newPassword || passwordData.newPassword.length < MIN_PASSWORD_LENGTH) {
-      setPasswordError(`新密码长度不能少于${MIN_PASSWORD_LENGTH}位。`);
+    const policyError = validateNewPasswordPolicy(passwordData.newPassword);
+    if (policyError) {
+      setPasswordError(`${policyError}。`);
       return;
     }
 
@@ -402,9 +406,13 @@ const Profile: React.FC = () => {
                             value={passwordData.newPassword}
                             onChange={handlePasswordChange}
                             required
-                            minLength={MIN_PASSWORD_LENGTH}
+                            minLength={MIN_NEW_PASSWORD_LENGTH}
+                            aria-describedby="profile-password-policy"
                             className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-colors"
                           />
+                          <p id="profile-password-policy" className="mt-1 text-xs text-gray-500">
+                            至少8位，且必须同时包含字母和数字
+                          </p>
                         </div>
                         <div>
                           <label
@@ -420,7 +428,7 @@ const Profile: React.FC = () => {
                             value={passwordData.confirmPassword}
                             onChange={handlePasswordChange}
                             required
-                            minLength={MIN_PASSWORD_LENGTH}
+                            minLength={MIN_NEW_PASSWORD_LENGTH}
                             className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-colors"
                           />
                         </div>

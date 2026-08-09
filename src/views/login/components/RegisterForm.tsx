@@ -337,14 +337,14 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({
             onChange={(e) => handlePasswordChange(e.target.value)}
             onBlur={() => handleBlur("password")}
             autoComplete="new-password"
-            aria-describedby={touched.password && errors.password ? "register-password-error" : undefined}
+            aria-describedby={`register-password-policy${touched.password && errors.password ? " register-password-error" : ""}`}
             aria-invalid={!!(touched.password && errors.password)}
             className={`w-full pl-10 pr-12 py-2.5 bg-white/10 border rounded-lg
                      text-white placeholder-white/50 backdrop-blur-sm
                      focus:outline-none focus:ring-2 focus:border-transparent
                      transition-all duration-300
                      ${touched.password && errors.password ? "border-red-500 focus:ring-red-400" : "border-white/20 focus:ring-blue-400"}`}
-            placeholder="请输入密码（至少6位，可为纯数字）"
+            placeholder="请输入密码（至少8位，含字母和数字）"
             required
           />
           <button
@@ -360,6 +360,9 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({
             )}
           </button>
         </div>
+        <p id="register-password-policy" className="text-white/70 text-xs">
+          至少8位，且必须同时包含字母和数字
+        </p>
         {touched.password && errors.password && (
           <p id="register-password-error" className="text-red-400 text-xs" role="alert">
             {errors.password}

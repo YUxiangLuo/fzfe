@@ -3,7 +3,11 @@ import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { useExperiment } from '../contexts/ExperimentContext.zustand';
 import { STEPS } from '../constants/steps';
 import { hasCompletedAllSelectedEnsembleModels } from '../utils/ensembleProgress';
-import { getProtectedRouteRedirectPath, shouldHideSidebar } from '../utils/routeGuards';
+import {
+  getExperimentResumePath,
+  getProtectedRouteRedirectPath,
+  shouldHideSidebar,
+} from '../utils/routeGuards';
 import Header from '../components/Header';
 import Sidebar from '../components/Sidebar';
 import RejectedRetryNotice from '../components/RejectedRetryNotice';
@@ -23,8 +27,8 @@ const RouteLoading: React.FC = () => (
 );
 
 const ProtectedRoute = ({ step, children }: { step: number; children: React.ReactElement }) => {
-  const { isStepUnlocked } = useExperiment();
-  const redirectPath = getProtectedRouteRedirectPath(step, isStepUnlocked);
+  const { state, isStepUnlocked } = useExperiment();
+  const redirectPath = getProtectedRouteRedirectPath(step, isStepUnlocked, state);
 
   if (redirectPath) {
     return <Navigate to={redirectPath} replace />;
@@ -35,7 +39,7 @@ const ProtectedRoute = ({ step, children }: { step: number; children: React.Reac
 
 const GuardedEvaluationRoute: React.FC = () => {
   const { state, isStepUnlocked } = useExperiment();
-  const redirectPath = getProtectedRouteRedirectPath(STEPS.EVALUATION, isStepUnlocked);
+  const redirectPath = getProtectedRouteRedirectPath(STEPS.EVALUATION, isStepUnlocked, state);
 
   if (redirectPath) {
     return <Navigate to={redirectPath} replace />;
@@ -48,10 +52,17 @@ const GuardedEvaluationRoute: React.FC = () => {
   return <ResultEvaluation />;
 };
 
+const LegacyModelsRedirect: React.FC = () => {
+  const location = useLocation();
+  const suffix = location.pathname.slice('/models'.length);
+  return <Navigate to={`/model${suffix}`} replace />;
+};
+
 export const MainLayout: React.FC = () => {
   const { state, ui } = useExperiment();
   const location = useLocation();
   const hideSidebar = shouldHideSidebar(location.pathname);
+  const resumePath = getExperimentResumePath(state);
 
   if (ui.loading) {
     return (
@@ -76,8 +87,10 @@ export const MainLayout: React.FC = () => {
                 <Route path="/product" element={<ProtectedRoute step={3}><ProductSelection /></ProtectedRoute>} />
                 <Route path="/data" element={<ProtectedRoute step={4}><HistoricalData /></ProtectedRoute>} />
                 <Route path="/model/*" element={<ProtectedRoute step={5}><ModelBuilding /></ProtectedRoute>} />
+                <Route path="/models/*" element={<LegacyModelsRedirect />} />
                 <Route path="/evaluation" element={<GuardedEvaluationRoute />} />
                 <Route path="/production/*" element={<ProtectedRoute step={7}><ProductionPlan /></ProtectedRoute>} />
+                <Route path="*" element={<Navigate to={resumePath} replace />} />
               </Routes>
             </Suspense>
           </main>

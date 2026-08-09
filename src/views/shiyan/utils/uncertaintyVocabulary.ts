@@ -25,4 +25,5 @@ export const CALIBRATION_SOURCE_LABELS: Record<string, string> = {
   training_history: '训练历史回退尺度',
   arima_forecast_distribution: 'ARIMA 模型原生预测分布',
   outer_selection_assessment: '统一评估区间',
+  outer_evaluation_rmse_floor: '外层评估 RMSE 规划下限',
 };

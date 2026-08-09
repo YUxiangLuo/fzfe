@@ -225,7 +225,7 @@ export const PersonalInfoSelectors = {
   phoneInput: "手机号码",
   emailInput: "邮箱",
   currentPasswordInput: { placeholder: "请输入当前密码" },
-  newPasswordInput: { placeholder: "至少6个字符" },
+  newPasswordInput: { placeholder: "至少8位，含字母和数字" },
   confirmPasswordInput: { placeholder: "再次输入新密码" },
   savePasswordBtn: { role: "button", name: "保存新密码" },
   passwordCard: "修改密码",
@@ -280,7 +280,7 @@ export const ErrorMessages = {
   manualNameTooLong: "手册名称不能超过100个字符",
   datasetNameTooShort: "数据集名称至少需要2个字符",
   // Password
-  passwordTooShort: "密码至少需要6个字符",
+  passwordTooShort: "密码至少8位，且必须同时包含字母和数字",
   passwordMismatch: "两次输入的密码不一致",
 } as const;
 

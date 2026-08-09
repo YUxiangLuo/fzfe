@@ -675,7 +675,7 @@ test.describe("@admin 用户管理", () => {
     // Short password
     await fillFormField(teacherModal, AdminUserSelectors.passwordInput, "ab");
     await confirmModal(teacherModal);
-    await expect(teacherModal.getByText("密码至少需要6个字符")).toBeVisible();
+    await expect(teacherModal.getByText("密码至少8位，且必须同时包含字母和数字")).toBeVisible();
 
     await cancelModal(teacherModal);
     await expect(teacherModal).not.toBeVisible();

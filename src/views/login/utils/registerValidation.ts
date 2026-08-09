@@ -1,3 +1,5 @@
+import { validateNewPasswordPolicy } from '../../../utils/passwordPolicy';
+
 // 注册表单验证规则
 
 export interface ValidationResult {
@@ -51,19 +53,13 @@ export const validateTeacherUsername = (username: string): ValidationResult => {
 };
 
 /**
- * 验证密码
- * 规则：至少6位，可为纯数字
+ * 验证新密码：至少 8 位，且同时包含字母和数字。
  */
 export const validatePassword = (password: string): ValidationResult => {
-  if (!password) {
-    return { isValid: false, error: "密码不能为空" };
-  }
-
-  if (password.length < 6) {
-    return { isValid: false, error: "密码至少需要6位" };
-  }
-
-  return { isValid: true, error: "" };
+  const error = validateNewPasswordPolicy(password);
+  return error
+    ? { isValid: false, error }
+    : { isValid: true, error: "" };
 };
 
 /**

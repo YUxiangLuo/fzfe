@@ -35,9 +35,9 @@ const ScenarioIntroduction: React.FC = () => {
   const [, setViewedSlides] = useState<Set<number>>(new Set([0])); // 初始包含第一张
 
   const images = [
-    '/images/model1.png',
-    '/images/model2.png',
-    '/images/model3.png',
+    { webp: '/images/model1-v2.webp', png: '/images/model1.png', width: 1440, height: 1179 },
+    { webp: '/images/model2-v2.webp', png: '/images/model2.png', width: 1440, height: 1177 },
+    { webp: '/images/model3-v2.webp', png: '/images/model3.png', width: 1440, height: 1183 },
   ];
 
   const handleSlideChange = (swiper: SwiperType) => {
@@ -101,13 +101,21 @@ const ScenarioIntroduction: React.FC = () => {
             className="h-full w-full rounded-lg"
           >
             {images.map((image, index) => (
-              <SwiperSlide key={index}>
+              <SwiperSlide key={image.webp}>
                 <div className="w-full h-full bg-gray-100 flex items-center justify-center">
-                  <img
-                    src={image}
-                    alt={`需求预测情景介绍 ${index + 1}`}
-                    className="h-full w-auto object-contain"
-                  />
+                  <picture className="contents">
+                    <source srcSet={image.webp} type="image/webp" />
+                    <img
+                      src={image.png}
+                      alt={`需求预测情景介绍 ${index + 1}`}
+                      width={image.width}
+                      height={image.height}
+                      loading={index === 0 ? 'eager' : 'lazy'}
+                      fetchPriority={index === 0 ? 'high' : 'low'}
+                      decoding="async"
+                      className="h-full w-auto object-contain"
+                    />
+                  </picture>
                 </div>
               </SwiperSlide>
             ))}

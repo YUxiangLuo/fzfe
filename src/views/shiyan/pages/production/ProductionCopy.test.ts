@@ -117,6 +117,29 @@ describe('production planning student copy', () => {
     expect(productionCopy).not.toContain('基线预测');
   });
 
+  it('stacks the learning and MPS panes on narrow screens', () => {
+    const planStepsSource = readFileSync(
+      path.join(PRODUCTION_DIR, 'ProductionPlanSteps.tsx'),
+      'utf8',
+    );
+
+    expect(planStepsSource).toContain('className="flex flex-col gap-4 flex-1 min-h-0 overflow-y-auto lg:flex-row lg:overflow-hidden"');
+    expect(planStepsSource).toContain('data-testid="production-learning-pane"');
+    expect(planStepsSource).toContain('data-testid="production-mps-pane"');
+    expect(planStepsSource).toContain('min-h-[24rem] overflow-auto lg:min-h-0 lg:flex-1');
+  });
+
+  it('redirects unknown nested production routes instead of rendering an empty shell', () => {
+    const pageSource = readFileSync(
+      path.join(PRODUCTION_DIR, 'ProductionPlanPageV2.tsx'),
+      'utf8',
+    );
+
+    expect(pageSource).toContain(
+      '<Route path="*" element={<Navigate to="/production/scenario" replace />} />',
+    );
+  });
+
   it('uses native keyboard controls for the production scenario carousel', () => {
     const scenarioSource = readFileSync(
       path.join(PRODUCTION_DIR, 'ProductionScenarioIntroduction.tsx'),

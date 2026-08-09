@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Routes, Route, useLocation, useNavigate } from 'react-router';
+import { Navigate, Routes, Route, useLocation, useNavigate } from 'react-router';
 import { useExperiment } from '../../contexts/ExperimentContext.zustand';
 import ProductionScenarioIntroduction from './ProductionScenarioIntroduction';
 import ProductionRoleIntroduction from './ProductionRoleIntroduction';
@@ -85,6 +85,7 @@ const ProductionPlanPageV2: React.FC = () => {
           <Route path="scenario" element={<ProductionScenarioIntroduction />} />
           <Route path="role-intro" element={<ProductionRoleIntroduction />} />
           <Route path="steps" element={<ProductionPlanSteps />} />
+          <Route path="*" element={<Navigate to="/production/scenario" replace />} />
         </Routes>
       </div>
     </div>

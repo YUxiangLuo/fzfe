@@ -221,7 +221,10 @@ echo "===========PREPARE FRONTEND RELEASE============"
   printf '{"app":"fangzhen-fe","commit":"%s"}\n' "$target_commit" > dist/release.json
   (
     cd dist
-    find assets -type f -print | LC_ALL=C sort > release-assets.txt
+    {
+      find assets -type f -print
+      find images -type f -name '*-v[0-9]*.webp' -print
+    } | LC_ALL=C sort > release-assets.txt
   )
 )
 
@@ -245,7 +248,8 @@ copy_manifest_assets() {
   [[ -f "$manifest" ]] || return 0
   while IFS= read -r relative_asset; do
     [[ -n "$relative_asset" ]] || continue
-    if [[ "$relative_asset" != assets/* \
+    if [[ ( "$relative_asset" != assets/* \
+          && "$relative_asset" != images/*-v[0-9]*.webp ) \
       || "/$relative_asset/" == *"/../"* \
       || "/$relative_asset/" == *"/./"* ]]; then
       echo "Deployment aborted: unsafe asset path in $manifest: $relative_asset" >&2
@@ -274,8 +278,8 @@ sudo install -d -m 0755 -- "$web_stage"
 sudo rsync -a --delete --chmod=D755,F644 "$release_dir/dist/" "$web_stage/"
 
 # A browser can request a lazy Vite chunk from its already-loaded HTML while the
-# release link changes. Preserve each retained release's own hashed assets in
-# the new release; release-assets.txt deliberately excludes compatibility files
+# release link changes. Preserve each retained release's hashed Vite assets and
+# versioned teaching images; release-assets.txt deliberately excludes compatibility files
 # so this set remains bounded. The one-time legacy branch covers migration from
 # the former mutable /var/www/fangzhen document root.
 compatibility_count=0

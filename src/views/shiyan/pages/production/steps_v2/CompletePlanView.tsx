@@ -234,7 +234,7 @@ const CompletePlanView: React.FC = () => {
         </div>
         <div>
           <h3 className="text-xl font-bold text-gray-900">完整计划表与分析</h3>
-          <p className="text-sm text-green-600">完整计划视图</p>
+          <p className="text-sm font-medium text-green-800">完整计划视图</p>
         </div>
       </div>
 
