@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 
+const DESKTOP_MIN_WIDTH = 1280;
+const DESKTOP_MIN_HEIGHT = 720;
+
 interface Particle {
   x: number;
   y: number;
@@ -10,26 +13,18 @@ interface Particle {
 }
 
 /**
- * 根据设备性能动态调整粒子数量
+ * 根据桌面设备的硬件并发数调整粒子数量。
  */
 const getParticleCount = (): number => {
-  // 检测是否为移动设备
-  const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
-    navigator.userAgent
-  );
-
-  // 检测硬件并发数（CPU核心数）
   const cores = navigator.hardwareConcurrency || 4;
 
-  if (isMobile) {
-    return 20; // 移动设备使用较少粒子
-  } else if (cores >= 8) {
-    return 60; // 高性能设备
-  } else if (cores >= 4) {
-    return 40; // 中等性能设备
-  } else {
-    return 25; // 低性能设备
+  if (cores >= 8) {
+    return 60;
   }
+  if (cores >= 4) {
+    return 40;
+  }
+  return 25;
 };
 
 export const ParticleBackground: React.FC = () => {
@@ -53,8 +48,8 @@ export const ParticleBackground: React.FC = () => {
     if (!ctx) return;
 
     const resizeCanvas = () => {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
+      canvas.width = Math.max(window.innerWidth, DESKTOP_MIN_WIDTH);
+      canvas.height = Math.max(window.innerHeight, DESKTOP_MIN_HEIGHT);
     };
 
     const createParticle = (): Particle => {

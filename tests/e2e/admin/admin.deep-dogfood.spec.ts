@@ -67,49 +67,6 @@ test.describe("@admin @deep-dogfood 管理员深度边界", () => {
     expect(contrastRatio).toBeGreaterThanOrEqual(4.5);
   });
 
-  test("移动端导航不挤压内容，并管理焦点、Esc 和页面宽度", async ({ page }) => {
-    await loginAsAdminAccount(page);
-    await page.setViewportSize({ width: 375, height: 667 });
-
-    const menuToggle = page.getByRole("button", { name: "展开导航菜单" });
-    await expect(menuToggle).toBeVisible();
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
-
-    await menuToggle.click();
-    const closeButton = page.getByRole("button", { name: "关闭导航菜单" });
-    await expect(closeButton).toBeFocused();
-    await expect.poll(() => page.locator("main").evaluate((element) => (element.parentElement as HTMLElement).inert)).toBe(true);
-
-    await page.keyboard.press("Tab");
-    expect(await page.evaluate(() => document.querySelector("aside")?.contains(document.activeElement))).toBe(true);
-    await page.keyboard.press("Escape");
-    await expect(menuToggle).toBeFocused();
-
-    await menuToggle.click();
-    await expect(closeButton).toBeFocused();
-    await page.setViewportSize({ width: 1200, height: 800 });
-    const desktopMenuToggle = page.getByRole("button", { name: "收起导航菜单" });
-    await expect(desktopMenuToggle).toBeFocused();
-
-    await page.setViewportSize({ width: 375, height: 667 });
-    const restoredMobileToggle = page.getByRole("button", { name: "展开导航菜单" });
-    await expect(restoredMobileToggle).toBeFocused();
-
-    await restoredMobileToggle.click();
-    await page.getByRole("menuitem", { name: "用户管理" }).click();
-    await expect(page.getByRole("heading", { level: 2, name: "用户列表" })).toBeVisible();
-    await expect(menuToggle).toBeFocused();
-    const widths = await page.evaluate(() => ({
-      viewport: window.innerWidth,
-      document: document.documentElement.scrollWidth,
-      body: document.body.scrollWidth,
-      main: document.querySelector("main")?.getBoundingClientRect().width ?? 0,
-    }));
-    expect(widths.document).toBeLessThanOrEqual(widths.viewport);
-    expect(widths.body).toBeLessThanOrEqual(widths.viewport);
-    expect(widths.main).toBeGreaterThan(300);
-  });
-
   test("连续打开教师与助教表单时标签有效且输入框 ID 唯一", async ({ page }) => {
     await loginAsAdminAccount(page);
     await openTopLevelPage(page, "用户管理", "用户列表");

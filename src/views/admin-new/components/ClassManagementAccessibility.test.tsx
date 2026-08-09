@@ -28,8 +28,8 @@ const term: AcademicTerm = {
 
 const classInfo: Class = {
     class_id: 1,
-    class_name: "移动端验证班",
-    class_code: "MOBILE-1",
+    class_name: "无障碍验证班",
+    class_code: "A11Y-1",
     term_id: 1,
     academic_year: "2025-2026",
     semester: 2,
@@ -71,13 +71,13 @@ describe("admin ClassManagement accessibility contracts", () => {
         );
 
         const detailsButton = await view.findByRole("button", {
-            name: "查看班级详情：移动端验证班（MOBILE-1）",
+            name: "查看班级详情：无障碍验证班（A11Y-1）",
         });
         fireEvent.click(detailsButton);
         await waitFor(() => expect(apiGet).toHaveBeenCalledWith("/classes/1"));
 
         const dialog = await view.findByRole("dialog");
-        expect(within(dialog).getByText("班级详情 - 移动端验证班")).toBeDefined();
+        expect(within(dialog).getByText("班级详情 - 无障碍验证班")).toBeDefined();
         const scrollRegion = within(dialog).getByRole("region", {
             name: "学生列表表格，可左右滚动",
         });
@@ -105,7 +105,7 @@ describe("admin ClassManagement accessibility contracts", () => {
         );
 
         fireEvent.click(await view.findByRole("button", {
-            name: "查看班级详情：移动端验证班（MOBILE-1）",
+            name: "查看班级详情：无障碍验证班（A11Y-1）",
         }));
         fireEvent.click(await view.findByRole("button", {
             name: "查看班级详情：逆序响应二班（RACE-2）",
@@ -122,6 +122,6 @@ describe("admin ClassManagement accessibility contracts", () => {
             await firstDetails;
         });
         expect(view.getByText("班级详情 - 逆序响应二班")).toBeDefined();
-        expect(view.queryByText("班级详情 - 移动端验证班")).toBeNull();
+        expect(view.queryByText("班级详情 - 无障碍验证班")).toBeNull();
     });
 });

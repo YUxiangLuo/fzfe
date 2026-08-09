@@ -56,7 +56,7 @@ const Build: React.FC<BuildProps> = ({ features, setFeatures, target, error, isL
         ) : (
           <div className="space-y-6">
             <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
-              <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+              <div className="flex flex-row items-start justify-between gap-3">
                 <div>
                   <h4 className="font-semibold text-amber-900 mb-2">💡 特征选择技巧</h4>
                   <ul className="space-y-1 text-sm text-amber-800 leading-relaxed">

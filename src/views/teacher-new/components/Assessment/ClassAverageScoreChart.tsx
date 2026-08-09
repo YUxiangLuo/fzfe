@@ -1,10 +1,4 @@
-import React, {
-    useCallback,
-    useLayoutEffect,
-    useMemo,
-    useRef,
-    useState,
-} from 'react';
+import React, { useCallback, useMemo } from 'react';
 import {
     Bar,
     BarChart,
@@ -30,97 +24,7 @@ interface ClassAverageScoreChartProps {
     colors: readonly string[];
 }
 
-interface ClassAverageChartGeometry {
-    axisWidth: number;
-    marginLeft: number;
-    marginRight: number;
-    plotWidth: number;
-}
-
-const MIN_PLOT_WIDTH = 72;
-const MAX_RESERVED_PLOT_WIDTH = 180;
-const PLOT_WIDTH_RATIO = 0.38;
-const MIN_READABLE_AXIS_WIDTH = 56;
-
-export const getClassAverageChartGeometry = (
-    containerWidth: number,
-    preferredAxisWidth: number,
-): ClassAverageChartGeometry => {
-    const width = Number.isFinite(containerWidth)
-        ? Math.max(0, Math.floor(containerWidth))
-        : 0;
-    const marginLeft = width >= 640 ? 16 : 0;
-    const marginRight = width >= 640 ? 24 : 8;
-    const usableWidth = Math.max(0, width - marginLeft - marginRight);
-
-    // Reserve a useful plotting region first. On very narrow containers the
-    // reservation scales down while still leaving part of the width for a
-    // recognizable, ellipsized class label.
-    const desiredPlotWidth = Math.min(
-        MAX_RESERVED_PLOT_WIDTH,
-        Math.max(MIN_PLOT_WIDTH, usableWidth * PLOT_WIDTH_RATIO),
-    );
-    const minimumAxisShare = Math.min(
-        MIN_READABLE_AXIS_WIDTH,
-        usableWidth * 0.3,
-    );
-    const reservedPlotWidth = Math.min(
-        desiredPlotWidth,
-        Math.max(0, usableWidth - minimumAxisShare),
-    );
-    const maximumAxisWidth = Math.max(0, usableWidth - reservedPlotWidth);
-    const axisFloor = Math.min(MIN_READABLE_AXIS_WIDTH, maximumAxisWidth);
-    const axisWidth = Math.round(Math.min(
-        maximumAxisWidth,
-        Math.max(axisFloor, preferredAxisWidth),
-    ));
-
-    return {
-        axisWidth,
-        marginLeft,
-        marginRight,
-        plotWidth: Math.max(0, usableWidth - axisWidth),
-    };
-};
-
-export const useObservedWidth = (elementRef: React.RefObject<HTMLDivElement | null>) => {
-    const [width, setWidth] = useState(0);
-
-    useLayoutEffect(() => {
-        const element = elementRef.current;
-        if (!element) return undefined;
-
-        const updateWidth = (nextWidth: number) => {
-            const normalizedWidth = Number.isFinite(nextWidth)
-                ? Math.max(0, Math.floor(nextWidth))
-                : 0;
-            setWidth((currentWidth) => (
-                currentWidth === normalizedWidth ? currentWidth : normalizedWidth
-            ));
-        };
-
-        updateWidth(element.getBoundingClientRect().width);
-        if (typeof ResizeObserver === 'undefined') {
-            // ResizeObserver is available in supported evergreen browsers.
-            // Keep a window-resize fallback for older embedded browsers and
-            // DOM-like test environments instead of failing the whole page.
-            const handleWindowResize = () => {
-                updateWidth(element.getBoundingClientRect().width);
-            };
-            window.addEventListener('resize', handleWindowResize);
-            return () => window.removeEventListener('resize', handleWindowResize);
-        }
-
-        const observer = new ResizeObserver((entries) => {
-            const entry = entries[0];
-            if (entry) updateWidth(entry.contentRect.width);
-        });
-        observer.observe(element);
-        return () => observer.disconnect();
-    }, [elementRef]);
-
-    return width;
-};
+const DESKTOP_TOOLTIP_MAX_WIDTH = 320;
 
 const formatTooltipNumber = (value: unknown): string => {
     const numericValue = Array.isArray(value) ? Number(value[0]) : Number(value);
@@ -128,59 +32,44 @@ const formatTooltipNumber = (value: unknown): string => {
 };
 
 const ClassAverageScoreChart: React.FC<ClassAverageScoreChartProps> = ({ data, colors }) => {
-    const containerRef = useRef<HTMLDivElement>(null);
-    const containerWidth = useObservedWidth(containerRef);
-    const preferredAxisWidth = useMemo(
+    const axisWidth = useMemo(
         () => getClassNameAxisWidth(data.map(({ name }) => name)),
         [data],
-    );
-    const geometry = useMemo(
-        () => getClassAverageChartGeometry(containerWidth, preferredAxisWidth),
-        [containerWidth, preferredAxisWidth],
     );
     const formatAxisLabel = useCallback(
         (label: string) => formatClassNameAxisLabel(
             String(label),
-            Math.max(12, geometry.axisWidth - 16),
+            Math.max(12, axisWidth - 16),
         ),
-        [geometry.axisWidth],
+        [axisWidth],
     );
 
     return (
         <div
-            ref={containerRef}
-            className="h-full w-full min-w-0"
-            style={{ minWidth: 0 }}
+            className="h-full w-full"
             role="region"
             aria-label="各班级平均分对比图"
         >
-            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+            <ResponsiveContainer width="100%" height="100%">
                 <BarChart
                     data={data}
                     layout="vertical"
-                    margin={{
-                        top: 5,
-                        right: geometry.marginRight,
-                        left: geometry.marginLeft,
-                        bottom: 5,
-                    }}
+                    margin={{ top: 5, right: 24, left: 16, bottom: 5 }}
                 >
                     <CartesianGrid strokeDasharray="3 3" horizontal={false} strokeOpacity={0.2} />
                     <XAxis type="number" domain={[0, 100]} />
                     <YAxis
                         dataKey="name"
                         type="category"
-                        width={geometry.axisWidth}
+                        width={axisWidth}
                         tick={{ fontSize: 12 }}
                         tickFormatter={formatAxisLabel}
                     />
                     <RechartsTooltip
-                        wrapperStyle={{
-                            maxWidth: geometry.plotWidth,
-                        }}
+                        wrapperStyle={{ maxWidth: DESKTOP_TOOLTIP_MAX_WIDTH }}
                         contentStyle={{
                             boxSizing: 'border-box',
-                            maxWidth: geometry.plotWidth,
+                            maxWidth: DESKTOP_TOOLTIP_MAX_WIDTH,
                             overflowWrap: 'anywhere',
                             whiteSpace: 'normal',
                             borderRadius: 8,

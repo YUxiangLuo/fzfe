@@ -306,7 +306,7 @@ const GradeWeights: React.FC = () => {
                     />
                     <Row gutter={[16, 16]}>
                         {TOP_LEVEL_ITEMS.map(item => (
-                            <Col xs={24} sm={12} lg={6} key={item.key}>
+                            <Col span={6} key={item.key}>
                                 <Card size="small" style={{ borderTop: `3px solid ${item.color}` }}>
                                     <div style={{ marginBottom: 8 }}>
                                         <Text strong>{item.label}</Text>
@@ -353,7 +353,7 @@ const GradeWeights: React.FC = () => {
                     />
                     <Row gutter={[16, 16]}>
                         {FLOW_ITEMS.map(item => (
-                            <Col xs={24} md={12} xl={8} key={item.key}>
+                            <Col span={8} key={item.key}>
                                 <Card size="small">
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                                         <Text>{item.label}</Text>

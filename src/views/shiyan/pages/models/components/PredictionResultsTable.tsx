@@ -308,7 +308,7 @@ const PredictionResultsTable: React.FC<PredictionResultsTableProps> = ({
               ? '下面是在当前统一评估区间上观察到的范围表现；单次短评估仍不足以验证长期名义覆盖率。'
               : '经验范围没有名义覆盖率保证，因此这里只报告观察纳入率、平均宽度和 Winkler 分数。'}
           </p>
-          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <div className="mt-4 grid grid-cols-3 gap-3">
             <div className="rounded-lg bg-slate-50 p-3">
               <div className="text-xs text-slate-500">观察纳入率</div>
               <div className="mt-1 text-lg font-semibold text-slate-900">

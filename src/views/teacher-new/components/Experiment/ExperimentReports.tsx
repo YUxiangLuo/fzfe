@@ -473,7 +473,7 @@ const ExperimentReports: React.FC = () => {
 
             {/* Statistics */}
             <Row gutter={16} style={{ marginBottom: 24 }}>
-                <Col xs={24} sm={12} lg={6}>
+                <Col span={6}>
                     <Card>
                         <Statistic
                             title="学生总数"
@@ -483,7 +483,7 @@ const ExperimentReports: React.FC = () => {
                         />
                     </Card>
                 </Col>
-                <Col xs={24} sm={12} lg={6}>
+                <Col span={6}>
                     <Card>
                         <Statistic
                             title="当前有效提交"
@@ -500,7 +500,7 @@ const ExperimentReports: React.FC = () => {
                         />
                     </Card>
                 </Col>
-                <Col xs={24} sm={12} lg={6}>
+                <Col span={6}>
                     <Card>
                         <Statistic
                             title="待评分"
@@ -511,7 +511,7 @@ const ExperimentReports: React.FC = () => {
                         />
                     </Card>
                 </Col>
-                <Col xs={24} sm={12} lg={6}>
+                <Col span={6}>
                     <Card>
                         <Statistic
                             title="报告平均得分"

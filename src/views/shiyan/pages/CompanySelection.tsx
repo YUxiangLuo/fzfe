@@ -110,7 +110,7 @@ const CompanySelection: React.FC = () => {
         )}
 
         {state.selected_industry && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+          <div className="mb-8 grid grid-cols-2 gap-6">
             {isLoading && (
               <div className="col-span-full flex justify-center py-12 text-gray-500">
                 正在加载企业列表...

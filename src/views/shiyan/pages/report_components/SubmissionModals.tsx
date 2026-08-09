@@ -372,7 +372,7 @@ export const ReportPreviewModal: React.FC<ReportPreviewModalProps> = ({
 
       <div className="border-t border-gray-200 bg-white px-6 py-4">
         {submitError && <p className="mb-3 text-sm text-red-600" role="alert">{submitError}</p>}
-        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+        <div className="flex flex-row justify-end gap-3">
           <button
             type="button"
             onClick={onClose}

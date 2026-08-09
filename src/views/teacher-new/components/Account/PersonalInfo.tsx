@@ -188,7 +188,7 @@ const PersonalInfo: React.FC = () => {
                 style={{ marginBottom: 24 }}
             >
                 {user && (
-                    <Descriptions column={{ xs: 1, sm: 2 }} bordered>
+                    <Descriptions column={2} bordered>
                         <Descriptions.Item label={<><UserOutlined /> 姓名</>}>
                             {user.full_name || '未设置'}
                         </Descriptions.Item>
@@ -225,7 +225,7 @@ const PersonalInfo: React.FC = () => {
                     <Text type="secondary">您当前未管理任何班级。</Text>
                 ) : (
                     <List
-                        grid={{ gutter: 16, xs: 1, sm: 2, md: 3, lg: 3 }}
+                        grid={{ gutter: 16, column: 3 }}
                         dataSource={managedClasses}
                         renderItem={(cls) => (
                             <List.Item>

@@ -145,7 +145,7 @@ const IndustrySelection: React.FC = () => {
                     </p>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                <div className="grid grid-cols-4 gap-6">
                     {isLoading && (
                         <div className="col-span-full flex justify-center py-16 text-gray-500">
                             正在加载行业列表...

@@ -46,7 +46,7 @@ const RoleIntroduction: React.FC = () => {
           </div>
 
           {/* 两列布局 */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div className="grid grid-cols-2 gap-5">
             {/* 左列 */}
             <div className="space-y-5">
               {/* 角色职责 */}

@@ -149,7 +149,7 @@ const QuizResultView: React.FC<{
         </header>
 
         <section className="bg-white rounded-xl shadow-sm border border-gray-200 p-8">
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-gray-200 pb-6 mb-6">
+          <div className="mb-6 flex flex-row items-center justify-between gap-4 border-b border-gray-200 pb-6">
             <div>
               <h2 className="text-2xl font-bold text-gray-900">答题结果</h2>
               <p className="text-gray-600 mt-1">
@@ -198,7 +198,7 @@ const QuizResultView: React.FC<{
                     </div>
                   </div>
 
-                  <div className="mt-4 grid md:grid-cols-2 gap-3 text-sm">
+                  <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
                     <div className="rounded-md bg-white/80 border border-gray-200 p-3">
                       <div className="font-medium text-gray-600 mb-1">您的答案</div>
                       <div className="text-gray-900">{formatAnswerList(result.submitted_answer, result.options)}</div>
@@ -224,7 +224,7 @@ const QuizResultView: React.FC<{
         <footer className="mt-8 text-center">
           <button
             onClick={onContinue}
-            className={`w-full md:w-auto inline-flex items-center justify-center px-8 py-3 ${accentClasses.button} text-white rounded-lg font-semibold transition-all`}
+            className={`inline-flex w-auto items-center justify-center px-8 py-3 ${accentClasses.button} rounded-lg font-semibold text-white transition-all`}
           >
             {continueButtonLabel}
             <ChevronRight className="w-5 h-5 ml-2" />
@@ -491,7 +491,7 @@ export const QuizPage: React.FC<QuizPageProps> = ({
           <button
             onClick={handleSubmitQuiz}
             disabled={isSubmitting}
-            className={`w-full md:w-auto inline-flex items-center justify-center px-8 py-3 ${accentClasses.button} text-white rounded-lg font-semibold transition-all disabled:bg-gray-400 disabled:cursor-not-allowed`}
+            className={`inline-flex w-auto items-center justify-center px-8 py-3 ${accentClasses.button} rounded-lg font-semibold text-white transition-all disabled:cursor-not-allowed disabled:bg-gray-400`}
           >
             {isSubmitting ? (
               <>

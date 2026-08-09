@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 @theme {
+    --breakpoint-*: initial;
     --font-sans: "Inter", "sans-serif";
     --font-mono: "Fira Code", "monospace";
 }
@@ -18,9 +19,15 @@
     -moz-osx-font-smoothing: grayscale;
 }
 
+html,
+body,
+#root {
+    min-width: 1280px;
+    min-height: 100%;
+}
+
 body {
     margin: 0;
-    min-width: 320px;
     min-height: 100vh;
 }
 
@@ -66,70 +73,4 @@ body {
 
 .grades-overview-table .ant-table-cell {
     padding-inline: 8px;
-}
-
-@media (max-width: 767px) {
-    .teacher-portal-header {
-        gap: 4px;
-        padding: 0 8px !important;
-    }
-
-    .teacher-menu-toggle {
-        width: 40px !important;
-        height: 64px !important;
-        padding: 0;
-    }
-
-    .teacher-system-title-wrap {
-        padding: 0 4px;
-    }
-
-    .teacher-system-title {
-        font-size: 14px !important;
-    }
-
-    .teacher-header-actions {
-        gap: 4px !important;
-    }
-
-    .teacher-operation-manual {
-        width: 40px;
-        padding-inline: 0;
-    }
-
-    .teacher-operation-manual .ant-btn-icon + span {
-        display: none;
-    }
-
-    .teacher-user-details {
-        display: none;
-    }
-
-    .teacher-portal-content {
-        margin: 8px;
-        padding: 12px;
-        border-radius: 6px !important;
-    }
-
-    .grades-overview-table-card .ant-card-body {
-        padding-inline: 8px;
-    }
-
-    .teacher-page-header {
-        flex-direction: column;
-        align-items: flex-start !important;
-        gap: 12px;
-    }
-
-    .teacher-academic-term-select.ant-space {
-        align-items: stretch;
-        flex-direction: column;
-        gap: 4px !important;
-        width: 100%;
-    }
-
-    .teacher-academic-term-select > .ant-space-item,
-    .teacher-academic-term-select .ant-select {
-        width: 100% !important;
-    }
 }

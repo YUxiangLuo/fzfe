@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router';
-import { Layout, Menu, Button, Typography, Avatar, Dropdown, Modal, Spin, Drawer, Grid } from 'antd';
+import { Layout, Menu, Button, Typography, Avatar, Dropdown, Modal, Spin } from 'antd';
 import type { MenuProps } from 'antd';
 import {
     ExperimentOutlined,
@@ -62,7 +62,6 @@ function getOpenKeysByPath(pathname: string): string[] {
 
 const TeacherLayout: React.FC = () => {
     const [collapsed, setCollapsed] = useState(false);
-    const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [currentUser, setCurrentUser] = useState<DecodedToken | null>(null);
     const [isAuthorizing, setIsAuthorizing] = useState(true);
     const [assistantHasManagedClasses, setAssistantHasManagedClasses] = useState<boolean | null>(null);
@@ -70,8 +69,6 @@ const TeacherLayout: React.FC = () => {
     const navigate = useNavigate();
     const location = useLocation();
     const { role } = useRole();
-    const screens = Grid.useBreakpoint();
-    const isMobile = screens.md === false;
 
     const currentRoleId = React.useMemo<'teacher' | 'assistant' | null>(() => {
         const tokenRole = (currentUser?.role ?? '').toLowerCase();
@@ -225,7 +222,6 @@ const TeacherLayout: React.FC = () => {
 
     useEffect(() => {
         setOpenKeys(getOpenKeysByPath(location.pathname));
-        setMobileMenuOpen(false);
     }, [location.pathname]);
 
     if (isAuthorizing) {
@@ -252,7 +248,6 @@ const TeacherLayout: React.FC = () => {
     const handleMenuClick: MenuProps['onClick'] = ({ key }) => {
         if (key.startsWith('/')) {
             navigate(key);
-            setMobileMenuOpen(false);
         }
     };
 
@@ -295,43 +290,29 @@ const TeacherLayout: React.FC = () => {
 
     return (
         <Layout className="teacher-portal-layout" style={{ minHeight: '100vh' }}>
-            {!isMobile && (
-                <Sider
-                    trigger={null}
-                    collapsible
-                    collapsed={collapsed}
-                    theme="light"
-                    width={250}
-                    style={{
-                        boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-                        zIndex: 10
-                    }}
-                >
-                    <div style={{
-                        height: 64,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        borderBottom: '1px solid #f0f0f0'
-                    }}>
-                        {!collapsed && <Title level={4} style={{ margin: 0, color: '#0958d9' }}>{portalTitle}</Title>}
-                        {collapsed && <Title level={4} style={{ margin: 0, color: '#0958d9' }}>{collapsedPortalTitle}</Title>}
-                    </div>
-                    {navigationMenu}
-                </Sider>
-            )}
-            {isMobile && (
-                <Drawer
-                    title={<Title level={4} style={{ margin: 0, color: '#0958d9' }}>{portalTitle}</Title>}
-                    placement="left"
-                    width={250}
-                    open={mobileMenuOpen}
-                    onClose={() => setMobileMenuOpen(false)}
-                    styles={{ body: { padding: 0 } }}
-                >
-                    {navigationMenu}
-                </Drawer>
-            )}
+            <Sider
+                trigger={null}
+                collapsible
+                collapsed={collapsed}
+                theme="light"
+                width={250}
+                style={{
+                    boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                    zIndex: 10
+                }}
+            >
+                <div style={{
+                    height: 64,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderBottom: '1px solid #f0f0f0'
+                }}>
+                    {!collapsed && <Title level={4} style={{ margin: 0, color: '#0958d9' }}>{portalTitle}</Title>}
+                    {collapsed && <Title level={4} style={{ margin: 0, color: '#0958d9' }}>{collapsedPortalTitle}</Title>}
+                </div>
+                {navigationMenu}
+            </Sider>
             <Layout className="teacher-main-layout">
                 <Header className="teacher-portal-header" style={{
                     padding: '0 24px',
@@ -344,16 +325,10 @@ const TeacherLayout: React.FC = () => {
                 }}>
                     <Button
                         type="text"
-                        icon={isMobile || collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-                        onClick={() => {
-                            if (isMobile) {
-                                setMobileMenuOpen(true);
-                            } else {
-                                setCollapsed(!collapsed);
-                            }
-                        }}
-                        aria-label={isMobile ? '打开导航菜单' : (collapsed ? '展开导航菜单' : '收起导航菜单')}
-                        title={isMobile ? '打开导航菜单' : (collapsed ? '展开导航菜单' : '收起导航菜单')}
+                        icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+                        onClick={() => setCollapsed(!collapsed)}
+                        aria-label={collapsed ? '展开导航菜单' : '收起导航菜单'}
+                        title={collapsed ? '展开导航菜单' : '收起导航菜单'}
                         className="teacher-menu-toggle"
                         style={{
                             fontSize: '16px',

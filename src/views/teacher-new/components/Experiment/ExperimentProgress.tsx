@@ -403,7 +403,7 @@ const ExperimentProgress: React.FC = () => {
 
             {/* Statistics */}
             <Row gutter={16} style={{ marginBottom: 24 }}>
-                <Col xs={24} sm={12} lg={6} xl={5}>
+                <Col span={5}>
                     <Card>
                         <Statistic
                             title="学生总数"
@@ -413,7 +413,7 @@ const ExperimentProgress: React.FC = () => {
                         />
                     </Card>
                 </Col>
-                <Col xs={24} sm={12} lg={6} xl={5}>
+                <Col span={5}>
                     <Card>
                         <Statistic
                             title="已完成7个实验步骤"
@@ -423,7 +423,7 @@ const ExperimentProgress: React.FC = () => {
                         />
                     </Card>
                 </Col>
-                <Col xs={24} sm={12} lg={6} xl={5}>
+                <Col span={5}>
                     <Card>
                         <Statistic
                             title="进行中"
@@ -434,7 +434,7 @@ const ExperimentProgress: React.FC = () => {
                         />
                     </Card>
                 </Col>
-                <Col xs={24} sm={12} lg={6} xl={4}>
+                <Col span={4}>
                     <Card>
                         <Statistic
                             title="未开始"
@@ -444,7 +444,7 @@ const ExperimentProgress: React.FC = () => {
                         />
                     </Card>
                 </Col>
-                <Col xs={24} sm={12} lg={6} xl={5}>
+                <Col span={5}>
                     <Card>
                         <Statistic
                             title="平均完成度"

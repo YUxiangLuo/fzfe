@@ -547,7 +547,7 @@ const GuidedTrainingPanel: React.FC<GuidedTrainingPanelProps> = ({
                     </div>
                     <p className="mt-1 text-sm leading-6 text-gray-600">{safeDescription}</p>
                     {rows.length > 0 && (
-                      <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+                      <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
                         {rows.map((row) => (
                           <div key={row.key} className="rounded-md bg-gray-50 px-3 py-2">
                             <dt className="text-xs font-semibold text-gray-500">{row.label}</dt>

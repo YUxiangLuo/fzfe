@@ -117,16 +117,17 @@ describe('production planning student copy', () => {
     expect(productionCopy).not.toContain('基线预测');
   });
 
-  it('stacks the learning and MPS panes on narrow screens', () => {
+  it('keeps the learning and MPS panes in the fixed desktop split view', () => {
     const planStepsSource = readFileSync(
       path.join(PRODUCTION_DIR, 'ProductionPlanSteps.tsx'),
       'utf8',
     );
 
-    expect(planStepsSource).toContain('className="flex flex-col gap-4 flex-1 min-h-0 overflow-y-auto lg:flex-row lg:overflow-hidden"');
+    expect(planStepsSource).toContain('className="flex min-h-0 flex-1 flex-row gap-4 overflow-hidden"');
     expect(planStepsSource).toContain('data-testid="production-learning-pane"');
     expect(planStepsSource).toContain('data-testid="production-mps-pane"');
-    expect(planStepsSource).toContain('min-h-[24rem] overflow-auto lg:min-h-0 lg:flex-1');
+    expect(planStepsSource).toContain('className="min-h-0 flex-1 overflow-auto"');
+    expect(planStepsSource).not.toMatch(/(?:sm|md|lg|xl|2xl):/);
   });
 
   it('redirects unknown nested production routes instead of rendering an empty shell', () => {

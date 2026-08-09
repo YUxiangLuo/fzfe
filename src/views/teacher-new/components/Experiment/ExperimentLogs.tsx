@@ -326,7 +326,7 @@ const ExperimentLogs: React.FC = () => {
 
             {/* Statistics Cards */}
             <Row gutter={16} style={{ marginBottom: 24 }}>
-                <Col xs={24} sm={12} lg={6}>
+                <Col span={6}>
                     <Card>
                         <Statistic
                             title="总学生数"
@@ -336,7 +336,7 @@ const ExperimentLogs: React.FC = () => {
                         />
                     </Card>
                 </Col>
-                <Col xs={24} sm={12} lg={6}>
+                <Col span={6}>
                     <Card>
                         <Statistic
                             title="总实验次数"
@@ -346,7 +346,7 @@ const ExperimentLogs: React.FC = () => {
                         />
                     </Card>
                 </Col>
-                <Col xs={24} sm={12} lg={6}>
+                <Col span={6}>
                     <Card>
                         <Statistic
                             title="总时长"
@@ -356,7 +356,7 @@ const ExperimentLogs: React.FC = () => {
                         />
                     </Card>
                 </Col>
-                <Col xs={24} sm={12} lg={6}>
+                <Col span={6}>
                     <Card>
                         <Statistic
                             title="平均每次实验时长"

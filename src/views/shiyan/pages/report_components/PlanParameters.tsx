@@ -88,7 +88,7 @@ export const PlanParameters: React.FC<PlanParametersProps> = ({
       <div className="space-y-6">
         <div>
           <h3 className="text-base font-semibold text-gray-800 mb-3">规划参数</h3>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-4 gap-4">
             <ValueCard label="目标服务水平" value={state.production_target_service_level == null ? '未设置' : `${state.production_target_service_level * 100}%`} />
             <ValueCard label="安全库存 Z 值" value={state.production_safety_stock_z_score ?? '未设置'} />
             <ValueCard label="产能模式" value={formatCapacityMode(state)} />

@@ -120,8 +120,8 @@ const ModelBuilding: React.FC = () => {
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
-      <div className="flex-shrink-0 bg-gray-50 px-4 pb-4 pt-6 sm:px-8">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+      <div className="flex-shrink-0 bg-gray-50 px-8 pb-4 pt-6">
+        <div className="flex flex-row items-center justify-between gap-4">
           <h1 className="text-2xl font-bold text-gray-900 whitespace-nowrap">步骤 5: 建立需求预测</h1>
           <div
             ref={subStepProgressRef}
@@ -154,7 +154,7 @@ const ModelBuilding: React.FC = () => {
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-6 sm:px-8">
+      <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-6">
         <Routes>
           <Route path="scenario" element={<ScenarioIntroduction />} />
           <Route path="role-intro" element={<RoleIntroduction />} />

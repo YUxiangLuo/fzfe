@@ -136,7 +136,7 @@ describe("teacher grade overview rules", () => {
     expect(getClassNameAxisWidth([longName])).toBeLessThanOrEqual(232);
   });
 
-  it("ellipsizes labels to the measured mobile axis width", () => {
+  it("ellipsizes labels to an explicit desktop chart axis width", () => {
     const longName = "超长班级名称用于验证全部班级平均分对比图不会挤占整个绘图区";
     const formatted = formatClassNameAxisLabel(longName, 96);
 

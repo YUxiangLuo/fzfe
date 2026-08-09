@@ -295,7 +295,7 @@ const CompletePlanView: React.FC = () => {
 
       {hasAttempted && canRetryManually && !predictionError && !isGenerating && (
         <div className="bg-white border border-gray-200 rounded-lg p-5">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-row items-center justify-between gap-4">
             <div>
               <div className="font-semibold text-gray-900">手动重试生成</div>
               <div className="text-sm text-gray-600 mt-1">
@@ -407,7 +407,7 @@ const CompletePlanView: React.FC = () => {
             <p className="text-sm text-gray-700 mb-3">
               点击下方“查看最终MPS表”后，您将看到一张完整的生产计划表，其中展示了整个预测时段内的各项关键数据。这张表格将包括：
             </p>
-            <div className="grid md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3">
               <div className="bg-indigo-50 border border-indigo-200 rounded p-3">
                 <div className="font-semibold text-indigo-900 text-sm mb-1">• 投入量</div>
                 <p className="text-xs text-indigo-800">每个月计划投入生产的资源数量</p>

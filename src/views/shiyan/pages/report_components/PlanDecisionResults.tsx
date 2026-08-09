@@ -95,7 +95,7 @@ export const PlanDecisionResults: React.FC<PlanDecisionResultsProps> = ({
           {planSummary && (
             <div className="mt-4">
               <h3 className="text-sm font-semibold text-gray-700 mb-2">计划总体评估</h3>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="grid grid-cols-4 gap-4">
                 <div className="bg-gray-50 p-4 rounded-lg">
                   <div className="text-xs text-gray-500">平均计划内模拟服务水平</div>
                   <div className={`text-2xl font-bold ${planSummary.avgServiceLevel >= 0.99 ? 'text-green-600' : 'text-orange-600'}`}>

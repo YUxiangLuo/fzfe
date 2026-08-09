@@ -208,7 +208,7 @@ export function HistoricalDataChartPanel({
         <ResponsiveContainer
           width="100%"
           height="100%"
-          initialDimension={{ width: 320, height: 384 }}
+          initialDimension={{ width: 960, height: 384 }}
         >
           {renderChart()}
         </ResponsiveContainer>

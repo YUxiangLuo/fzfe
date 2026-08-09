@@ -85,7 +85,7 @@ const ModelSelection: React.FC = () => {
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto pr-2">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 py-4">
+        <div className="grid grid-cols-2 gap-4 py-4">
           {selectedModelDetails.map(model => (
             <ModelCard
               key={model.id}

@@ -13,7 +13,6 @@ import {
     Typography,
     Alert,
     message,
-    Grid,
 } from 'antd';
 import {
     FileTextOutlined,
@@ -66,8 +65,6 @@ const ReviewReportModal: React.FC<ReviewReportModalProps> = ({
     onSuccess,
     onStatusConflict,
 }) => {
-    const screens = Grid.useBreakpoint();
-    const isNarrowViewport = screens.lg === false;
     // Review form state
     const [tempScore, setTempScore] = useState<string>('');
     const [tempModelQualityScore, setTempModelQualityScore] = useState<string>('');
@@ -377,29 +374,27 @@ const ReviewReportModal: React.FC<ReviewReportModalProps> = ({
             title={getReportModalTitle(report.status, report.full_name || '')}
             open={open}
             onCancel={onClose}
-            width={isNarrowViewport ? 'calc(100vw - 16px)' : 'calc(100vw - 48px)'}
+            width="calc(100vw - 48px)"
             footer={null}
-            style={{ top: isNarrowViewport ? 8 : 24, paddingBottom: isNarrowViewport ? 8 : 24, maxWidth: '1600px' }}
+            style={{ top: 24, paddingBottom: 24, maxWidth: '1600px' }}
             styles={{
-                header: { padding: isNarrowViewport ? '12px 16px' : '16px 24px', marginBottom: 0, borderBottom: '1px solid #f0f0f0' },
-                container: { height: isNarrowViewport ? 'calc(100vh - 16px)' : 'calc(100vh - 48px)', padding: 0 },
+                header: { padding: '16px 24px', marginBottom: 0, borderBottom: '1px solid #f0f0f0' },
+                container: { height: 'calc(100vh - 48px)', padding: 0 },
                 body: {
                     padding: 0,
-                    height: isNarrowViewport ? 'calc(100vh - 72px)' : 'calc(100vh - 105px)',
-                    overflow: isNarrowViewport ? 'auto' : 'hidden',
+                    height: 'calc(100vh - 105px)',
+                    overflow: 'hidden',
                 }
             }}
         >
-            <Row style={{ height: isNarrowViewport ? 'auto' : '100%' }}>
+            <Row style={{ height: '100%' }}>
                 {/* Left side - PDF Preview */}
                 <Col
-                    xs={24}
-                    lg={16}
+                    span={16}
                     style={{
-                        height: isNarrowViewport ? 320 : '100%',
-                        padding: isNarrowViewport ? 12 : 24,
-                        borderRight: isNarrowViewport ? 'none' : '1px solid #f0f0f0',
-                        borderBottom: isNarrowViewport ? '1px solid #f0f0f0' : 'none',
+                        height: '100%',
+                        padding: 24,
+                        borderRight: '1px solid #f0f0f0',
                     }}
                 >
                     {pdfFilePath && !isPdfMissing && !isPreviewLoadError ? (
@@ -449,13 +444,12 @@ const ReviewReportModal: React.FC<ReviewReportModalProps> = ({
 
                 {/* Right side - Review Form */}
                 <Col
-                    xs={24}
-                    lg={8}
+                    span={8}
                     style={{
-                        height: isNarrowViewport ? 'auto' : '100%',
-                        padding: isNarrowViewport ? 16 : 24,
+                        height: '100%',
+                        padding: 24,
                         background: '#fafafa',
-                        overflowY: isNarrowViewport ? 'visible' : 'auto',
+                        overflowY: 'auto',
                     }}
                 >
                     {/* Rejected Status */}

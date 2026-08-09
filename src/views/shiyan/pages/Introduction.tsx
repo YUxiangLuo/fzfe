@@ -253,7 +253,7 @@ const Introduction: React.FC = () => {
       case 0:
         return (
           <div className="text-center animate-fade-in">
-            <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold text-gray-900 mb-6">
+            <h2 className="mb-6 text-5xl font-bold text-gray-900">
               面向企业的需求预测与
               <br />
               <span className="text-blue-600">生产计划决策虚拟仿真系统</span>
@@ -276,7 +276,7 @@ const Introduction: React.FC = () => {
               </p>
             </div>
             <div className="bg-white rounded-2xl p-8 shadow-sm border border-gray-100">
-              <div className="grid grid-cols-1 md:grid-cols-7 gap-4">
+              <div className="grid grid-cols-7 gap-4">
                 {EXPERIMENT_STEPS.map((item, index) => {
                   const Icon = item.icon;
                   return (
@@ -293,7 +293,7 @@ const Introduction: React.FC = () => {
                         </div>
                       </div>
                       {index < EXPERIMENT_STEPS.length - 1 && (
-                        <div className="hidden md:block absolute top-1/2 -right-2 w-4 h-0.5 bg-blue-300 -translate-y-1/2"></div>
+                        <div className="absolute -right-2 top-1/2 block h-0.5 w-4 -translate-y-1/2 bg-blue-300"></div>
                       )}
                     </div>
                   );

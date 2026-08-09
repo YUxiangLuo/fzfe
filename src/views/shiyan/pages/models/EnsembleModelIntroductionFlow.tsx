@@ -395,13 +395,13 @@ const EnsembleModelIntroductionFlow: React.FC = () => {
     >
       {/* Model Overview */}
       <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
-        <div className="flex items-start gap-3 sm:gap-4">
-          <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-purple-100 to-fuchsia-100 sm:h-14 sm:w-14">
-            <Icon className="h-7 w-7 text-purple-600 sm:h-8 sm:w-8" />
+        <div className="flex items-start gap-4">
+          <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-purple-100 to-fuchsia-100">
+            <Icon className="h-8 w-8 text-purple-600" />
           </div>
           <div className="min-w-0 flex-1">
             <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-2">
-              <h3 className="whitespace-nowrap text-xl font-bold text-gray-900 sm:text-2xl">{activeModel.name}</h3>
+              <h3 className="whitespace-nowrap text-2xl font-bold text-gray-900">{activeModel.name}</h3>
               <span className="shrink-0 rounded bg-purple-100 px-2 py-1 text-sm font-semibold text-purple-700">
                 {activeModel.shortName}
               </span>
@@ -509,7 +509,7 @@ const EnsembleModelIntroductionFlow: React.FC = () => {
         </div>
 
         {/* Suitability */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 gap-4">
           <div className="bg-green-50 border border-green-200 rounded-lg p-5 shadow-sm">
             <div className="flex items-center gap-3 mb-3">
               <CheckCheck className="w-5 h-5 text-green-600" />
@@ -562,7 +562,7 @@ const EnsembleModelIntroductionFlow: React.FC = () => {
         </div>
 
         {/* Pros and Cons */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 gap-4">
           <div className="bg-gray-50 border border-gray-200 rounded-lg p-5 shadow-sm">
             <div className="flex items-center gap-3 mb-3">
               <ThumbsUp className="w-5 h-5 text-gray-600" />
@@ -710,8 +710,8 @@ const EnsembleModelIntroductionFlow: React.FC = () => {
     <div className="flex flex-col h-full bg-gray-50 pt-2">
       {/* Compact Header */}
       <div className="mb-3 flex-shrink-0 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <div className="flex w-full min-w-0 flex-col gap-3 sm:w-auto sm:flex-1 sm:flex-row sm:items-center sm:gap-4">
+        <div className="flex flex-row flex-wrap items-center justify-between gap-3">
+          <div className="flex w-auto min-w-0 flex-1 flex-row items-center gap-4">
             <h2 className="shrink-0 text-xl font-bold text-gray-800">
               {view === 'introduction' ? '融合模型介绍' : '融合模型选择'}
             </h2>
@@ -751,17 +751,17 @@ const EnsembleModelIntroductionFlow: React.FC = () => {
             )}
           </div>
           {view === 'introduction' && (
-            <div className="grid w-full shrink-0 grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
+            <div className="flex w-auto shrink-0 items-center gap-2">
               <button
                 onClick={handlePrevious}
-                className="flex items-center justify-center gap-1.5 rounded-lg bg-gray-100 px-3 py-2 text-sm font-medium text-gray-700 transition-all hover:bg-gray-200 sm:px-4"
+                className="flex items-center justify-center gap-1.5 rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 transition-all hover:bg-gray-200"
               >
                 <ChevronLeft className="w-4 h-4" />
                 上一步
               </button>
               <button
                 onClick={handleNext}
-                className="flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-purple-600 to-fuchsia-600 px-3 py-2 text-sm font-medium text-white transition-all hover:from-purple-700 hover:to-fuchsia-700 sm:px-4"
+                className="flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-purple-600 to-fuchsia-600 px-4 py-2 text-sm font-medium text-white transition-all hover:from-purple-700 hover:to-fuchsia-700"
               >
                 {isLastModel ? '选择融合模型' : '下一个模型'}
                 <ChevronRight className="w-4 h-4" />

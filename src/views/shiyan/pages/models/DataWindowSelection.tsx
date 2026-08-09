@@ -352,7 +352,7 @@ const DataWindowSelection: React.FC = () => {
           <p className="text-sm text-gray-600 mb-3">
             训练区间用于训练预测模型，至少需要 {MIN_TRAINING_POINTS} 个数据点。
           </p>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-4">
             <label className="block">
               <span className="text-sm text-gray-600">开始月份</span>
               <select
@@ -405,7 +405,7 @@ const DataWindowSelection: React.FC = () => {
           <p className="text-sm text-gray-600 mb-3">
             评估区间用于统一比较模型误差，至少需要 {MIN_EVALUATION_POINTS} 个数据点，且必须紧接训练区间。它不参与单个模型拟合，但会参与胜出模型选择。
           </p>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-4">
             <label className="block">
               <span className="text-sm text-gray-600">开始月份</span>
               <select

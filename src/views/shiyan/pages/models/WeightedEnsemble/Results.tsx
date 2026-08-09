@@ -131,7 +131,7 @@ const Results: React.FC<ResultsProps> = ({
       {data.weight_diagnostics && (
         <div className="rounded-lg border border-slate-200 bg-white p-5">
           <h4 className="text-lg font-semibold text-slate-900">权重选择诊断</h4>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-3 grid grid-cols-4 gap-3">
             <div className="rounded bg-slate-50 p-3">
               <div className="text-xs text-slate-500">样本可靠度系数 ρ</div>
               <div className="mt-1 font-mono text-lg">

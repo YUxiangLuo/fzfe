@@ -93,7 +93,7 @@ const Results: React.FC<ResultsProps> = ({
             : 'border-sky-200 bg-sky-50'
         }`}>
           <h4 className="text-lg font-bold text-slate-900">LSTM 训练模式与内部配置</h4>
-          <div className="mt-3 grid gap-2 text-sm text-slate-700 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-3 grid grid-cols-4 gap-2 text-sm text-slate-700">
             <div>模式：{trainingRegimeLabel}</div>
             <div>回看窗口：{data.trainingMetadata.look_back ?? '—'}</div>
             <div>隐藏单元：{data.trainingMetadata.units ?? '—'}</div>

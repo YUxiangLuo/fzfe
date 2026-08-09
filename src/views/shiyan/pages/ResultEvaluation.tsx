@@ -129,9 +129,9 @@ const ResultEvaluation: React.FC = () => {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-3 gap-6">
         {/* Left Column - 2/3 width */}
-        <div className="lg:col-span-2 space-y-6">
+        <div className="col-span-2 space-y-6">
           {/* Optimization Criteria */}
           <div className="bg-white rounded-xl border-2 border-gray-300 p-8 min-h-[600px] flex flex-col">
             <h2 className="text-2xl font-bold text-gray-900 mb-8 text-center">外层选择评估准则</h2>
@@ -356,7 +356,7 @@ const ResultEvaluation: React.FC = () => {
                 以下仅展示经过审核、与学习判断有关的信息；内部路径、运行标识和原始数组不会显示。
               </p>
               {selectedObservabilitySummary.length > 0 ? (
-                <dl className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+                <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
                   {selectedObservabilitySummary.map((item) => (
                     <div key={item.label} className="rounded-lg bg-white p-3">
                       <dt className="text-xs text-slate-500">{item.label}</dt>

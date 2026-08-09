@@ -120,7 +120,7 @@ const AutoParams: React.FC<AutoParamsProps> = ({
               选定模型：<span className="font-bold text-blue-700">ARIMA({data.order.p}, {data.order.d}, {data.order.q})</span>
             </p>
             {data.modelSpec && (
-              <div className="mt-4 grid gap-3 rounded-lg border border-blue-100 bg-white p-4 text-sm text-gray-700 sm:grid-cols-2">
+              <div className="mt-4 grid grid-cols-2 gap-3 rounded-lg border border-blue-100 bg-white p-4 text-sm text-gray-700">
                 <p>
                   <span className="font-semibold text-gray-800">截距或漂移项：</span>
                   {data.modelSpec.withIntercept

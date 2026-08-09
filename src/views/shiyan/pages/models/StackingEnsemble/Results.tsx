@@ -67,7 +67,7 @@ const MetaModelSummary: React.FC<{ metaModel: NonNullable<NonNullable<ResultsPro
             </li>
           ))}
         </ul>
-        <div className="mt-4 grid gap-2 border-t border-gray-100 pt-3 text-xs text-gray-600 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-2 gap-2 border-t border-gray-100 pt-3 text-xs text-gray-600">
           <div>系数和：{Number(metaModel.coefficient_sum ?? coefficients.reduce((sum, value) => sum + Number(value), 0)).toFixed(4)}</div>
           <div>折外预测：n = {metaModel.oof_row_count ?? '—'}，{metaModel.oof_fold_count ?? '—'} 折</div>
           <div>条件数：{typeof metaModel.condition_number === 'number' ? metaModel.condition_number.toFixed(2) : '不可稳定估计'}</div>

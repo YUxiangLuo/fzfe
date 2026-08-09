@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import {
     Bar,
     BarChart,
@@ -14,10 +14,6 @@ import {
     formatClassNameAxisLabel,
     getClassNameAxisWidth,
 } from '../../utils/gradeOverview';
-import {
-    getClassAverageChartGeometry,
-    useObservedWidth,
-} from './ClassAverageScoreChart';
 
 export interface ClassCompletionStatusDatum {
     name: string;
@@ -37,42 +33,29 @@ const formatCount = (value: unknown): string => {
 };
 
 const ClassCompletionStatusChart: React.FC<ClassCompletionStatusChartProps> = ({ data }) => {
-    const containerRef = useRef<HTMLDivElement>(null);
-    const containerWidth = useObservedWidth(containerRef);
-    const preferredAxisWidth = useMemo(
+    const axisWidth = useMemo(
         () => getClassNameAxisWidth(data.map(({ name }) => name)),
         [data],
-    );
-    const geometry = useMemo(
-        () => getClassAverageChartGeometry(containerWidth, preferredAxisWidth),
-        [containerWidth, preferredAxisWidth],
     );
     const formatAxisLabel = useCallback(
         (label: string) => formatClassNameAxisLabel(
             String(label),
-            Math.max(12, geometry.axisWidth - 16),
+            Math.max(12, axisWidth - 16),
         ),
-        [geometry.axisWidth],
+        [axisWidth],
     );
 
     return (
         <div
-            ref={containerRef}
-            className="h-full w-full min-w-0"
-            style={{ minWidth: 0 }}
+            className="h-full w-full"
             role="region"
             aria-label="各班级完成情况图"
         >
-            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+            <ResponsiveContainer width="100%" height="100%">
                 <BarChart
                     data={data}
                     layout="vertical"
-                    margin={{
-                        top: 4,
-                        right: geometry.marginRight,
-                        left: geometry.marginLeft,
-                        bottom: 4,
-                    }}
+                    margin={{ top: 4, right: 24, left: 16, bottom: 4 }}
                 >
                     <CartesianGrid strokeDasharray="3 3" horizontal={false} strokeOpacity={0.2} />
                     <XAxis type="number" allowDecimals={false} />
@@ -80,7 +63,7 @@ const ClassCompletionStatusChart: React.FC<ClassCompletionStatusChartProps> = ({
                         dataKey="name"
                         type="category"
                         interval={0}
-                        width={geometry.axisWidth}
+                        width={axisWidth}
                         tick={{ fontSize: 12 }}
                         tickFormatter={formatAxisLabel}
                     />

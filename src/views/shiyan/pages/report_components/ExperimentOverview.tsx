@@ -89,7 +89,7 @@ export const ExperimentOverview: React.FC<ExperimentOverviewProps> = ({
       </div>
       <div>
         <h3 className="text-sm font-semibold text-gray-700 mb-2">数据预处理</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 gap-4">
           <DataWindowTable title="训练集" data={trainingData} />
           <DataWindowTable title="外层选择评估集" data={evaluationData} />
         </div>

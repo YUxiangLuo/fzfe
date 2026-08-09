@@ -167,12 +167,12 @@ const Profile: React.FC = () => {
             onClick={handleExit}
             aria-label={primaryActionLabel}
             title={primaryActionLabel}
-            className="absolute top-4 right-4 sm:top-6 sm:right-6 p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-50 hover:shadow-md rounded-lg transition-all z-10"
+            className="absolute right-6 top-6 z-10 rounded-lg p-2 text-gray-600 transition-all hover:bg-gray-50 hover:text-gray-900 hover:shadow-md"
           >
             <X className="w-6 h-6" />
           </button>
           <div className="max-w-6xl mx-auto text-center">
-            <h1 className="text-3xl md:text-4xl font-bold text-gray-900">
+            <h1 className="text-4xl font-bold text-gray-900">
               个人信息
             </h1>
           </div>
@@ -191,8 +191,8 @@ const Profile: React.FC = () => {
                 <p>{error}</p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                <div className="lg:col-span-1">
+              <div className="grid grid-cols-3 gap-8">
+                <div className="col-span-1">
                   <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-8">
                     <div className="text-center mb-8">
                       <div className="w-24 h-24 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-full flex items-center justify-center mx-auto mb-6">
@@ -258,7 +258,7 @@ const Profile: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="lg:col-span-2 space-y-8">
+                <div className="col-span-2 space-y-8">
                   <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-8">
                     <div className="flex items-center space-x-4 mb-6">
                       <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center">
@@ -276,7 +276,7 @@ const Profile: React.FC = () => {
 
                     {profile?.class ? (
                       <div className="space-y-6">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div className="grid grid-cols-2 gap-6">
                           <div className="bg-gray-50 border border-gray-200 rounded-xl p-5">
                             <div className="text-sm text-gray-500 mb-1">
                               班级名称
@@ -295,7 +295,7 @@ const Profile: React.FC = () => {
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div className="grid grid-cols-2 gap-6">
                           <div className="bg-gray-50 border border-gray-200 rounded-xl p-5">
                             <div className="text-sm text-gray-500 mb-1">
                               指导教师
@@ -374,7 +374,7 @@ const Profile: React.FC = () => {
                       </div>
                     </div>
                     <form onSubmit={handlePasswordSubmit} className="space-y-4">
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="grid grid-cols-3 gap-4">
                         <div>
                           <label
                             htmlFor="profile-current-password"

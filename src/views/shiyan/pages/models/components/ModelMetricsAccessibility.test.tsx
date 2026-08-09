@@ -82,7 +82,7 @@ describe('model metrics accessibility', () => {
     expect(pendingStep.className).not.toContain('text-gray-400');
   });
 
-  it('keeps a model primary action in the responsive footer outside the scroll region', () => {
+  it('keeps a model primary action in the desktop footer outside the scroll region', () => {
     const view = render(
       <ModelStepLayout
         title="指数平滑法"
@@ -102,7 +102,7 @@ describe('model metrics accessibility', () => {
 
     expect(content.contains(action)).toBe(false);
     expect(footer.contains(action)).toBe(true);
-    expect(footer.className).toContain('grid-cols-2');
-    expect(footer.className).toContain('sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]');
+    expect(footer.className).toContain('grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]');
+    expect(footer.className).not.toMatch(/(?:sm|md|lg|xl|2xl):/);
   });
 });

@@ -130,25 +130,6 @@ describe("Header", () => {
     });
   });
 
-  it("keeps a visible retry action in the compact mobile header", async () => {
-    apiGet.mockRejectedValueOnce(new Error("网络连接失败，请检查网络连接后重试"));
-    const view = await renderHeader();
-
-    const mobileRetry = await view.findByRole("button", {
-      name: "重试加载用户信息（移动端）",
-    });
-    const alert = view.getByRole("alert");
-    expect(alert.textContent).toContain("用户信息加载失败");
-    expect(alert.textContent).toContain("网络连接失败");
-
-    fireEvent.click(mobileRetry);
-
-    await waitFor(() => {
-      expect(apiGet).toHaveBeenCalledTimes(2);
-      expect(view.getByText("alice")).toBeDefined();
-    });
-  });
-
   it("prevents navigation and logout while training is locked", async () => {
     experimentValue = {
       ui: {

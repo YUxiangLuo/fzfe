@@ -68,20 +68,20 @@ const Sidebar: React.FC = () => {
   const completedCount = state.highest_completed_step;
 
   return (
-    <aside className="flex w-full flex-shrink-0 flex-col border-b border-gray-200 bg-white lg:w-80 lg:border-b-0 lg:border-r">
-      <nav className="p-3 lg:flex-1 lg:p-6 lg:pt-8" aria-label="实验步骤">
-        <div className="lg:space-y-4">
-          <div className="hidden text-sm font-medium uppercase tracking-wider text-gray-500 lg:block">
+    <aside className="flex w-80 flex-shrink-0 flex-col border-r border-gray-200 bg-white">
+      <nav className="flex-1 p-6 pt-8" aria-label="实验步骤">
+        <div className="space-y-4">
+          <div className="block text-sm font-medium uppercase tracking-wider text-gray-500">
             实验步骤
           </div>
           
-          <div className="flex gap-2 overflow-x-auto pb-1 lg:block lg:space-y-2 lg:overflow-visible lg:pb-0">
+          <div className="block space-y-2 overflow-visible">
             {steps.map((step) => {
               const status = getStepStatus(step.id);
               const isLocked = !isStepUnlocked(step.id) || ui.isTrainingLocked;
               
               const content = (
-                <div className={`flex w-36 items-center space-x-2 rounded-lg p-2 transition-all lg:w-full lg:space-x-3 lg:p-3 ${getStepStyles(step.id)}`}>
+                <div className={`flex w-full items-center space-x-3 rounded-lg p-3 transition-all ${getStepStyles(step.id)}`}>
                   <div className="flex-shrink-0">
                     {getStepIcon(step, status)}
                   </div>
@@ -108,7 +108,7 @@ const Sidebar: React.FC = () => {
                 <div
                   key={step.id}
                   title={ui.isTrainingLocked ? TRAINING_LOCK_MESSAGE : undefined}
-                  className={`flex-shrink-0 lg:w-full ${ui.isTrainingLocked ? 'cursor-not-allowed' : ''}`}
+                  className={`w-full flex-shrink-0 ${ui.isTrainingLocked ? 'cursor-not-allowed' : ''}`}
                 >
                   {isLocked ? (
                     content
@@ -123,7 +123,7 @@ const Sidebar: React.FC = () => {
           </div>
         </div>
 
-        <div className="mt-8 hidden border-t border-gray-200 pt-8 lg:block">
+        <div className="mt-8 block border-t border-gray-200 pt-8">
           <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm text-gray-600">进度</span>

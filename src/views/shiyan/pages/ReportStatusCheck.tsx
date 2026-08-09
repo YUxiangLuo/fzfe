@@ -345,11 +345,11 @@ const ReportStatusCheck: React.FC = () => {
   const StatusIcon = statusMeta.Icon;
 
   return (
-    <main className="min-h-screen bg-gray-50 p-4 md:p-8">
+    <main className="min-h-screen bg-gray-50 p-8">
       <h1 className="sr-only">实验报告状态</h1>
-      <div className="max-w-[1600px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 lg:h-[calc(100vh-4rem)]">
+      <div className="mx-auto grid h-[calc(100vh-4rem)] max-w-[1600px] grid-cols-12 gap-6">
         {/* 左侧：PDF 预览 */}
-        <div className="lg:col-span-7 min-h-[420px] lg:h-full">
+        <div className="col-span-7 h-full min-h-[420px]">
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-1 h-full flex flex-col">
             <div className="p-4 border-b border-gray-100 flex justify-between items-center flex-shrink-0">
               <h2 className="font-bold text-gray-800">报告预览</h2>
@@ -419,7 +419,7 @@ const ReportStatusCheck: React.FC = () => {
         </div>
 
         {/* 右侧：信息与操作 (可滚动) */}
-        <div className="lg:col-span-5 h-full overflow-y-auto space-y-6 pr-2">
+        <div className="col-span-5 h-full space-y-6 overflow-y-auto pr-2">
           {/* 状态栏 */}
           <div className={`${statusMeta.panelClass} border rounded-xl p-6 shadow-sm`}>
             <div className="flex items-start gap-4">

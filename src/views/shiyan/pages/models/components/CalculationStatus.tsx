@@ -368,7 +368,7 @@ const TrainingProgressPanel: React.FC<{
       aria-live="polite"
       data-testid="training-progress-panel"
     >
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+      <div className="flex flex-row items-start gap-6">
         <div className="flex flex-1 gap-4">
           <div className={`flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl shadow-lg ${accent.icon}`}>
             <Loader2 className="h-7 w-7 animate-spin" />
@@ -411,7 +411,7 @@ const TrainingProgressPanel: React.FC<{
           </div>
         </div>
 
-        <div className="w-full rounded-xl border border-white/70 bg-white/80 p-4 shadow-sm lg:w-96">
+        <div className="w-96 rounded-xl border border-white/70 bg-white/80 p-4 shadow-sm">
           <div className="mb-3 flex items-center gap-2 text-sm font-bold text-gray-800">
             <Sparkles className="h-4 w-4 text-amber-500" />
             训练流程

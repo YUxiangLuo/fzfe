@@ -180,7 +180,7 @@ describe("Introduction", () => {
       name: /面向企业的需求预测与.*生产计划决策虚拟仿真系统/,
     });
     expect(overviewTitle).toBeDefined();
-    expect(overviewTitle.className).toContain("text-3xl");
+    expect(overviewTitle.className).toContain("text-5xl");
 
     await act(async () => {
       fireEvent.click(view!.getByRole("button", { name: "下一步" }));

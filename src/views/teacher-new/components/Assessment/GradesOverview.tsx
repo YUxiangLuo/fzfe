@@ -78,7 +78,7 @@ import GradeExportSuccessAlert from './GradeExportSuccessAlert';
 import {
     GRADE_TABLE_COLUMN_LAYOUT,
     GRADE_TABLE_SCROLL_X,
-    SINGLE_CLASS_CHART_COLUMN_LAYOUT,
+    SINGLE_CLASS_CHART_COLUMN_SPAN,
 } from './gradeTableLayout';
 import ClassAverageScoreChart from './ClassAverageScoreChart';
 import ClassCompletionStatusChart from './ClassCompletionStatusChart';
@@ -369,7 +369,7 @@ const GradesOverview: React.FC = () => {
                 </Col>
 
                 {/* Histogram */}
-                <Col {...SINGLE_CLASS_CHART_COLUMN_LAYOUT}>
+                <Col span={SINGLE_CLASS_CHART_COLUMN_SPAN}>
                     <Card title={<><BarChartOutlined /> 总分区间分布</>} bordered={false}>
                         <div style={{ height: 300 }}>
                             <ScoreHistogramChart data={chartData.histogramData} />
@@ -378,7 +378,7 @@ const GradesOverview: React.FC = () => {
                 </Col>
 
                 {/* Radar Chart */}
-                <Col {...SINGLE_CLASS_CHART_COLUMN_LAYOUT}>
+                <Col span={SINGLE_CLASS_CHART_COLUMN_SPAN}>
                     <Card title={<><PieChartOutlined /> 评分维度平均分</>} bordered={false}>
                         <div style={{ height: 300 }}>
                             <ResponsiveContainer width="100%" height="100%">
@@ -489,7 +489,7 @@ const GradesOverview: React.FC = () => {
                             ? ((submittedTotal / summary.total_students) * 100).toFixed(1)
                             : '—';
                         return (
-                            <Col xs={24} sm={12} md={8} lg={6} key={summary.class_id}>
+                            <Col span={6} key={summary.class_id}>
                                 <Card
                                     hoverable
                                     className="h-full border-l-4 cursor-pointer"
@@ -543,7 +543,7 @@ const GradesOverview: React.FC = () => {
                 {/* Charts */}
                 <Row gutter={[16, 16]}>
                     {/* Bar Chart - Average Scores */}
-                    <Col xs={24} lg={12}>
+                    <Col span={12}>
                         <Card title={<><BarChartOutlined className="mr-2" />各班级平均分对比</>} bordered={false}>
                             <div className="h-[300px] w-full">
                                 {barData.length === 0 ? (
@@ -556,7 +556,7 @@ const GradesOverview: React.FC = () => {
                     </Col>
 
                     {/* Stacked Bar Chart - Completion Status */}
-                    <Col xs={24} lg={12}>
+                    <Col span={12}>
                         <Card title={<><PieChartOutlined className="mr-2" />各班级完成情况</>} bordered={false}>
                             <div className="h-[300px] w-full">
                                 {stackData.length === 0 ? (
@@ -569,7 +569,7 @@ const GradesOverview: React.FC = () => {
                     </Col>
 
                     {/* Pie Chart - Student Distribution */}
-                    <Col xs={24} lg={12}>
+                    <Col span={12}>
                         <Card title={<><TeamOutlined className="mr-2" />各班级人数分布</>} bordered={false}>
                             <div className="h-[300px] w-full">
                                 {studentCountPieData.length === 0 ? (
@@ -603,7 +603,7 @@ const GradesOverview: React.FC = () => {
                     </Col>
 
                     {/* Submission Rate Bars */}
-                    <Col xs={24} lg={12}>
+                    <Col span={12}>
                         <Card title={<><RiseOutlined className="mr-2" />各班级当前有效提交率对比</>} bordered={false}>
                             <div className="space-y-4 py-2">
                                 {submissionRateData.length === 0 ? (
@@ -646,25 +646,10 @@ const GradesOverview: React.FC = () => {
     // Table columns
     const columns = [
         {
-            title: '学生',
-            key: 'student',
-            width: GRADE_TABLE_COLUMN_LAYOUT.student.width,
-            responsive: GRADE_TABLE_COLUMN_LAYOUT.student.responsive,
-            render: (_: unknown, record: StudentGradeOverview) => (
-                <div>
-                    <Text strong style={{ display: 'block' }}>{record.full_name || '—'}</Text>
-                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
-                        {record.username}
-                    </Text>
-                </div>
-            ),
-        },
-        {
             title: '学号',
             dataIndex: 'username',
             key: 'username',
             width: GRADE_TABLE_COLUMN_LAYOUT.username.width,
-            responsive: GRADE_TABLE_COLUMN_LAYOUT.username.responsive,
             sorter: (a: StudentGradeOverview, b: StudentGradeOverview) =>
                 compareNaturalText(a.username, b.username),
         },
@@ -673,14 +658,12 @@ const GradesOverview: React.FC = () => {
             dataIndex: 'full_name',
             key: 'full_name',
             width: GRADE_TABLE_COLUMN_LAYOUT.full_name.width,
-            responsive: GRADE_TABLE_COLUMN_LAYOUT.full_name.responsive,
         },
         {
             title: '实验流程',
             dataIndex: 'exp_flow_score',
             key: 'exp_flow_score',
             width: GRADE_TABLE_COLUMN_LAYOUT.exp_flow_score.width,
-            responsive: GRADE_TABLE_COLUMN_LAYOUT.exp_flow_score.responsive,
             render: (score: number | null, record: StudentGradeOverview) =>
                 formatOfficialGradeScore(score, record),
             sorter: (a: StudentGradeOverview, b: StudentGradeOverview, sortOrder: SortOrder) =>
@@ -695,7 +678,6 @@ const GradesOverview: React.FC = () => {
             dataIndex: 'model_quality',
             key: 'model_quality',
             width: GRADE_TABLE_COLUMN_LAYOUT.model_quality.width,
-            responsive: GRADE_TABLE_COLUMN_LAYOUT.model_quality.responsive,
             render: (score: number | null, record: StudentGradeOverview) =>
                 formatOfficialGradeScore(score, record),
         },
@@ -704,7 +686,6 @@ const GradesOverview: React.FC = () => {
             dataIndex: 'knowledge_test',
             key: 'knowledge_test',
             width: GRADE_TABLE_COLUMN_LAYOUT.knowledge_test.width,
-            responsive: GRADE_TABLE_COLUMN_LAYOUT.knowledge_test.responsive,
             render: (score: number | null, record: StudentGradeOverview) =>
                 formatOfficialGradeScore(score, record),
         },
@@ -713,7 +694,6 @@ const GradesOverview: React.FC = () => {
             dataIndex: 'report_quality',
             key: 'report_quality',
             width: GRADE_TABLE_COLUMN_LAYOUT.report_quality.width,
-            responsive: GRADE_TABLE_COLUMN_LAYOUT.report_quality.responsive,
             render: (score: number | null, record: StudentGradeOverview) =>
                 formatOfficialGradeScore(score, record),
         },
@@ -783,7 +763,7 @@ const GradesOverview: React.FC = () => {
 
     return (
         <div>
-            <div className="flex flex-col gap-4 lg:flex-row lg:justify-between lg:items-center mb-6">
+            <div className="mb-6 flex flex-row items-center justify-between gap-4">
                 <Title level={2} style={{ marginBottom: 0, fontSize: 24 }}>成绩总览</Title>
                 <div className="flex flex-wrap gap-4">
                     <AcademicTermSelect
@@ -844,32 +824,32 @@ const GradesOverview: React.FC = () => {
                 <>
                     {/* Single Class Statistics */}
                     <Row gutter={16} className="mb-6">
-                        <Col xs={24} sm={12} md={8} xl={4}>
+                        <Col span={4}>
                             <Card bordered={false}>
                                 <Statistic title="总人数" value={singleClassStats.total} prefix={<TeamOutlined />} />
                             </Card>
                         </Col>
-                        <Col xs={24} sm={12} md={8} xl={4}>
+                        <Col span={4}>
                             <Card bordered={false}>
                                 <Statistic title="已评分" value={singleClassStats.graded} valueStyle={{ color: '#237804' }} />
                             </Card>
                         </Col>
-                        <Col xs={24} sm={12} md={8} xl={4}>
+                        <Col span={4}>
                             <Card bordered={false}>
                                 <Statistic title="平均分" value={singleClassStats.avgScore === null ? '—' : singleClassStats.avgScore.toFixed(1)} prefix={<TrophyOutlined />} />
                             </Card>
                         </Col>
-                        <Col xs={24} sm={12} md={8} xl={4}>
+                        <Col span={4}>
                             <Card bordered={false}>
                                 <Statistic title="最高分" value={singleClassStats.maxScore === null ? '—' : singleClassStats.maxScore.toFixed(1)} prefix={<RiseOutlined />} valueStyle={{ color: '#237804' }} />
                             </Card>
                         </Col>
-                        <Col xs={24} sm={12} md={8} xl={4}>
+                        <Col span={4}>
                             <Card bordered={false}>
                                 <Statistic title="最低分" value={singleClassStats.minScore === null ? '—' : singleClassStats.minScore.toFixed(1)} prefix={<FallOutlined />} valueStyle={{ color: '#cf1322' }} />
                             </Card>
                         </Col>
-                        <Col xs={24} sm={12} md={8} xl={4}>
+                        <Col span={4}>
                             <Card bordered={false} styles={{ body: { padding: '12px 24px' } }}>
                                 <Text strong>成绩分布</Text>
                                 <div className="mt-2 text-xs space-y-1">

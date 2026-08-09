@@ -2,53 +2,35 @@
 
 import { describe, expect, it } from 'bun:test';
 import {
+    GRADE_TABLE_COLUMN_KEYS,
     GRADE_TABLE_COLUMN_LAYOUT,
     GRADE_TABLE_SCROLL_X,
-    getGradeTableColumnKeysAtBreakpoint,
-    SINGLE_CLASS_CHART_COLUMN_LAYOUT,
+    SINGLE_CLASS_CHART_COLUMN_SPAN,
 } from './gradeTableLayout';
 
-describe('grade table responsive layout', () => {
-    it('keeps the compact identity, final score, report status, and action visible on xs screens', () => {
-        const visibleKeys = getGradeTableColumnKeysAtBreakpoint('xs');
-
-        expect(visibleKeys).toEqual([
-            'student',
+describe('grade table desktop layout', () => {
+    it('always exposes every desktop identity and scoring column', () => {
+        expect(GRADE_TABLE_COLUMN_KEYS).toEqual([
+            'username',
+            'full_name',
+            'exp_flow_score',
+            'model_quality',
+            'knowledge_test',
+            'report_quality',
             'final_score',
             'report_status',
             'action',
         ]);
-        expect(visibleKeys).not.toContain('exp_flow_score');
-        expect(visibleKeys).not.toContain('report_quality');
-
-        const visibleWidth = visibleKeys.reduce(
-            (total, key) => total + GRADE_TABLE_COLUMN_LAYOUT[key].width,
-            0,
-        );
-        expect(visibleWidth).toBeLessThanOrEqual(328);
     });
 
-    it('pins the decision fields while sizing the active column set instead of forcing a 1000px table', () => {
+    it('pins decision fields while preserving the complete desktop table', () => {
         expect(GRADE_TABLE_COLUMN_LAYOUT.final_score.fixed).toBe('right');
         expect(GRADE_TABLE_COLUMN_LAYOUT.report_status.fixed).toBe('right');
         expect(GRADE_TABLE_COLUMN_LAYOUT.action.fixed).toBe('right');
         expect(GRADE_TABLE_SCROLL_X).toBe('max-content');
     });
 
-    it('restores identity and scoring dimensions at their wider breakpoints', () => {
-        expect(getGradeTableColumnKeysAtBreakpoint('sm')).toEqual([
-            'username',
-            'full_name',
-            'final_score',
-            'report_status',
-            'action',
-        ]);
-        expect(getGradeTableColumnKeysAtBreakpoint('lg')).toContain('report_quality');
-        expect(getGradeTableColumnKeysAtBreakpoint('lg')).toContain('username');
-        expect(getGradeTableColumnKeysAtBreakpoint('lg')).not.toContain('student');
-    });
-
-    it('stacks dense single-class charts on mobile and restores two columns on desktop', () => {
-        expect(SINGLE_CLASS_CHART_COLUMN_LAYOUT).toEqual({ xs: 24, lg: 12 });
+    it('renders the two dense single-class charts side by side', () => {
+        expect(SINGLE_CLASS_CHART_COLUMN_SPAN).toBe(12);
     });
 });

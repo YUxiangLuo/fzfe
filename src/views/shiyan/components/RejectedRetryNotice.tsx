@@ -53,7 +53,7 @@ const RejectedRetryNotice: React.FC<RejectedRetryNoticeProps> = ({
       aria-atomic="true"
       className="border-b border-amber-300 bg-amber-50 px-4 py-3 text-amber-950"
     >
-      <div className="mx-auto flex max-w-7xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mx-auto flex max-w-7xl flex-row items-center justify-between gap-2">
         <div className="flex min-w-0 items-start gap-3">
           <AlertTriangle className="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-800" aria-hidden="true" />
           <p className="min-w-0 text-sm leading-6">
@@ -63,7 +63,7 @@ const RejectedRetryNotice: React.FC<RejectedRetryNoticeProps> = ({
         </div>
         <Link
           to="/"
-          className="inline-flex flex-shrink-0 items-center gap-2 self-start rounded-md border border-amber-800 px-3 py-1.5 text-sm font-semibold text-amber-950 hover:bg-amber-100 sm:self-auto"
+          className="inline-flex flex-shrink-0 items-center gap-2 self-auto rounded-md border border-amber-800 px-3 py-1.5 text-sm font-semibold text-amber-950 hover:bg-amber-100"
         >
           <FileText className="h-4 w-4" aria-hidden="true" />
           查看驳回说明与原报告

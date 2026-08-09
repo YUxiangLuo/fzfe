@@ -180,7 +180,7 @@ const NewStep3: React.FC = () => {
           {/* 公式解释 */}
           <div>
             <h5 className="font-semibold text-gray-800 mb-2 text-sm">公式解释：</h5>
-            <div className="grid md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3">
               <div className="bg-red-50 border border-red-200 rounded-lg p-3">
                 <div className="font-semibold text-red-900 text-sm mb-1">模拟缺货量</div>
                 <p className="text-xs text-red-800">

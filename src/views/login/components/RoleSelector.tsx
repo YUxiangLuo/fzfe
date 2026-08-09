@@ -57,7 +57,7 @@ export const RoleSelector: React.FC<RoleSelectorProps> = ({
       <h2 className="text-lg font-semibold text-white mb-4 text-center">
         {mode === "register" ? "学生自助注册" : "请选择您的身份"}
       </h2>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+      <div className="grid grid-cols-4 gap-4">
         {availableRoles.map((role) => {
           const IconComponent = role.icon;
           const isSelected = selectedRole === role.id;
@@ -90,7 +90,7 @@ export const RoleSelector: React.FC<RoleSelectorProps> = ({
                 </div>
                 <div className="text-center">
                   <p className="text-white font-medium text-sm">{role.displayName}</p>
-                  <p className="text-white/70 text-xs mt-1 hidden sm:block">
+                  <p className="mt-1 block text-xs text-white/70">
                     {role.description}
                   </p>
                 </div>
