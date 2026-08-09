@@ -32,7 +32,7 @@ export default defineConfig({
     {
       command: "bun run tests/e2e/runtime-cleanup/start-backend-with-cleanup-fixtures.ts",
       cwd: FE_DIR,
-      url: `${E2E_BACKEND_ORIGIN}/api/v1/runtime-info`,
+      url: `${E2E_BACKEND_ORIGIN}/api/v1/health`,
       timeout: 120_000,
       reuseExistingServer: false,
       env: buildE2EBackendEnv({

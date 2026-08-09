@@ -4,6 +4,7 @@
     "types": ["bun-types", "node"]
   },
   "include": [
+    "scripts/**/*.ts",
     "tests/e2e/**/*.ts",
     "tests/inventory.ts",
     "tests/unit/setup.ts"

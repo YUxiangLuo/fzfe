@@ -1,3 +1,4 @@
+import type { components } from "@/generated/api-schema";
 import { apiClient } from "@/utils/apiClient";
 
 type ApiRequestError = Error & {
@@ -7,12 +8,7 @@ type ApiRequestError = Error & {
 
 type ReportSubmissionErrorKind = "service_busy" | "unknown";
 
-interface RuntimeInfo {
-  timeouts?: {
-    pdfQueueMs?: unknown;
-    pdfGenerationMs?: unknown;
-  };
-}
+type ClientConfig = components["schemas"]["ClientConfigResponse"]["data"];
 
 export interface SubmitReportResult {
   message: string;
@@ -49,9 +45,9 @@ const toPositiveNumber = (value: unknown): number | null => {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 };
 
-const calculateReportSubmissionTimeoutMs = (runtimeInfo: RuntimeInfo | null): number => {
-  const pdfQueueMs = toPositiveNumber(runtimeInfo?.timeouts?.pdfQueueMs);
-  const pdfGenerationMs = toPositiveNumber(runtimeInfo?.timeouts?.pdfGenerationMs);
+const calculateReportSubmissionTimeoutMs = (clientConfig: ClientConfig | null): number => {
+  const pdfQueueMs = toPositiveNumber(clientConfig?.reportSubmission?.pdfQueueMs);
+  const pdfGenerationMs = toPositiveNumber(clientConfig?.reportSubmission?.pdfGenerationMs);
 
   if (!pdfQueueMs || !pdfGenerationMs) {
     return REPORT_SUBMISSION_MIN_TIMEOUT_MS;
@@ -65,10 +61,10 @@ const calculateReportSubmissionTimeoutMs = (runtimeInfo: RuntimeInfo | null): nu
 
 const resolveReportSubmissionTimeoutMs = async (): Promise<number> => {
   try {
-    const runtimeInfo = await apiClient.get<RuntimeInfo>("/runtime-info");
-    return calculateReportSubmissionTimeoutMs(runtimeInfo);
+    const clientConfig = await apiClient.get<ClientConfig>("/client-config");
+    return calculateReportSubmissionTimeoutMs(clientConfig);
   } catch (error) {
-    console.warn("Failed to load backend runtime info for report timeout; using fallback.", error);
+    console.warn("Failed to load backend client config for report timeout; using fallback.", error);
     return REPORT_SUBMISSION_MIN_TIMEOUT_MS;
   }
 };

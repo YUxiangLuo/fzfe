@@ -299,7 +299,7 @@ const GradeWeights: React.FC = () => {
                 {/* Top Level Weights */}
                 <Card title="顶层权重" style={{ marginBottom: 16 }}>
                     <Alert
-                        message={topLevelTotal === null ? '总计：—' : `总计：${topLevelTotal}%`}
+                        title={topLevelTotal === null ? '总计：—' : `总计：${topLevelTotal}%`}
                         type={topLevelTotal === 100 ? 'success' : 'warning'}
                         showIcon
                         style={{ marginBottom: 16 }}
@@ -318,7 +318,7 @@ const GradeWeights: React.FC = () => {
                                         value={weights?.[item.key]}
                                         onChange={(val) => handleTopLevelChange(item.key, val)}
                                         disabled={!isPolicyReady}
-                                        addonAfter="%"
+                                        suffix="%"
                                         style={{ width: '100%' }}
                                     />
                                     <Progress
@@ -346,7 +346,7 @@ const GradeWeights: React.FC = () => {
                     }
                 >
                     <Alert
-                        message={flowDetailTotal === null ? '总计：—' : `总计：${flowDetailTotal}%`}
+                        title={flowDetailTotal === null ? '总计：—' : `总计：${flowDetailTotal}%`}
                         type={flowDetailTotal === 100 ? 'success' : 'warning'}
                         showIcon
                         style={{ marginBottom: 16 }}
@@ -364,7 +364,7 @@ const GradeWeights: React.FC = () => {
                                             value={weights?.[item.key]}
                                             onChange={(val) => handleFlowChange(item.key, val)}
                                             disabled={!isPolicyReady}
-                                            addonAfter="%"
+                                            suffix="%"
                                             style={{ width: 100 }}
                                         />
                                     </div>

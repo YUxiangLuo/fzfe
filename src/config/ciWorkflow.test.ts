@@ -29,7 +29,12 @@ describe("frontend CI backend revision selection", () => {
     expect(verifyJob).toContain("working-directory: fzfe");
     expect(verifyJob).toContain("E2E_BACKEND_DIR: ../fzbe");
     expect(verifyJob).toContain("run: bun run e2e:gen");
+    expect(verifyJob).toContain("API_BACKEND_DIR: ../fzbe");
+    expect(verifyJob).toContain("run: bun run api:check");
     expect(verifyJob!.indexOf("Generate E2E fixtures")).toBeLessThan(
+      verifyJob!.indexOf("Validate generated API contract"),
+    );
+    expect(verifyJob!.indexOf("Validate generated API contract")).toBeLessThan(
       verifyJob!.indexOf("- name: Typecheck"),
     );
   });

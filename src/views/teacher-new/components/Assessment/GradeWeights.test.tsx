@@ -96,9 +96,10 @@ const deferred = <T,>() => {
 const chooseClass = async (view: ReturnType<typeof render>, className: string) => {
     await act(async () => {
         fireEvent.mouseDown(view.getByRole('combobox', { name: '选择班级' }));
-        const option = await view.findByText(className);
+    });
+    const option = await view.findByText(className);
+    await act(async () => {
         fireEvent.click(option);
-        await Promise.resolve();
     });
 };
 

@@ -81,7 +81,7 @@ export default defineConfig({
     {
       command: "bun run src/e2e-server.ts",
       cwd: BE_DIR,
-      url: `${E2E_BACKEND_ORIGIN}/api/v1/runtime-info`,
+      url: `${E2E_BACKEND_ORIGIN}/api/v1/health`,
       timeout: 300_000,
       reuseExistingServer: false,
       env: buildE2EBackendEnv({

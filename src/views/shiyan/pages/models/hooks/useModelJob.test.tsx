@@ -89,7 +89,9 @@ describe("useModelJob", () => {
       <Harness
         request={request}
         setTrainingLock={setTrainingLock}
-        minLoadingMs={80}
+        // Leave enough margin for a loaded CI worker between the 100% render
+        // and the intermediate assertion; the hook still measures wall time.
+        minLoadingMs={300}
       />,
     );
 

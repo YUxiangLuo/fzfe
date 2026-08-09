@@ -144,6 +144,11 @@ jobs:
           E2E_BACKEND_DIR: ../fzbe
         run: bun run e2e:gen
 
+      - name: Validate generated API contract
+        env:
+          API_BACKEND_DIR: ../fzbe
+        run: bun run api:check
+
       - name: Typecheck
         run: bun run typecheck
 

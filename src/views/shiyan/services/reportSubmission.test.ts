@@ -8,7 +8,7 @@ mock.restore();
 const apiClientModulePath = resolve(import.meta.dir, "../../../utils/apiClient.ts");
 
 const apiGet = mock(async () => ({
-  timeouts: {
+  reportSubmission: {
     pdfQueueMs: 60000,
     pdfGenerationMs: 30000,
   },
@@ -47,7 +47,7 @@ describe("reportSubmission", () => {
   beforeEach(() => {
     apiGet.mockReset();
     apiGet.mockResolvedValue({
-      timeouts: {
+      reportSubmission: {
         pdfQueueMs: 60000,
         pdfGenerationMs: 30000,
       },
@@ -65,7 +65,7 @@ describe("reportSubmission", () => {
 
     const result = await submitExperimentReport(17, "# report");
 
-    expect(apiGet).toHaveBeenCalledWith("/runtime-info");
+    expect(apiGet).toHaveBeenCalledWith("/client-config");
     expect(apiPost).toHaveBeenCalledTimes(1);
     expect(apiPost).toHaveBeenCalledWith("/experiment-runs/17/report", {
       report_content: "# report",
@@ -82,7 +82,7 @@ describe("reportSubmission", () => {
   it("derives the report timeout from backend PDF queue settings", async () => {
     const { submitExperimentReport } = await loadReportSubmission();
     apiGet.mockResolvedValueOnce({
-      timeouts: {
+      reportSubmission: {
         pdfQueueMs: 120000,
         pdfGenerationMs: 45000,
       },
