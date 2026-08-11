@@ -2,9 +2,10 @@
  * Reconciles the client's uncertainty-provenance labels against the backend
  * that emits them.
  *
- * The identifiers live as Python string literals in the model layer and are
- * translated by `src/views/shiyan/utils/uncertaintyVocabulary.ts`. Nothing
- * connects the two, so the table accumulated `level1_holdout` — a value the
+ * The identifiers live as string literals in the backend's Python model layer
+ * and TypeScript result-normalization layer, and are translated by
+ * `src/views/shiyan/utils/uncertaintyVocabulary.ts`. Nothing connects the two,
+ * so the table accumulated `level1_holdout` — a value the
  * backend stopped emitting when Stacking moved to rolling-origin OOF — and one
  * round of copy work was spent improving a translation no student could ever
  * see. The reverse gap is worse: a value the backend adds without a label
@@ -28,7 +29,11 @@ const PROVENANCE_FIELDS = [
 /** How far after a field name a literal still counts as its value. */
 const ASSIGNMENT_WINDOW = 240;
 
-const PYTHON_ROOTS = ['py/src', 'py'] as const;
+const BACKEND_SOURCE_ROOTS = [
+  { relativePath: 'py/src', extension: '.py' },
+  { relativePath: 'py', extension: '.py' },
+  { relativePath: 'src/modules/models', extension: '.ts' },
+] as const;
 const SKIPPED_DIRECTORIES = new Set([
   'venv',
   '__pycache__',
@@ -40,15 +45,18 @@ const SKIPPED_DIRECTORIES = new Set([
   '.ruff_cache',
 ]);
 
-async function collectPythonSources(root: string): Promise<string[]> {
+async function collectBackendSources(
+  root: string,
+  extension: string,
+): Promise<string[]> {
   const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
   const files: string[] = [];
   for (const entry of entries) {
     const entryPath = path.join(root, entry.name);
     if (entry.isDirectory()) {
       if (SKIPPED_DIRECTORIES.has(entry.name)) continue;
-      files.push(...await collectPythonSources(entryPath));
-    } else if (entry.isFile() && entry.name.endsWith('.py')) {
+      files.push(...await collectBackendSources(entryPath, extension));
+    } else if (entry.isFile() && entry.name.endsWith(extension)) {
       files.push(entryPath);
     }
   }
@@ -57,13 +65,14 @@ async function collectPythonSources(root: string): Promise<string[]> {
 
 async function readBackendSource(backendDir: string): Promise<string> {
   const files = new Set<string>();
-  for (const root of PYTHON_ROOTS) {
-    for (const file of await collectPythonSources(path.join(backendDir, root))) {
+  for (const sourceRoot of BACKEND_SOURCE_ROOTS) {
+    const root = path.join(backendDir, sourceRoot.relativePath);
+    for (const file of await collectBackendSources(root, sourceRoot.extension)) {
       files.add(file);
     }
   }
   if (files.size === 0) {
-    throw new Error(`No backend Python sources found under ${backendDir}.`);
+    throw new Error(`No backend model sources found under ${backendDir}.`);
   }
   const contents = await Promise.all(
     [...files].map((file) => readFile(file, 'utf8')),

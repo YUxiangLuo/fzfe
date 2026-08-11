@@ -43,7 +43,7 @@ test.describe("@shiyan @smoke 核心路径", () => {
     });
 
     await studentApp.open("/evaluation");
-    await studentApp.expectHash("/industry");
+    await studentApp.expectHash("/product");
   });
 
   test("学生可以从 introduction 恢复未完成实验", async ({

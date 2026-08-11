@@ -15,7 +15,7 @@ test.describe("@shiyan route guards and resume", () => {
     });
 
     await studentApp.open("/evaluation");
-    await studentApp.expectHash("/industry");
+    await studentApp.expectHash("/product");
   });
 
   test("introduction resume dialog continues to the persisted workflow step", async ({

@@ -17,19 +17,21 @@ const BACKEND_DIR = resolveE2EBackendDir(FRONTEND_DIR);
 
 const DATABASE_RUNNER = `
 import mysql from "mysql2/promise";
+import {
+  buildDatabaseConnectionOptions,
+  loadDatabaseEnvironment,
+} from "./src/config/database-connection-options.ts";
+import { configureDatabaseSession } from "./src/config/database-session.ts";
 
 const statements = JSON.parse(process.env.FZ_E2E_DATABASE_STATEMENTS ?? "[]");
-const connection = await mysql.createConnection({
-  host: process.env.DB_HOST,
-  port: Number(process.env.DB_PORT ?? "3306"),
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  database: process.env.DB_DATABASE,
-  charset: "utf8mb4",
-});
+const databaseEnvironment = loadDatabaseEnvironment(process.env);
+const connection = await mysql.createConnection(
+  buildDatabaseConnectionOptions(databaseEnvironment),
+);
 
 const results = [];
 try {
+  await configureDatabaseSession(connection, databaseEnvironment.DB_TIMEZONE);
   for (const statement of statements) {
     const [result] = await connection.query(statement.sql, statement.params ?? []);
     results.push(result);
@@ -48,7 +50,9 @@ process.exit(0);
 /**
  * Run database statements in the disposable E2E database and return each raw
  * mysql2 result. Keeping this oracle outside the HTTP layer prevents an API and
- * its UI/export consumer from agreeing on the same wrong value.
+ * its UI/export consumer from agreeing on the same wrong value. It still shares
+ * the backend's connection and session-timezone policy so TIMESTAMP values and
+ * DATE_FORMAT aliases remain comparable on both UTC and non-UTC hosts.
  */
 export function runE2EDatabaseStatements<T extends unknown[] = unknown[]>(
   statements: E2EDatabaseStatement[],

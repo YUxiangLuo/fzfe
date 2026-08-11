@@ -2,8 +2,9 @@
  * Single source of truth for the Chinese labels of the backend's uncertainty
  * provenance vocabulary.
  *
- * These identifiers are produced by the Python model layer and reach the client
- * through three different fields — `calibration_source`, `bias_diagnostic_source`
+ * These identifiers are produced by the backend's Python model layer and
+ * TypeScript result-normalization layer, and reach the client through three
+ * different fields — `calibration_source`, `bias_diagnostic_source`
  * and `calibration_invalidation_reason` — which is why the table is shared
  * rather than split per field. `GuidedTrainingPanel` and `PredictionResultsTable`
  * used to keep byte-identical copies of ten of these entries; the copies drifted
