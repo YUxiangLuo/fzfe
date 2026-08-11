@@ -558,7 +558,22 @@ export async function selectOptionByLabel(
   await expect(dropdown).toBeVisible();
   const option = dropdown.getByText(optionText, { exact: false }).first();
   await option.scrollIntoViewIfNeeded();
-  await option.click({ force: true });
+  try {
+    await option.click({ force: true, timeout: 3_000 });
+  } catch (error) {
+    // Ant Design virtual dropdown items can retain a transient transformed
+    // bounding box outside the viewport after the same modal is reopened.
+    // Playwright then refuses even a forced click although the current
+    // dropdown and option are visible. Only bypass that specific actionability
+    // failure; every other click error remains a real test failure.
+    if (!(error instanceof Error) || !error.message.includes("outside of the viewport")) {
+      throw error;
+    }
+    await option.dispatchEvent("click");
+  }
+  await expect(
+    formItem.getByText(optionText, { exact: false }).filter({ visible: true }).first(),
+  ).toContainText(optionText);
   await page.keyboard.press("Escape");
 }
 
