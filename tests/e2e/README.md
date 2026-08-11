@@ -119,11 +119,11 @@ bun run tests/e2e/run.ts full --dry-run
 
 ## Shiyan 并发控制回归
 
-并发回归入口位于 `tests/e2e/api-concurrency/run.ts`，是 API 级 e2e，不启动前端浏览器。它会使用真实后端、真实 MariaDB advisory lock、真实 Python 模型调用和真实 Chromium/Puppeteer PDF 生成，但通过环境变量把并发上限压到小值，让本机和 64 核服务器都能跑出稳定结果。
+并发回归入口位于 `tests/e2e/api-concurrency/run.ts`，是 API 级 e2e，不启动前端浏览器。它会使用单个真实后端进程、进程内模型 admission/execution mutex、真实 Python 模型调用和真实 Chromium/Puppeteer PDF 生成，并通过环境变量把并发上限压到小值，让本机和 64 核服务器都能跑出稳定结果。容量占用通过受保护的 E2E HTTP hold 请求完成，不再由外部进程操作数据库锁。
 
 默认启动一个受控后端：
 
-- 后端端口：`54108`
+- 后端端口：`24108`（刻意避开 Linux 默认临时客户端端口范围）
 - `MAX_CONCURRENT_MODEL_JOBS=2`
 - `MAX_CONCURRENT_PDF_JOBS=1`
 - `PDF_QUEUE_TIMEOUT_MS=1`
@@ -138,12 +138,12 @@ bun run tests/e2e/run.ts full --dry-run
 覆盖：
 
 - 模型请求在配置容量内不会返回 `429`
-- 训练接口在模型槽位被占满时返回 `429`
-- 生产准备接口在全局模型槽位被占满时返回 `429`
-- 生产预测接口在模型槽位被占满时返回 `429`
-- 同一实验同一模型被执行锁占用时返回 `409`
-- 基础模型已有可复用 production artifact 时不占用全局模型槽位
-- 融合模型 production prepare 仍在全局模型槽位之后执行
+- 训练接口在进程内模型容量被占满时返回 `429`
+- 生产准备接口在进程内模型容量被占满时返回 `429`
+- 生产预测接口在进程内模型容量被占满时返回 `429`
+- 同一实验同一模型被进程内 execution mutex 占用时返回 `409`
+- 已完成的基础模型 production session 只返回版本化元数据，即使模型容量已满也可安全复用
+- 融合模型 production prepare 仍受进程内模型容量保护
 - PDF 报告提交在队列超时时返回 `503`
 - PDF `503` 后对失败学生顺序重试可以成功生成报告
 
@@ -173,13 +173,15 @@ bun run tests/e2e/run.ts full --dry-run
 
 覆盖：
 
-- 真实后端模型槽位被占满时，生产预测页面显示 `模型服务当前繁忙`，且按钮恢复可点击
+- 真实后端进程内模型容量被占满时，生产预测页面显示 `模型服务当前繁忙`，且按钮恢复可点击
 - 真实后端 PDF 队列返回 `503` 时，报告页面显示 `PDF 生成服务当前繁忙`，按钮恢复可点击，等待槽位释放后再次提交成功
 
 该套件使用独立端口：
 
-- 后端 `54118`
-- 前端 `55118`
+- 后端 `24118`
+- 前端 `25118`
+
+这些固定端口低于 Linux 默认临时客户端端口范围，避免长套件与本地浏览器连接偶发争用同一端口。
 - `MAX_CONCURRENT_MODEL_JOBS=2`
 - `MAX_CONCURRENT_PDF_JOBS=1`
 - `PDF_QUEUE_TIMEOUT_MS=1`
@@ -197,11 +199,11 @@ bun run tests/e2e/run.ts full --dry-run
 - `E2E_CONCURRENCY_PDF_STUDENTS=50`
 - `E2E_CONCURRENCY_PDF_QUEUE_TIMEOUT_MS=60000`
 - `E2E_CONCURRENCY_EXPECT_PDF_503=0`
-- `DB_CONNECTION_LIMIT=140`
+- `DB_CONNECTION_LIMIT=64`
 
 其中 `E2E_CONCURRENCY_EXPECT_PDF_503=0` 表示服务器压力档允许 50 个 PDF 请求全部在队列内成功，不强制要求出现 `503`。
 
-运行前确认 MariaDB/MySQL `max_connections >= 140`，建议 `200+`。
+运行前确认 MariaDB/MySQL `max_connections >= 64`，建议至少保留额外运维连接余量。
 
 常用环境变量：
 
@@ -215,7 +217,7 @@ E2E_CONCURRENCY_PDF_JOBS=1
 E2E_CONCURRENCY_PDF_STUDENTS=4
 E2E_CONCURRENCY_PDF_QUEUE_TIMEOUT_MS=1
 E2E_CONCURRENCY_EXPECT_PDF_503=1
-E2E_CONCURRENCY_BACKEND_PORT=54108
+E2E_CONCURRENCY_BACKEND_PORT=24108
 E2E_CONCURRENCY_AUTO_PREPARE=1
 E2E_CONCURRENCY_AUTO_START_BACKEND=1
 ```
@@ -232,7 +234,7 @@ E2E_CONCURRENCY_AUTO_START_BACKEND=1
 | `config/playwright.shiyan.config.ts` | 54104 | 55104 |
 | `config/playwright.session.config.ts` | 54105 | 55105 |
 | `config/playwright.teacher.multiclass.config.ts` | 54106 | 55106 |
-| `config/playwright.shiyan-concurrency-ui.config.ts` | 54118 | 55118 |
+| `config/playwright.shiyan-concurrency-ui.config.ts` | 24118 | 25118 |
 | `config/playwright.quiz.config.ts` | 54126 | 55126 |
 
 各角色使用独立端口，互不冲突。

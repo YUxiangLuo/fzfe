@@ -12,7 +12,7 @@ import {
   prepareModelStageExperiment,
   seedManagedExperimentFixture,
 } from "./support/model-training";
-import { acquireAllModelSlots } from "./support/model-slot-locks";
+import { acquireAllModelCapacity } from "./support/model-capacity";
 import { loginStudentViaApi } from "./support/backend";
 import { queryE2EDatabase } from "../helpers/database-oracle";
 
@@ -616,7 +616,7 @@ test.describe("@shiyan model training api", () => {
     });
   });
 
-  test("training controller returns 429 when all model slots are occupied", async ({
+  test("training controller returns 429 when process model capacity is occupied", async ({
     page,
     studentApi,
     studentToken,
@@ -633,7 +633,7 @@ test.describe("@shiyan model training api", () => {
     );
     expect(createResponse.status()).toBe(200);
     const session = requireRunnableGuidedSession(await readJson(createResponse));
-    const slotLocks = await acquireAllModelSlots();
+    const capacityHolds = await acquireAllModelCapacity(studentToken);
 
     try {
       const response = await page.request.post(
@@ -648,7 +648,7 @@ test.describe("@shiyan model training api", () => {
         error: "模型服务繁忙，请稍后再试",
       });
     } finally {
-      await slotLocks.release();
+      await capacityHolds.release();
     }
   });
 

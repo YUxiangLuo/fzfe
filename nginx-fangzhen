@@ -38,7 +38,9 @@ server {
 	proxy_http_version 1.1;
 	proxy_set_header Host $host;
 	proxy_set_header X-Real-IP $remote_addr;
-	proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+	# Overwrite client-supplied forwarding headers. The single local backend
+	# treats X-Real-IP as the authoritative rate-limit identity.
+	proxy_set_header X-Forwarded-For $remote_addr;
 	proxy_set_header X-Forwarded-Proto $scheme;
 	proxy_set_header Connection "";
 
@@ -75,8 +77,8 @@ server {
 	    try_files $uri =404;
 	}
 
-	# Backend model operations are capped at 660s and validate a 15s cleanup/
-	# response reserve before this 675s limit. Keep this value synchronized with
+	# Backend model operations are capped at 660s and validate an 11s default
+	# process-termination/response reserve before this 675s limit. Keep synchronized with
 	# MODEL_HTTP_TIMEOUT_BUDGETS.NGINX_READ in the backend.
 	location ^~ /api/v1/models/ {
 	    proxy_read_timeout 675s;
@@ -90,7 +92,7 @@ server {
 	# ADF is admitted through the same backend model capacity gate. Once the
 	# backend accepts it, a browser disconnect must not close the upstream while
 	# the bounded Python subprocess is still cleaning up. Backend startup rejects
-	# grace/query settings that cannot fit execution plus cleanup inside 45s.
+	# grace settings that cannot fit execution plus cleanup inside 45s.
 	location = /api/v1/tools/adf {
 	    proxy_read_timeout 45s;
 	    proxy_ignore_client_abort on;

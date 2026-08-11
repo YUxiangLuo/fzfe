@@ -8,6 +8,7 @@ Use `./update.sh` for production frontend releases. The script is fail-closed an
 - A clean Git checkout of the matching, already-deployed `fzbe` revision is available at `../fzbe`, or `E2E_BACKEND_DIR` points to it. The script aborts if that checkout changes during staging.
 - Bun, Git, curl, rsync, nginx, systemd, `flock`, `realpath`, and passwordless deployment `sudo` are available.
 - nginx is already active.
+- The backend `.env` must select production mode and is permanently deployed as exactly one `fzbe` Bun/systemd process on `127.0.0.1:3001`. The service must use `KillMode=control-group` so Bun and its Python/Chromium children stop together. Do not configure multiple upstreams, rolling/surge overlap, or a separate model worker: model admission, per-experiment/model exclusion, PDF queueing, auth limits, and managed-deletion admission are intentionally process-local.
 - The tracked `nginx-fangzhen` server block is included by nginx. `update.sh` reuses an existing config in this order:
   - `/etc/nginx/conf.d/fangzhen.conf`;
   - `/etc/nginx/sites-available/fangzhen`;
@@ -31,7 +32,7 @@ Override the destination with `FZFE_NGINX_CONFIG_PATH` when the host uses anothe
 
 The nginx document root is the stable `/var/www/fangzhen-current` symlink. HTML and `/release.json` are served with revalidation while content-hashed assets receive a long cache lifetime. Each build records only its own asset manifest, so compatibility assets remain bounded by release retention rather than accumulating forever. The legacy `/var/www/fangzhen` directory is not modified and may be retained as a first-deployment fallback until the new flow has been verified.
 
-The tracked server block listens on plain HTTP for the classroom network, so it intentionally does not emit HSTS (browsers only honor HSTS received over HTTPS). If TLS is terminated on this host or an upstream proxy, configure `Strict-Transport-Security` on that HTTPS boundary after confirming all traffic is permanently HTTPS.
+The tracked server block listens on plain HTTP for the classroom network, so it intentionally does not emit HSTS (browsers only honor HSTS received over HTTPS). If TLS is terminated on this host or an upstream proxy, configure `Strict-Transport-Security` on that HTTPS boundary after confirming all traffic is permanently HTTPS. nginx overwrites `X-Real-IP` and `X-Forwarded-For`; do not replace those directives with client-appending forwarding headers because backend authentication throttles trust nginx's `X-Real-IP`.
 
 If configuration installation, nginx reload, or the health check fails, the script restores the previous release link, nginx configuration, and Git commit. A failed staging build never changes the active site.
 

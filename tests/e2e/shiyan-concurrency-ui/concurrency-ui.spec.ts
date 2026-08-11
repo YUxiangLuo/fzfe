@@ -14,7 +14,7 @@ import {
   assertE2EBackendIdentity,
   assertSafeE2EDatabaseMutation,
 } from "../helpers/database-safety";
-import { acquireAllModelSlots } from "../shiyan/support/model-slot-locks";
+import { acquireAllModelCapacity } from "../shiyan/support/model-capacity";
 import { StudentApp } from "../shiyan/support/student-app";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -101,14 +101,20 @@ test.describe("@shiyan concurrency ui", () => {
     expect(response.ok).toBe(true);
     const payload = await response.json() as {
       data?: {
+        deploymentMode?: unknown;
+        coordinationScope?: unknown;
         concurrency?: Record<string, unknown>;
         timeouts?: Record<string, unknown>;
       };
+      deploymentMode?: unknown;
+      coordinationScope?: unknown;
       concurrency?: Record<string, unknown>;
       timeouts?: Record<string, unknown>;
     };
     const runtime = payload.data ?? payload;
 
+    expect(runtime.deploymentMode).toBe("single_instance");
+    expect(runtime.coordinationScope).toBe("process");
     expect(Number(runtime.concurrency?.maxConcurrentModelJobs)).toBe(2);
     expect(Number(runtime.concurrency?.maxConcurrentPdfJobs)).toBe(1);
     expect(Number(runtime.concurrency?.dbConnectionLimit)).toBe(48);
@@ -120,11 +126,15 @@ test.describe("@shiyan concurrency ui", () => {
   }) => {
     runBackendCommand(["run", "scripts/prepare-parallel.ts", "mixed-load", "--force"]);
 
-    const slotLocks = await acquireAllModelSlots(2);
-    try {
-      const app = await openAsStudent(page, PRODUCTION_STUDENT, "/production/steps");
-      await app.expectHash("/production/steps");
+    const token = await loginStudentViaApi(PRODUCTION_STUDENT, PARALLEL_PASSWORD);
+    const app = new StudentApp(page, token);
+    await app.open("/production/steps");
+    await app.expectHash("/production/steps");
 
+    // Start the short-lived E2E holds only after navigation so slow frontend
+    // startup cannot consume their entire lifetime before the prediction call.
+    const capacityHolds = await acquireAllModelCapacity(token, 2);
+    try {
       await app.clickEnabledButton(/预测第一期需求/);
 
       await expect(
@@ -133,7 +143,7 @@ test.describe("@shiyan concurrency ui", () => {
       await expect(page.getByText("第一期数据生成成功")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "重试" })).toBeEnabled();
     } finally {
-      await slotLocks.release();
+      await capacityHolds.release();
     }
   });
 

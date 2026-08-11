@@ -4,9 +4,10 @@ import { apiClient } from "@/utils/apiClient";
 type ApiRequestError = Error & {
   status?: number;
   payload?: unknown;
+  code?: string;
 };
 
-type ReportSubmissionErrorKind = "service_busy" | "unknown";
+type ReportSubmissionErrorKind = "service_busy" | "generation_timeout" | "unknown";
 
 type ClientConfig = components["schemas"]["ClientConfigResponse"]["data"];
 
@@ -113,8 +114,13 @@ const appendErrorDetail = (baseMessage: string, detail: string | null): string =
   return `${baseMessage} 具体原因：${detail}`;
 };
 
-const getErrorKind = (error: ApiRequestError): ReportSubmissionErrorKind =>
-  error.status === 503 ? "service_busy" : "unknown";
+const getErrorKind = (error: ApiRequestError): ReportSubmissionErrorKind => {
+  if (error.status === 503) return "service_busy";
+  if (error.status === 504 || error.code === "CLIENT_TIMEOUT") {
+    return "generation_timeout";
+  }
+  return "unknown";
+};
 
 const buildErrorMessage = (error: ApiRequestError): string => {
   const detail = extractErrorDetail(error);
@@ -125,7 +131,15 @@ const buildErrorMessage = (error: ApiRequestError): string => {
         "PDF 生成服务当前繁忙，排队等待超时。请稍后重新提交报告。",
         detail,
       );
+    case 504:
+      return appendErrorDetail(
+        "PDF 生成超时。请稍后重新提交报告。",
+        detail,
+      );
     default:
+      if (error.code === "CLIENT_TIMEOUT") {
+        return appendErrorDetail("等待 PDF 生成响应超时。请稍后检查报告状态后重试。", detail);
+      }
       return detail ?? "提交报告失败，请稍后重试。";
   }
 };

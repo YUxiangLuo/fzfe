@@ -7,10 +7,10 @@ import { buildE2EBackendEnv } from "../helpers/e2e-env";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FE_DIR = path.resolve(__dirname, "../../..");
 const BE_DIR = resolveE2EBackendDir(FE_DIR);
-const E2E_BACKEND_PORT = Number(process.env.E2E_BACKEND_PORT ?? "54118");
+const E2E_BACKEND_PORT = Number(process.env.E2E_BACKEND_PORT ?? "24118");
 const E2E_BACKEND_ORIGIN =
   process.env.E2E_BACKEND_ORIGIN ?? `http://127.0.0.1:${E2E_BACKEND_PORT}`;
-const E2E_FRONTEND_PORT = Number(process.env.E2E_FRONTEND_PORT ?? "55118");
+const E2E_FRONTEND_PORT = Number(process.env.E2E_FRONTEND_PORT ?? "25118");
 const E2E_FRONTEND_ORIGIN =
   process.env.E2E_FRONTEND_ORIGIN ?? `http://127.0.0.1:${E2E_FRONTEND_PORT}`;
 const browserArtifactsEnabled =

@@ -3205,6 +3205,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description PDF 生成超过服务端墙钟预算 */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     getLatestReportStatus: {
@@ -3425,7 +3434,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description 会话正在运行、已完成或模型锁繁忙 */
+            /** @description 会话正在运行、已完成或同模型任务繁忙 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3434,7 +3443,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description 数据库模型锁所有权丢失 */
+            /** @description 模型执行所有权失效或模型数据库操作暂时不可用 */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3512,7 +3521,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description 数据库模型锁所有权丢失 */
+            /** @description 模型执行所有权失效或模型数据库操作暂时不可用 */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3711,7 +3720,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description 数据库模型锁所有权丢失 */
+            /** @description 模型执行所有权失效或模型数据库操作暂时不可用 */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3800,7 +3809,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description 数据库模型锁所有权丢失 */
+            /** @description 模型执行所有权失效或模型数据库操作暂时不可用 */
             503: {
                 headers: {
                     [name: string]: unknown;

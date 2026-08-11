@@ -1,9 +1,7 @@
 import {
   spawn,
   type ChildProcessByStdio,
-  type ChildProcessWithoutNullStreams,
 } from "node:child_process";
-import { once } from "node:events";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +21,7 @@ type GuidedConcurrencyModelType = "ma" | "es" | "weighted_avg";
 
 const BACKEND_ORIGIN =
   process.env.E2E_CONCURRENCY_BACKEND_ORIGIN ??
-  `http://127.0.0.1:${process.env.E2E_CONCURRENCY_BACKEND_PORT ?? "54108"}`;
+  `http://127.0.0.1:${process.env.E2E_CONCURRENCY_BACKEND_PORT ?? "24108"}`;
 const STUDENT_PASSWORD =
   process.env.E2E_CONCURRENCY_STUDENT_PASSWORD ??
   process.env.E2E_PARALLEL_STUDENT_PASSWORD ??
@@ -34,7 +32,7 @@ const MODEL_CONCURRENCY = parsePositiveInteger(
 );
 const MODEL_CAPACITY_REQUESTS = parsePositiveInteger(
   process.env.E2E_CONCURRENCY_MODEL_CAPACITY_REQUESTS ??
-    String(Math.min(MODEL_CONCURRENCY, 2)),
+    String(Math.min(MODEL_CONCURRENCY + 2, 100)),
   "E2E_CONCURRENCY_MODEL_CAPACITY_REQUESTS",
 );
 const MODEL_CAPACITY_HOLD_MS = parsePositiveInteger(
@@ -73,111 +71,10 @@ const TRAINING_STUDENT_USERNAME = "20246001";
 const PRODUCTION_STUDENT_USERNAME =
   process.env.E2E_CONCURRENCY_PRODUCTION_STUDENT_USERNAME ?? "20246031";
 
-const MODEL_SLOT_LOCK_SCRIPT = `
-import mysql from "mysql2/promise";
-
-const lockCount = Number(process.env.E2E_MODEL_SLOT_LOCK_COUNT ?? "0");
-const firstSlot = Number(process.env.E2E_MODEL_SLOT_LOCK_START ?? "1");
-const connectionOptions = {
-  host: process.env.DB_HOST,
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD ?? "",
-  database: process.env.DB_DATABASE,
-  charset: "utf8mb4",
-};
-
-if (!connectionOptions.host || !connectionOptions.user || !connectionOptions.database) {
-  throw new Error("Missing DB connection environment variables");
-}
-if (!Number.isInteger(lockCount) || lockCount < 0) {
-  throw new Error(\`E2E_MODEL_SLOT_LOCK_COUNT must be a non-negative integer, got: \${process.env.E2E_MODEL_SLOT_LOCK_COUNT}\`);
-}
-if (!Number.isInteger(firstSlot) || firstSlot <= 0) {
-  throw new Error(\`E2E_MODEL_SLOT_LOCK_START must be a positive integer, got: \${process.env.E2E_MODEL_SLOT_LOCK_START}\`);
-}
-
-const connection = await mysql.createConnection(connectionOptions);
-const lockNames = [];
-
-try {
-  for (let slot = firstSlot; slot < firstSlot + lockCount; slot += 1) {
-    const name = \`fangzhen-model:slot:\${slot}\`;
-    const [rows] = await connection.query("SELECT GET_LOCK(?, 0) AS acquired", [name]);
-    if (rows[0]?.acquired !== 1) {
-      throw new Error(\`Failed to acquire model slot lock: \${name}\`);
-    }
-    lockNames.push(name);
-  }
-
-  console.log("LOCKS_ACQUIRED");
-  process.stdin.resume();
-  await new Promise((resolve) => process.stdin.once("data", resolve));
-} finally {
-  for (let index = lockNames.length - 1; index >= 0; index -= 1) {
-    try {
-      await connection.query("SELECT RELEASE_LOCK(?)", [lockNames[index]]);
-    } catch {
-      // Ignore release failures during test cleanup.
-    }
-  }
-  await connection.end().catch(() => {});
-}
-`;
-
-const NAMED_ADVISORY_LOCK_SCRIPT = `
-import mysql from "mysql2/promise";
-
-const rawLockNames = process.env.E2E_ADVISORY_LOCK_NAMES;
-if (!rawLockNames) {
-  throw new Error("E2E_ADVISORY_LOCK_NAMES is required");
-}
-
-const lockNames = JSON.parse(rawLockNames);
-if (!Array.isArray(lockNames) || lockNames.length === 0 || !lockNames.every((name) => typeof name === "string" && name.length > 0)) {
-  throw new Error("E2E_ADVISORY_LOCK_NAMES must be a non-empty JSON string array");
-}
-
-const connectionOptions = {
-  host: process.env.DB_HOST,
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD ?? "",
-  database: process.env.DB_DATABASE,
-  charset: "utf8mb4",
-};
-
-if (!connectionOptions.host || !connectionOptions.user || !connectionOptions.database) {
-  throw new Error("Missing DB connection environment variables");
-}
-
-const connection = await mysql.createConnection(connectionOptions);
-const acquired = [];
-
-try {
-  for (const name of lockNames) {
-    const [rows] = await connection.query("SELECT GET_LOCK(?, 0) AS acquired", [name]);
-    if (rows[0]?.acquired !== 1) {
-      throw new Error(\`Failed to acquire advisory lock: \${name}\`);
-    }
-    acquired.push(name);
-  }
-
-  console.log("LOCKS_ACQUIRED");
-  process.stdin.resume();
-  await new Promise((resolve) => process.stdin.once("data", resolve));
-} finally {
-  for (let index = acquired.length - 1; index >= 0; index -= 1) {
-    try {
-      await connection.query("SELECT RELEASE_LOCK(?)", [acquired[index]]);
-    } catch {
-      // Ignore release failures during test cleanup.
-    }
-  }
-  await connection.end().catch(() => {});
-}
-`;
-
 interface RuntimeInfo {
   app?: string;
+  deploymentMode?: unknown;
+  coordinationScope?: unknown;
   e2eServer?: unknown;
   database?: string;
   concurrency?: {
@@ -185,8 +82,7 @@ interface RuntimeInfo {
     maxConcurrentModelJobs?: unknown;
     maxConcurrentPdfJobs?: unknown;
     dbConnectionLimit?: unknown;
-    dbLockConnections?: unknown;
-    dbQueryHeadroom?: unknown;
+    dbMinimumConnectionLimit?: unknown;
     pythonModelProcessThreads?: unknown;
     pythonTensorflowInterOpThreads?: unknown;
   };
@@ -201,7 +97,7 @@ interface RuntimeInfo {
     };
     activeLeases?: unknown;
   };
-  modelLocks?: {
+  modelExecutionLocks?: {
     active?: unknown;
   };
 }
@@ -246,7 +142,7 @@ interface ProductionPreparationSessionState {
   preparationToken?: string;
 }
 
-interface ModelSlotLockHandle {
+interface ModelCapacityHoldHandle {
   release: () => Promise<void>;
 }
 
@@ -455,7 +351,7 @@ function expectedBackendEnv() {
     MAX_CONCURRENT_PDF_JOBS: String(PDF_CONCURRENCY),
     PDF_QUEUE_TIMEOUT_MS: String(PDF_QUEUE_TIMEOUT_MS),
     PDF_GENERATION_TIMEOUT_MS: String(PDF_GENERATION_TIMEOUT_MS),
-      DB_CONNECTION_LIMIT: process.env.DB_CONNECTION_LIMIT ?? "48",
+    DB_CONNECTION_LIMIT: process.env.DB_CONNECTION_LIMIT ?? "48",
     PYTHON_MODEL_THREADS: process.env.PYTHON_MODEL_THREADS ?? "1",
     TF_NUM_INTEROP_THREADS: process.env.TF_NUM_INTEROP_THREADS ?? "1",
   };
@@ -463,6 +359,11 @@ function expectedBackendEnv() {
 
 function validateRuntimeInfo(runtimeInfo: RuntimeInfo, suite: SuiteName) {
   const expectedDatabase = assertSafeE2EDatabaseMutation();
+  ensure(
+    runtimeInfo.deploymentMode === "single_instance"
+      && runtimeInfo.coordinationScope === "process",
+    `Expected a process-coordinated single backend instance, got deploymentMode=${String(runtimeInfo.deploymentMode)} coordinationScope=${String(runtimeInfo.coordinationScope)}`,
+  );
   ensure(
     runtimeInfo.e2eServer === true,
     `${suite} concurrency suites require a backend started with E2E_SERVER=1; refusing to reuse a normal backend`,
@@ -492,8 +393,8 @@ function validateRuntimeInfo(runtimeInfo: RuntimeInfo, suite: SuiteName) {
     `Expected backend dbConnectionLimit=${DB_CONNECTION_LIMIT}, got ${String(runtimeInfo.concurrency?.dbConnectionLimit)}`,
   );
   ensure(
-    Number(runtimeInfo.concurrency?.dbLockConnections) === MODEL_CONCURRENCY * 2,
-    `Expected backend dbLockConnections=${MODEL_CONCURRENCY * 2}, got ${String(runtimeInfo.concurrency?.dbLockConnections)}`,
+    Number(runtimeInfo.concurrency?.dbMinimumConnectionLimit) <= DB_CONNECTION_LIMIT,
+    `Expected dbConnectionLimit=${DB_CONNECTION_LIMIT} to cover minimum=${String(runtimeInfo.concurrency?.dbMinimumConnectionLimit)}`,
   );
   ensure(
     Number(runtimeInfo.concurrency?.pythonModelProcessThreads) >= 1,
@@ -520,7 +421,7 @@ async function startBackend(suite: SuiteName): Promise<BackendChildProcess | nul
   }
 
   let recentLogs = "";
-  const backendPort = new URL(BACKEND_ORIGIN).port || "54108";
+  const backendPort = new URL(BACKEND_ORIGIN).port || "24108";
   const child = spawn("bun", ["run", "src/e2e-server.ts"], {
     cwd: BE_DIR,
     env: {
@@ -669,138 +570,6 @@ async function getLatestExperiment(username: string) {
   };
 }
 
-async function waitForReady(child: ChildProcessWithoutNullStreams) {
-  const readyText = "LOCKS_ACQUIRED";
-  let stdout = "";
-  let stderr = "";
-
-  child.stdout.setEncoding("utf8");
-  child.stderr.setEncoding("utf8");
-
-  return await new Promise<void>((resolve, reject) => {
-    const cleanup = () => {
-      child.stdout.off("data", onStdout);
-      child.stderr.off("data", onStderr);
-      child.off("exit", onExit);
-      child.off("error", onError);
-    };
-
-    const onStdout = (chunk: string) => {
-      stdout += chunk;
-      if (stdout.includes(readyText)) {
-        cleanup();
-        resolve();
-      }
-    };
-
-    const onStderr = (chunk: string) => {
-      stderr += chunk;
-    };
-
-    const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
-      cleanup();
-      reject(
-        new Error(
-          `Model slot lock helper exited before ready (code=${String(code)}, signal=${String(signal)}): ${stderr || stdout}`,
-        ),
-      );
-    };
-
-    const onError = (error: Error) => {
-      cleanup();
-      reject(error);
-    };
-
-    child.stdout.on("data", onStdout);
-    child.stderr.on("data", onStderr);
-    child.on("exit", onExit);
-    child.on("error", onError);
-  });
-}
-
-async function acquireModelSlots(slotCount: number, firstSlot = 1): Promise<ModelSlotLockHandle> {
-  const child = spawn("bun", ["-e", MODEL_SLOT_LOCK_SCRIPT], {
-    cwd: BE_DIR,
-    env: {
-      ...process.env,
-      E2E_MODEL_SLOT_LOCK_COUNT: String(slotCount),
-      E2E_MODEL_SLOT_LOCK_START: String(firstSlot),
-    },
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-
-  await waitForReady(child);
-
-  return {
-    release: async () => {
-      if (child.exitCode !== null) {
-        return;
-      }
-
-      child.stdin.end("\n");
-      let timeoutId: ReturnType<typeof setTimeout> | undefined;
-      const [code, signal] = await Promise.race([
-        once(child, "exit"),
-        new Promise<never>((_, reject) => {
-          timeoutId = setTimeout(() => {
-            child.kill("SIGKILL");
-            reject(new Error("Model slot lock helper did not exit in time"));
-          }, 5_000);
-        }),
-      ]);
-      if (timeoutId !== undefined) {
-        clearTimeout(timeoutId);
-      }
-      if (code !== 0) {
-        throw new Error(
-          `Model slot lock helper exited abnormally (code=${String(code)}, signal=${String(signal)})`,
-        );
-      }
-    },
-  };
-}
-
-async function acquireNamedAdvisoryLocks(lockNames: string[]): Promise<ModelSlotLockHandle> {
-  const child = spawn("bun", ["-e", NAMED_ADVISORY_LOCK_SCRIPT], {
-    cwd: BE_DIR,
-    env: {
-      ...process.env,
-      E2E_ADVISORY_LOCK_NAMES: JSON.stringify(lockNames),
-    },
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-
-  await waitForReady(child);
-
-  return {
-    release: async () => {
-      if (child.exitCode !== null) {
-        return;
-      }
-
-      child.stdin.end("\n");
-      let timeoutId: ReturnType<typeof setTimeout> | undefined;
-      const [code, signal] = await Promise.race([
-        once(child, "exit"),
-        new Promise<never>((_, reject) => {
-          timeoutId = setTimeout(() => {
-            child.kill("SIGKILL");
-            reject(new Error("Named advisory lock helper did not exit in time"));
-          }, 5_000);
-        }),
-      ]);
-      if (timeoutId !== undefined) {
-        clearTimeout(timeoutId);
-      }
-      if (code !== 0) {
-        throw new Error(
-          `Named advisory lock helper exited abnormally (code=${String(code)}, signal=${String(signal)})`,
-        );
-      }
-    },
-  };
-}
-
 async function prepareParallelScenario(scenario: "start-only" | "training-burst" | "mixed-load") {
   if (!AUTO_PREPARE) {
     return;
@@ -929,13 +698,21 @@ async function holdModelOperationLease(input: {
   username: string;
   token: string;
   experimentId: number;
+  executionExperimentId?: number;
+  holdMs?: number;
 }): Promise<RequestOutcome> {
+  const holdMs = input.holdMs ?? MODEL_CAPACITY_HOLD_MS;
   const response = await requestJson({
     pathname: "/api/v1/e2e/model-lease/hold",
     method: "POST",
     token: input.token,
-    body: { hold_ms: MODEL_CAPACITY_HOLD_MS },
-    timeoutMs: MODEL_CAPACITY_HOLD_MS + 30_000,
+    body: {
+      hold_ms: holdMs,
+      ...(input.executionExperimentId === undefined
+        ? {}
+        : { experiment_id: input.executionExperimentId }),
+    },
+    timeoutMs: holdMs + 30_000,
   });
 
   return {
@@ -945,6 +722,85 @@ async function holdModelOperationLease(input: {
     outcome: classifyHttpOutcome(response.status, response.ok),
     elapsedMs: response.elapsedMs,
     payload: response.payload,
+  };
+}
+
+async function waitForModelRuntime(
+  predicate: (runtime: RuntimeInfo) => boolean,
+  description: string,
+): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    const runtime = await fetchRuntimeInfo();
+    if (runtime && predicate(runtime)) return;
+    await Bun.sleep(50);
+  }
+  throw new Error(`Timed out waiting for ${description}`);
+}
+
+function ensureSuccessfulHolds(outcomes: RequestOutcome[], description: string) {
+  const failed = outcomes.filter((outcome) => outcome.outcome !== "success");
+  ensure(failed.length === 0, `${description} failed: ${JSON.stringify(failed)}`);
+}
+
+async function acquireModelCapacity(
+  holdMs: number = MODEL_CAPACITY_HOLD_MS,
+): Promise<ModelCapacityHoldHandle> {
+  const firstUsername = 20_246_101 - MODEL_CONCURRENCY;
+  const sessions = await Promise.all(
+    Array.from({ length: MODEL_CONCURRENCY }, async (_, index) => {
+      const username = String(firstUsername + index);
+      return {
+        username,
+        token: await loginStudent(username),
+        experimentId: Number(username),
+      };
+    }),
+  );
+  const pendingHolds = sessions.map((session) =>
+    holdModelOperationLease({ ...session, holdMs }));
+
+  try {
+    await waitForModelRuntime(
+      (runtime) => Number(runtime.modelOperations?.admission?.active) === MODEL_CONCURRENCY,
+      `${MODEL_CONCURRENCY} process-local model permits`,
+    );
+  } catch (error) {
+    ensureSuccessfulHolds(await Promise.all(pendingHolds), "capacity setup");
+    throw error;
+  }
+
+  return {
+    release: async () => {
+      ensureSuccessfulHolds(await Promise.all(pendingHolds), "capacity hold");
+    },
+  };
+}
+
+async function acquireModelExecutionHold(input: {
+  username: string;
+  token: string;
+  experimentId: number;
+}): Promise<ModelCapacityHoldHandle> {
+  const pendingHold = holdModelOperationLease({
+    ...input,
+    executionExperimentId: input.experimentId,
+  });
+
+  try {
+    await waitForModelRuntime(
+      (runtime) => Number(runtime.modelExecutionLocks?.active) >= 1,
+      "process-local model execution mutex",
+    );
+  } catch (error) {
+    ensureSuccessfulHolds([await pendingHold], "execution hold setup");
+    throw error;
+  }
+
+  return {
+    release: async () => {
+      ensureSuccessfulHolds([await pendingHold], "execution hold");
+    },
   };
 }
 
@@ -1251,8 +1107,8 @@ async function runModelCapacityTest() {
     `Model admission did not drain after capacity test: ${JSON.stringify(finalRuntimeInfo.modelOperations)}`,
   );
   ensure(
-    Number(finalRuntimeInfo.modelLocks?.active) === 0,
-    `Model advisory locks did not drain after capacity test: ${JSON.stringify(finalRuntimeInfo.modelLocks)}`,
+    Number(finalRuntimeInfo.modelExecutionLocks?.active) === 0,
+    `Model execution mutexes did not drain after capacity test: ${JSON.stringify(finalRuntimeInfo.modelExecutionLocks)}`,
   );
 
   return {
@@ -1267,18 +1123,18 @@ async function runModelCapacityTest() {
   };
 }
 
-async function runTrainingSlotSaturationTest() {
+async function runTrainingCapacitySaturationTest() {
   await prepareParallelScenario("training-burst");
   const session = await getLatestExperiment(TRAINING_STUDENT_USERNAME);
-  const locks = await acquireModelSlots(MODEL_CONCURRENCY);
+  const locks = await acquireModelCapacity();
 
   try {
     const outcome = await submitMovingAverageTraining(session);
-    logOutcome("training-slot-saturation", outcome);
-    ensure(outcome.outcome === "busy429", `Expected training slot saturation to return 429, got ${outcome.httpStatus}`);
+    logOutcome("training-capacity-saturation", outcome);
+    ensure(outcome.outcome === "busy429", `Expected training capacity saturation to return 429, got ${outcome.httpStatus}`);
 
     return {
-      name: "training-slot-saturation",
+      name: "training-capacity-saturation",
       counts: summarizeOutcomes([outcome]),
       outcomes: [outcome],
     };
@@ -1288,10 +1144,13 @@ async function runTrainingSlotSaturationTest() {
 }
 
 async function runExecutionLockConflictTest() {
+  ensure(
+    MODEL_CONCURRENCY >= 2,
+    "Execution-mutex conflict coverage requires E2E_CONCURRENCY_MODEL_JOBS >= 2 so admission does not reject first",
+  );
   await prepareParallelScenario("training-burst");
   const session = await getLatestExperiment(TRAINING_STUDENT_USERNAME);
-  const lockName = `fangzhen-model:exp:${session.experimentId}:ma`;
-  const locks = await acquireNamedAdvisoryLocks([lockName]);
+  const locks = await acquireModelExecutionHold(session);
 
   try {
     const outcome = await submitMovingAverageTraining(session);
@@ -1308,22 +1167,22 @@ async function runExecutionLockConflictTest() {
   }
 }
 
-async function runProductionPrepareModelSlotSaturationTest() {
+async function runProductionPrepareCapacitySaturationTest() {
   await prepareParallelScenario("mixed-load");
   const session = await getLatestExperiment(PRODUCTION_STUDENT_USERNAME);
   await ensureMovingAverageTrainingRun(session);
-  const locks = await acquireModelSlots(MODEL_CONCURRENCY);
+  const locks = await acquireModelCapacity();
 
   try {
     const outcome = await prepareProductionModel(session);
-    logOutcome("production-prepare-model-slot-saturation", outcome);
+    logOutcome("production-prepare-capacity-saturation", outcome);
     ensure(
       outcome.outcome === "busy429",
-      `Expected production prepare to return 429 when global model slots are saturated, got ${outcome.httpStatus}`,
+      `Expected production prepare to return 429 when process model capacity is saturated, got ${outcome.httpStatus}`,
     );
 
     return {
-      name: "production-prepare-model-slot-saturation",
+      name: "production-prepare-capacity-saturation",
       counts: summarizeOutcomes([outcome]),
       outcomes: [outcome],
     };
@@ -1332,15 +1191,15 @@ async function runProductionPrepareModelSlotSaturationTest() {
   }
 }
 
-async function runPredictionSlotSaturationTest() {
+async function runPredictionCapacitySaturationTest() {
   await prepareParallelScenario("mixed-load");
   const session = await getLatestExperiment(PRODUCTION_STUDENT_USERNAME);
   await ensureMovingAverageTrainingRun(session);
   const preparation = await prepareProductionModel(session);
-  logOutcome("prediction-slot-saturation-prepare", preparation);
+  logOutcome("prediction-capacity-saturation-prepare", preparation);
   ensure(
     preparation.outcome === "success",
-    `Expected prediction preparation to succeed before saturating slots, got ${preparation.httpStatus}`,
+    `Expected prediction preparation to succeed before saturating capacity, got ${preparation.httpStatus}`,
   );
   const preparationPayload = unwrapDataEnvelope<unknown>(preparation.payload);
   ensure(
@@ -1350,18 +1209,18 @@ async function runPredictionSlotSaturationTest() {
     `Prediction preparation did not return a token: ${JSON.stringify(preparation.payload)}`,
   );
   const preparationToken = preparationPayload.results.preparation_token;
-  const locks = await acquireModelSlots(MODEL_CONCURRENCY);
+  const locks = await acquireModelCapacity();
 
   try {
     const outcome = await predictWithProductionModel({
       ...session,
       preparationToken,
     });
-    logOutcome("prediction-slot-saturation", outcome);
-    ensure(outcome.outcome === "busy429", `Expected prediction slot saturation to return 429, got ${outcome.httpStatus}`);
+    logOutcome("prediction-capacity-saturation", outcome);
+    ensure(outcome.outcome === "busy429", `Expected prediction capacity saturation to return 429, got ${outcome.httpStatus}`);
 
     return {
-      name: "prediction-slot-saturation",
+      name: "prediction-capacity-saturation",
       counts: summarizeOutcomes([outcome]),
       outcomes: [outcome],
     };
@@ -1380,14 +1239,18 @@ async function runReusableBaseArtifactAdmissionTest() {
     initialPreparation.outcome === "success",
     `Expected initial base production preparation to succeed, got ${initialPreparation.httpStatus}`,
   );
-  const locks = await acquireModelSlots(MODEL_CONCURRENCY);
-
+  const capacityHolds = await acquireModelCapacity(10_000);
   try {
     const outcome = await prepareProductionModel(session);
     logOutcome("base-reusable-completed-session", outcome);
     ensure(
       outcome.outcome === "success",
-      `Expected a completed reusable production session to avoid new model work, got ${outcome.httpStatus}`,
+      `Expected completed-session metadata reuse to avoid new model work, got ${outcome.httpStatus}`,
+    );
+    const runtimeWhileReused = await fetchRuntimeInfo();
+    ensure(
+      Number(runtimeWhileReused?.modelOperations?.admission?.active) === MODEL_CONCURRENCY,
+      "Completed-session reuse finished only after the capacity holds expired",
     );
 
     return {
@@ -1396,26 +1259,26 @@ async function runReusableBaseArtifactAdmissionTest() {
       outcomes: [outcome],
     };
   } finally {
-    await locks.release();
+    await capacityHolds.release();
   }
 }
 
-async function runReusableEnsembleStillBehindSlotTest() {
+async function runReusableEnsembleStillBehindCapacityTest() {
   await prepareParallelScenario("mixed-load");
   const session = await getLatestExperiment(PRODUCTION_STUDENT_USERNAME);
   await ensureWeightedAverageTrainingRun(session);
-  const locks = await acquireModelSlots(MODEL_CONCURRENCY);
+  const locks = await acquireModelCapacity();
 
   try {
     const outcome = await prepareProductionModel({
       ...session,
       modelType: "weighted_avg",
     });
-    logOutcome("ensemble-reusable-artifact-still-behind-slot", outcome);
-    ensure(outcome.outcome === "busy429", `Expected ensemble production prepare to remain behind model slots, got ${outcome.httpStatus}`);
+    logOutcome("ensemble-reusable-artifact-behind-capacity", outcome);
+    ensure(outcome.outcome === "busy429", `Expected ensemble production prepare to remain behind model capacity, got ${outcome.httpStatus}`);
 
     return {
-      name: "ensemble-reusable-artifact-still-behind-slot",
+      name: "ensemble-reusable-artifact-behind-capacity",
       counts: summarizeOutcomes([outcome]),
       outcomes: [outcome],
     };
@@ -1493,17 +1356,17 @@ Usage:
   bun run test:e2e:concurrency:model
   bun run test:e2e:concurrency:pdf
 
-This API-level suite starts a controlled backend by default:
+This API-level suite starts exactly one process-coordinated backend by default:
   E2E_CONCURRENCY_MODEL_JOBS=2
   E2E_CONCURRENCY_PDF_JOBS=1
   E2E_CONCURRENCY_PDF_QUEUE_TIMEOUT_MS=1
-  E2E_CONCURRENCY_BACKEND_PORT=54108
+  E2E_CONCURRENCY_BACKEND_PORT=24108
 
 Every mode writes test data and may rebuild fixtures. It requires:
   E2E_ALLOW_DB_RESET=1
   DB_DATABASE=fz_e2e_unique_id (or another allowed disposable test name)
 
-The controlled limits keep the suite deterministic on both local 6-core/12-thread
+The controlled limits keep the suite deterministic on both local development
 machines and larger 64-core servers.
 
 For 64-core server pressure runs, set:
@@ -1513,7 +1376,7 @@ For 64-core server pressure runs, set:
   E2E_CONCURRENCY_PDF_JOBS=12
   E2E_CONCURRENCY_PDF_STUDENTS=50
   E2E_CONCURRENCY_EXPECT_PDF_503=0
-  DB_CONNECTION_LIMIT=140
+  DB_CONNECTION_LIMIT=64
 `);
     return;
   }
@@ -1540,12 +1403,12 @@ For 64-core server pressure runs, set:
       results.push(await runModelCapacityTest());
     }
     if (suite === "all" || suite === "model") {
-      results.push(await runTrainingSlotSaturationTest());
+      results.push(await runTrainingCapacitySaturationTest());
       results.push(await runExecutionLockConflictTest());
-      results.push(await runProductionPrepareModelSlotSaturationTest());
-      results.push(await runPredictionSlotSaturationTest());
+      results.push(await runProductionPrepareCapacitySaturationTest());
+      results.push(await runPredictionCapacitySaturationTest());
       results.push(await runReusableBaseArtifactAdmissionTest());
-      results.push(await runReusableEnsembleStillBehindSlotTest());
+      results.push(await runReusableEnsembleStillBehindCapacityTest());
     }
     if (suite === "all" || suite === "pdf") {
       results.push(await runPdfQueueTest());

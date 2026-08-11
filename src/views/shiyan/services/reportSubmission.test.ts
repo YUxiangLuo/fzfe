@@ -110,6 +110,19 @@ describe("reportSubmission", () => {
     });
   });
 
+  it("maps bounded PDF generation 504 errors to a retryable timeout message", async () => {
+    const { submitExperimentReport } = await loadReportSubmission();
+
+    apiPost.mockRejectedValueOnce(createApiError(504, "PDF 生成超时，请稍后重试"));
+
+    await expect(submitExperimentReport(17, "# report")).rejects.toMatchObject({
+      name: "ReportSubmissionError",
+      status: 504,
+      kind: "generation_timeout",
+      message: expect.stringContaining("PDF 生成超时"),
+    });
+  });
+
   it("falls back to the backend detail for non-503 errors", async () => {
     const { submitExperimentReport } = await loadReportSubmission();
 
