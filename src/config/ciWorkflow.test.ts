@@ -31,12 +31,35 @@ describe("frontend CI backend revision selection", () => {
     expect(verifyJob).toContain("run: bun run e2e:gen");
     expect(verifyJob).toContain("API_BACKEND_DIR: ../fzbe");
     expect(verifyJob).toContain("run: bun run api:check");
+    expect(verifyJob).toContain("TIMEOUT_BACKEND_DIR: ../fzbe");
+    expect(verifyJob).toContain("run: bun run timeout:check");
     expect(verifyJob!.indexOf("Generate E2E fixtures")).toBeLessThan(
       verifyJob!.indexOf("Validate generated API contract"),
     );
     expect(verifyJob!.indexOf("Validate generated API contract")).toBeLessThan(
+      verifyJob!.indexOf("Validate generated model HTTP timeout contract"),
+    );
+    expect(verifyJob!.indexOf("Validate generated model HTTP timeout contract")).toBeLessThan(
       verifyJob!.indexOf("- name: Typecheck"),
     );
+  });
+
+  test("checks timeout outputs in browser jobs including scheduled full runs", async () => {
+    const workflow = await readFile(CI_WORKFLOW, "utf8");
+    const browserSmokeJob = workflow
+      .split("\n  browser-smoke:", 2)[1]
+      ?.split("\n  browser-full:", 1)[0];
+    const browserFullJob = workflow.split("\n  browser-full:", 2)[1];
+
+    for (const browserJob of [browserSmokeJob, browserFullJob]) {
+      expect(browserJob).toBeDefined();
+      expect(browserJob).toContain("TIMEOUT_BACKEND_DIR: ../fzbe");
+      expect(browserJob).toContain("run: bun run timeout:check");
+      expect(browserJob!.indexOf("Install frontend dependencies")).toBeLessThan(
+        browserJob!.indexOf("Validate generated model HTTP timeout contract"),
+      );
+    }
+    expect(browserFullJob).toContain("github.event_name == 'schedule'");
   });
 
   test("keeps manual selection explicit and automatic selection branch-aware", async () => {

@@ -214,6 +214,7 @@ echo "===========PREPARE FRONTEND RELEASE============"
   bun install --frozen-lockfile
   E2E_BACKEND_DIR="$backend_dir" bun run e2e:gen
   API_BACKEND_DIR="$backend_dir" bun run api:check
+  TIMEOUT_BACKEND_DIR="$backend_dir" bun run timeout:check
   ./actions.sh
   bun audit
   bun run test:check

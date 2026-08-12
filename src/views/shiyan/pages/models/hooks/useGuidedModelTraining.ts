@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { MODEL_HTTP_TIMEOUT_CONTRACT } from '@/generated/model-http-timeouts';
 import {
   createGuidedTrainingSession,
   discardGuidedTrainingSession,
@@ -131,7 +132,13 @@ const isGuidedTrainingStillRunning = (guidedError: unknown): boolean => {
     || detail?.includes('当前训练步骤仍在执行') === true;
 };
 
-export const GUIDED_SESSION_RESUME_BUDGET_MS = 690_000;
+export const GUIDED_SESSION_RESUME_BUDGET_MS =
+  MODEL_HTTP_TIMEOUT_CONTRACT.model.browserRequestTimeoutMs;
+export const GUIDED_SESSION_RESUME_BUDGET_SECONDS = Math.ceil(
+  GUIDED_SESSION_RESUME_BUDGET_MS / 1000,
+);
+const GUIDED_SESSION_RESUME_TIMEOUT_MESSAGE =
+  `等待现有训练任务结束已超过 ${GUIDED_SESSION_RESUME_BUDGET_SECONDS} 秒，请确认任务状态后重试。`;
 export const GUIDED_SESSION_RESUME_INITIAL_DELAY_MS = 750;
 export const GUIDED_SESSION_RESUME_MAX_DELAY_MS = 5_000;
 
@@ -349,7 +356,7 @@ export function useGuidedModelTraining<TFinalResult>({
           const remainingMs = GUIDED_SESSION_RESUME_BUDGET_MS - elapsedMs;
           if (remainingMs <= 0) {
             recordFailure(
-              new Error('等待现有训练任务结束已超过 690 秒，请确认任务状态后重试。'),
+              new Error(GUIDED_SESSION_RESUME_TIMEOUT_MESSAGE),
               '恢复分阶段训练会话超时',
             );
             return;
@@ -368,7 +375,7 @@ export function useGuidedModelTraining<TFinalResult>({
       }
       if (resumeBudgetExpired) {
         recordFailure(
-          new Error('等待现有训练任务结束已超过 690 秒，请确认任务状态后重试。'),
+          new Error(GUIDED_SESSION_RESUME_TIMEOUT_MESSAGE),
           '恢复分阶段训练会话超时',
         );
         return;

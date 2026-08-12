@@ -2,6 +2,7 @@
 
 import { resolve } from "path";
 import { afterEach, describe, expect, it, mock } from "bun:test";
+import { MODEL_HTTP_TIMEOUT_CONTRACT } from "../../../generated/model-http-timeouts";
 import { SESSION_TOKEN_KEY } from "../../../utils/session";
 
 mock.restore();
@@ -87,6 +88,24 @@ describe("apiClient timeout handling", () => {
         forecast_steps: 6,
       }),
     ).resolves.toEqual({ predictions: [] });
+    expect(setTimeoutMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the generated ADF browser timeout", async () => {
+    const apiClient = await loadApiClient();
+    const setTimeoutMock = mock((_handler: TimerHandler, timeout?: number) => {
+      expect(timeout).toBe(MODEL_HTTP_TIMEOUT_CONTRACT.adf.browserRequestTimeoutMs);
+      return 1 as unknown as ReturnType<typeof setTimeout>;
+    });
+    globalThis.setTimeout = setTimeoutMock as unknown as typeof setTimeout;
+    globalThis.fetch = mock(async () => new Response(JSON.stringify({ data: { statistic: -4 } }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    })) as unknown as typeof fetch;
+
+    await expect(apiClient.post("/tools/adf", { series: [1, 2, 3] })).resolves.toEqual({
+      statistic: -4,
+    });
     expect(setTimeoutMock).toHaveBeenCalledTimes(1);
   });
 

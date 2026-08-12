@@ -149,6 +149,11 @@ jobs:
           API_BACKEND_DIR: ../fzbe
         run: bun run api:check
 
+      - name: Validate generated model HTTP timeout contract
+        env:
+          TIMEOUT_BACKEND_DIR: ../fzbe
+        run: bun run timeout:check
+
       - name: Typecheck
         run: bun run typecheck
 
@@ -233,6 +238,12 @@ jobs:
       - name: Install frontend dependencies
         working-directory: fzfe
         run: bun install --frozen-lockfile
+
+      - name: Validate generated model HTTP timeout contract
+        working-directory: fzfe
+        env:
+          TIMEOUT_BACKEND_DIR: ../fzbe
+        run: bun run timeout:check
 
       - name: Install backend dependencies
         working-directory: fzbe
@@ -340,6 +351,12 @@ jobs:
       - name: Install frontend dependencies
         working-directory: fzfe
         run: bun install --frozen-lockfile
+
+      - name: Validate generated model HTTP timeout contract
+        working-directory: fzfe
+        env:
+          TIMEOUT_BACKEND_DIR: ../fzbe
+        run: bun run timeout:check
 
       - name: Install backend dependencies
         working-directory: fzbe

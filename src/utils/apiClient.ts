@@ -1,3 +1,4 @@
+import { MODEL_HTTP_TIMEOUT_CONTRACT } from "../generated/model-http-timeouts";
 import {
   clearSessionAndRedirect,
   getStoredToken,
@@ -14,13 +15,12 @@ export interface ApiRequestOptions extends RequestInit {
 }
 
 export const MODEL_API_TIMEOUTS = {
-  METADATA: 30_000,
-  // Backend operation <=660s, nginx=675s, browser=690s. Keep these synchronized
-  // with backend MODEL_HTTP_TIMEOUT_BUDGETS and the production nginx config.
-  EXECUTION: 690_000,
+  METADATA: MODEL_HTTP_TIMEOUT_CONTRACT.model.metadataBrowserRequestTimeoutMs,
+  EXECUTION: MODEL_HTTP_TIMEOUT_CONTRACT.model.browserRequestTimeoutMs,
   // Prediction has the same per-call backend deadline even though its Python
   // process normally uses the shorter configured prediction timeout.
-  PREDICTION: 690_000,
+  PREDICTION: MODEL_HTTP_TIMEOUT_CONTRACT.model.browserRequestTimeoutMs,
+  ADF: MODEL_HTTP_TIMEOUT_CONTRACT.adf.browserRequestTimeoutMs,
 } as const;
 
 export class ApiTimeoutError extends Error {
@@ -67,8 +67,8 @@ const getTimeoutForEndpoint = (endpoint: string): number | undefined => {
       /\/production-preparation\/sessions$/.test(lowerEndpoint)
       || /\/production-preparation\/sessions\/[^/]+\/steps\/[^/]+\/run$/.test(lowerEndpoint)
       // Guided session creation loads/serializes the full dataset and shares the
-      // same 660s backend deadline as a training step; keep it off the 30s
-      // metadata budget even if a caller forgets to pass an explicit timeout.
+      // same long backend deadline as a training step; keep it off the shorter
+      // generated metadata budget even if a caller forgets an explicit timeout.
       || /\/guided-training\/sessions$/.test(lowerEndpoint)
       || /\/guided-training\/sessions\/[^/]+\/steps\/[^/]+\/run$/.test(lowerEndpoint)
     ) {
@@ -82,7 +82,7 @@ const getTimeoutForEndpoint = (endpoint: string): number | undefined => {
 
   // ADF检验会拉起 Python 进程，真实数据集下可能超过默认 CRUD 超时
   if (lowerEndpoint.includes('/tools/adf')) {
-    return 120000;
+    return MODEL_API_TIMEOUTS.ADF;
   }
 
   // 模型预测 - 后端 60 秒预算外保留网络与响应解析余量

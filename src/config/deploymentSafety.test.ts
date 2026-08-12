@@ -42,6 +42,7 @@ describe("frontend deployment safety", () => {
     expect(updateScript).toContain("git worktree add --detach");
     expect(updateScript).toContain("bun install --frozen-lockfile");
     expect(updateScript).toContain('API_BACKEND_DIR="$backend_dir" bun run api:check');
+    expect(updateScript).toContain('TIMEOUT_BACKEND_DIR="$backend_dir" bun run timeout:check');
     expect(updateScript).toContain("bun audit");
     expect(updateScript).toContain("bun run test:check");
     expect(updateScript).toContain("bunx vite build");
@@ -70,6 +71,8 @@ describe("frontend deployment safety", () => {
     expect(nginxConfig).toContain("expires 1y;");
     expect(nginxConfig).toContain("gzip on;");
     expect(nginxConfig).toContain("gzip_vary on;");
+    expect(nginxConfig).toContain("# timeout-contract:model-nginx-read");
+    expect(nginxConfig).toContain("# timeout-contract:adf-nginx-read");
     expect(nginxConfig).toContain("text/javascript");
     expect(nginxConfig).toContain("application/javascript");
     expect(nginxConfig).toContain("image/svg+xml");
