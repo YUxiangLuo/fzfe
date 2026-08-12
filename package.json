@@ -9,6 +9,8 @@
     "build": "bun run typecheck && bunx vite build",
     "api:generate": "bun run scripts/generate-api-types.ts",
     "api:check": "bun run scripts/generate-api-types.ts --check",
+    "timeout:generate": "bun run scripts/generate-model-http-timeouts.ts",
+    "timeout:check": "bun run scripts/generate-model-http-timeouts.ts --check",
     "test": "bun run test:check",
     "test:check": "bun run typecheck && bun run test:list && bun run test:unit",
     "test:list": "bun run tests/inventory.ts",

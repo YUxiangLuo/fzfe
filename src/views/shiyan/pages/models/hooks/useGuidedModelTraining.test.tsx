@@ -6,7 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, jest, mock } from 'bun:tes
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import type { RenderResult } from '@testing-library/react';
 import React from 'react';
+import { MODEL_HTTP_TIMEOUT_CONTRACT } from '@/generated/model-http-timeouts';
 import type { GuidedTrainingSession } from '../../../services/guidedTraining';
+
+const RESUME_BUDGET_MS = MODEL_HTTP_TIMEOUT_CONTRACT.model.browserRequestTimeoutMs;
+const RESUME_BUDGET_SECONDS = Math.ceil(RESUME_BUDGET_MS / 1000);
 
 mock.restore();
 
@@ -237,7 +241,7 @@ describe('useGuidedModelTraining', () => {
       getGuidedSessionResumeDelay(3),
       getGuidedSessionResumeDelay(20),
     ]).toEqual([750, 1_500, 3_000, 5_000, 5_000]);
-    expect(GUIDED_SESSION_RESUME_BUDGET_MS).toBe(690_000);
+    expect(GUIDED_SESSION_RESUME_BUDGET_MS).toBe(RESUME_BUDGET_MS);
   });
 
   it('reruns the failed guided step when retry is clicked', async () => {
@@ -428,7 +432,7 @@ describe('useGuidedModelTraining', () => {
     });
 
     for (let attempt = 0; attempt < 180; attempt += 1) {
-      if (view.getByTestId('error').textContent?.includes('690 秒')) break;
+      if (view.getByTestId('error').textContent?.includes(`${RESUME_BUDGET_SECONDS} 秒`)) break;
       await act(async () => {
         virtualClock!.advanceToNextTimer();
         await Promise.resolve();
@@ -436,7 +440,7 @@ describe('useGuidedModelTraining', () => {
       });
     }
 
-    expect(view.getByTestId('error').textContent).toContain('690 秒');
+    expect(view.getByTestId('error').textContent).toContain(`${RESUME_BUDGET_SECONDS} 秒`);
     expect(view.getByTestId('loading').textContent).toBe('false');
     expect(createGuidedTrainingSession.mock.calls.length).toBeGreaterThan(100);
     expect(setTrainingLock.mock.calls.at(-1)).toEqual([false, null]);
@@ -465,13 +469,13 @@ describe('useGuidedModelTraining', () => {
     expect(requestSignal).toBeDefined();
 
     await act(async () => {
-      virtualClock!.advanceBy(690_000);
+      virtualClock!.advanceBy(RESUME_BUDGET_MS);
       await Promise.resolve();
       await Promise.resolve();
     });
 
     expect(requestSignal?.aborted).toBe(true);
-    expect(view.getByTestId('error').textContent).toContain('690 秒');
+    expect(view.getByTestId('error').textContent).toContain(`${RESUME_BUDGET_SECONDS} 秒`);
     expect(view.getByTestId('loading').textContent).toBe('false');
     expect(setTrainingLock.mock.calls.at(-1)).toEqual([false, null]);
   });

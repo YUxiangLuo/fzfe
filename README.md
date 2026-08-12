@@ -15,6 +15,8 @@ bun run dev
 bun run typecheck
 bun run test:check
 bun run build
+# 有匹配的后端检出时，校验生成的跨仓超时契约：
+TIMEOUT_BACKEND_DIR=../fzbe bun run timeout:check
 ```
 
 ## 平台支持：仅桌面端

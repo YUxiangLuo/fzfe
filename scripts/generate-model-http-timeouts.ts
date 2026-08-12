@@ -1,0 +1,327 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+const ROOT = path.resolve(import.meta.dir, "..");
+const GENERATED_TS_PATH = path.resolve(ROOT, "src/generated/model-http-timeouts.ts");
+const NGINX_PATH = path.resolve(ROOT, "nginx-fangzhen");
+const CONTRACT_RELATIVE_PATH = "contracts/model-http-timeouts.json";
+const CHECK_FLAG = "--check";
+
+export interface TimeoutContract {
+  schemaVersion: 1;
+  policyVersion: 1;
+  model: {
+    executionHardCapMs: number;
+    orchestrationHardCapMs: number;
+    operationDeadlineHardCapMs: number;
+    processTerminationGraceDefaultMs: number;
+    responseReserveMs: number;
+    nginxReadTimeoutMs: number;
+    browserRequestTimeoutMs: number;
+    metadataBrowserRequestTimeoutMs: number;
+  };
+  adf: {
+    executionTimeoutMs: number;
+    nginxReadTimeoutMs: number;
+    browserRequestTimeoutMs: number;
+  };
+}
+
+const MODEL_KEYS = [
+  "executionHardCapMs",
+  "orchestrationHardCapMs",
+  "operationDeadlineHardCapMs",
+  "processTerminationGraceDefaultMs",
+  "responseReserveMs",
+  "nginxReadTimeoutMs",
+  "browserRequestTimeoutMs",
+  "metadataBrowserRequestTimeoutMs",
+] as const;
+const ADF_KEYS = [
+  "executionTimeoutMs",
+  "nginxReadTimeoutMs",
+  "browserRequestTimeoutMs",
+] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function assertExactKeys(
+  value: Record<string, unknown>,
+  expectedKeys: readonly string[],
+  pathLabel: string,
+): void {
+  const actualKeys = Object.keys(value).sort();
+  const expected = [...expectedKeys].sort();
+  if (actualKeys.length !== expected.length || actualKeys.some((key, index) => key !== expected[index])) {
+    throw new Error(
+      `Invalid model HTTP timeout contract: ${pathLabel} keys must be exactly ${expected.join(", ")}`,
+    );
+  }
+}
+
+function positiveSafeInteger(value: unknown, pathLabel: string): number {
+  if (!Number.isSafeInteger(value) || Number(value) <= 0) {
+    throw new Error(
+      `Invalid model HTTP timeout contract: ${pathLabel} must be a positive safe integer`,
+    );
+  }
+  return Number(value);
+}
+
+export function parseTimeoutContract(value: unknown): TimeoutContract {
+  if (!isRecord(value)) {
+    throw new Error("Invalid model HTTP timeout contract: root must be an object");
+  }
+  assertExactKeys(value, ["schemaVersion", "policyVersion", "model", "adf"], "root");
+  if (value.schemaVersion !== 1) {
+    throw new Error("Invalid model HTTP timeout contract: schemaVersion must be 1");
+  }
+  if (value.policyVersion !== 1) {
+    throw new Error("Invalid model HTTP timeout contract: policyVersion must be 1");
+  }
+  if (!isRecord(value.model) || !isRecord(value.adf)) {
+    throw new Error("Invalid model HTTP timeout contract: model and adf must be objects");
+  }
+  const modelRecord = value.model;
+  const adfRecord = value.adf;
+  assertExactKeys(modelRecord, MODEL_KEYS, "model");
+  assertExactKeys(adfRecord, ADF_KEYS, "adf");
+
+  const model = Object.fromEntries(MODEL_KEYS.map((key) => [
+    key,
+    positiveSafeInteger(modelRecord[key], `model.${key}`),
+  ])) as unknown as TimeoutContract["model"];
+  const adf = Object.fromEntries(ADF_KEYS.map((key) => [
+    key,
+    positiveSafeInteger(adfRecord[key], `adf.${key}`),
+  ])) as unknown as TimeoutContract["adf"];
+
+  if (model.executionHardCapMs > model.orchestrationHardCapMs) {
+    throw new Error("Invalid model HTTP timeout contract: model.executionHardCapMs must be <= model.orchestrationHardCapMs");
+  }
+  if (model.orchestrationHardCapMs > model.operationDeadlineHardCapMs) {
+    throw new Error("Invalid model HTTP timeout contract: model.orchestrationHardCapMs must be <= model.operationDeadlineHardCapMs");
+  }
+  const cleanupMs = model.processTerminationGraceDefaultMs + model.responseReserveMs;
+  if (model.operationDeadlineHardCapMs + cleanupMs > model.nginxReadTimeoutMs) {
+    throw new Error("Invalid model HTTP timeout contract: model nginx budget cannot contain operation and cleanup");
+  }
+  if (model.nginxReadTimeoutMs >= model.browserRequestTimeoutMs) {
+    throw new Error("Invalid model HTTP timeout contract: model browser budget must exceed nginx");
+  }
+  if (model.metadataBrowserRequestTimeoutMs >= model.browserRequestTimeoutMs) {
+    throw new Error("Invalid model HTTP timeout contract: model metadata browser budget must be below execution budget");
+  }
+  if (adf.executionTimeoutMs + cleanupMs > adf.nginxReadTimeoutMs) {
+    throw new Error("Invalid model HTTP timeout contract: ADF nginx budget cannot contain execution and cleanup");
+  }
+  if (adf.nginxReadTimeoutMs >= adf.browserRequestTimeoutMs) {
+    throw new Error("Invalid model HTTP timeout contract: ADF browser budget must exceed nginx");
+  }
+
+  return { schemaVersion: 1, policyVersion: 1, model, adf };
+}
+
+function renderTypeScript(contract: TimeoutContract): string {
+  return `// Generated by scripts/generate-model-http-timeouts.ts from fzbe/${CONTRACT_RELATIVE_PATH}.\n`
+    + "// Do not edit manually. Run `bun run timeout:generate` with the matching backend checkout.\n"
+    + `export const MODEL_HTTP_TIMEOUT_CONTRACT = ${JSON.stringify(contract, null, 2)} as const;\n`;
+}
+
+function millisecondsToExactSeconds(milliseconds: number, fieldName: string): number {
+  if (milliseconds % 1000 !== 0) {
+    throw new Error(
+      `Invalid model HTTP timeout contract: ${fieldName} must convert to whole nginx seconds`,
+    );
+  }
+  return milliseconds / 1000;
+}
+
+interface NginxLocationBlock {
+  start: number;
+  end: number;
+  source: string;
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function countOccurrences(source: string, value: string): number {
+  return source.split(value).length - 1;
+}
+
+function findExactLocationBlock(
+  nginxSource: string,
+  locationDirective: string,
+): NginxLocationBlock {
+  const locationPattern = new RegExp(
+    `^[\\t ]*${escapeRegex(locationDirective)}[\\t ]*\\{[\\t ]*$`,
+    "gm",
+  );
+  const matches = [...nginxSource.matchAll(locationPattern)];
+  if (matches.length !== 1 || matches[0]?.index === undefined) {
+    throw new Error(`Expected exactly one nginx location: ${locationDirective}`);
+  }
+
+  const start = matches[0].index;
+  const openingBrace = nginxSource.indexOf("{", start);
+  let depth = 0;
+  let quoted: "'" | '"' | null = null;
+  let escaped = false;
+  let comment = false;
+
+  for (let index = openingBrace; index < nginxSource.length; index += 1) {
+    const character = nginxSource[index];
+    if (comment) {
+      if (character === "\n") comment = false;
+      continue;
+    }
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (quoted) {
+      if (character === "\\") escaped = true;
+      else if (character === quoted) quoted = null;
+      continue;
+    }
+    if (character === "#") {
+      comment = true;
+      continue;
+    }
+    if (character === "'" || character === '"') {
+      quoted = character;
+      continue;
+    }
+    if (character === "{") depth += 1;
+    if (character !== "}") continue;
+    depth -= 1;
+    if (depth === 0) {
+      const end = index + 1;
+      return { start, end, source: nginxSource.slice(start, end) };
+    }
+  }
+
+  throw new Error(`Unclosed nginx location: ${locationDirective}`);
+}
+
+function replaceMarkedProxyReadTimeout(
+  nginxSource: string,
+  locationDirective: string,
+  marker: string,
+  timeoutSeconds: number,
+): string {
+  if (countOccurrences(nginxSource, marker) !== 1) {
+    throw new Error(`Expected exactly one global nginx marker: ${marker}`);
+  }
+
+  const location = findExactLocationBlock(nginxSource, locationDirective);
+  const escapedMarker = escapeRegex(marker);
+  const directivePattern = new RegExp(
+    `(^[\\t ]*# ${escapedMarker}[\\t ]*\\n)([\\t ]*)proxy_read_timeout[\\t ]+[^;\\n]+;`,
+    "gm",
+  );
+  const matches = [...location.source.matchAll(directivePattern)];
+  if (matches.length !== 1) {
+    throw new Error(
+      `Expected marker ${marker} and its proxy_read_timeout inside ${locationDirective}`,
+    );
+  }
+
+  const updatedLocation = location.source.replace(
+    directivePattern,
+    (_match, markerLine: string, indentation: string) =>
+      `${markerLine}${indentation}proxy_read_timeout ${timeoutSeconds}s;`,
+  );
+  return nginxSource.slice(0, location.start)
+    + updatedLocation
+    + nginxSource.slice(location.end);
+}
+
+export function renderNginxTimeouts(
+  nginxSource: string,
+  contract: TimeoutContract,
+): string {
+  const modelSeconds = millisecondsToExactSeconds(
+    contract.model.nginxReadTimeoutMs,
+    "model.nginxReadTimeoutMs",
+  );
+  const adfSeconds = millisecondsToExactSeconds(
+    contract.adf.nginxReadTimeoutMs,
+    "adf.nginxReadTimeoutMs",
+  );
+  return replaceMarkedProxyReadTimeout(
+    replaceMarkedProxyReadTimeout(
+      nginxSource,
+      "location ^~ /api/v1/models/",
+      "timeout-contract:model-nginx-read",
+      modelSeconds,
+    ),
+    "location = /api/v1/tools/adf",
+    "timeout-contract:adf-nginx-read",
+    adfSeconds,
+  );
+}
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  if (args.some((argument) => argument !== CHECK_FLAG)) {
+    throw new Error(`Unknown option. Supported options: ${CHECK_FLAG}`);
+  }
+  const checkOnly = args.includes(CHECK_FLAG);
+
+  const configuredBackendDir = (
+    process.env.TIMEOUT_BACKEND_DIR
+    ?? process.env.E2E_BACKEND_DIR
+    ?? path.resolve(ROOT, "../fzbe")
+  ).trim();
+  const backendDir = path.resolve(ROOT, configuredBackendDir);
+  const contractPath = path.resolve(backendDir, CONTRACT_RELATIVE_PATH);
+
+  let rawContract: unknown;
+  try {
+    rawContract = JSON.parse(await readFile(contractPath, "utf8"));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Cannot read backend timeout contract at ${contractPath}. Set TIMEOUT_BACKEND_DIR to the matching fzbe checkout: ${reason}`,
+    );
+  }
+
+  const contract = parseTimeoutContract(rawContract);
+  const generatedTypeScript = renderTypeScript(contract);
+  const committedNginx = await readFile(NGINX_PATH, "utf8");
+  const generatedNginx = renderNginxTimeouts(committedNginx, contract);
+
+  if (checkOnly) {
+    const committedTypeScript = await readFile(GENERATED_TS_PATH, "utf8").catch(() => null);
+    const staleOutputs: string[] = [];
+    if (committedTypeScript !== generatedTypeScript) {
+      staleOutputs.push(path.relative(ROOT, GENERATED_TS_PATH));
+    }
+    if (committedNginx !== generatedNginx) {
+      staleOutputs.push(path.relative(ROOT, NGINX_PATH));
+    }
+    if (staleOutputs.length > 0) {
+      throw new Error(
+        `Generated timeout outputs are stale: ${staleOutputs.join(", ")}. Run bun run timeout:generate with the matching fzbe checkout.`,
+      );
+    }
+    console.log("Generated browser and nginx timeouts match the backend contract.");
+    return;
+  }
+
+  await mkdir(path.dirname(GENERATED_TS_PATH), { recursive: true });
+  await Promise.all([
+    writeFile(GENERATED_TS_PATH, generatedTypeScript, "utf8"),
+    writeFile(NGINX_PATH, generatedNginx, "utf8"),
+  ]);
+  console.log(`Generated ${path.relative(ROOT, GENERATED_TS_PATH)} and nginx timeout directives.`);
+}
+
+if (import.meta.main) {
+  await main();
+}
