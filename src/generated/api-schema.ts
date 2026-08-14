@@ -1946,28 +1946,31 @@ export interface components {
             model_type: "ma" | "es" | "arima" | "lstm" | "stacking" | "weighted_avg" | "boosting";
             /** @enum {string} */
             status: "ready" | "running" | "failed" | "completed" | "superseded";
-            current_step_id?: string | null;
-            next_step_id?: string | null;
+            current_step_id: string | null;
+            next_step_id: string | null;
             steps: {
                 [key: string]: unknown;
             }[];
             step_outputs: {
                 [key: string]: unknown;
             };
-            result?: {
+            result: {
                 [key: string]: unknown;
             } | null;
-            error_message?: string | null;
+            error_message: string | null;
             /** @enum {string|null} */
-            error_code?: "GUIDED_SESSION_SUPERSEDED" | null;
-            experiment_state_version?: number | null;
+            error_code: "GUIDED_SESSION_SUPERSEDED" | null;
+            experiment_state_version: number | null;
         };
-        GuidedTrainingSessionResponse: components["schemas"]["GuidedTrainingSession"];
+        /** @description 全局成功响应中间件会把 guided training 会话包装在 data 字段内。 */
+        GuidedTrainingSessionResponse: {
+            data: components["schemas"]["GuidedTrainingSession"];
+        };
         ProductionPreparationStep: {
             id: string;
             label: string;
         };
-        ProductionPreparationSessionResponse: {
+        ProductionPreparationSessionResponsePayload: {
             /** @enum {string} */
             status: "success";
             results: {
@@ -1984,6 +1987,10 @@ export interface components {
                 prepared_forecast_steps?: number;
                 reused_existing?: boolean;
             };
+        };
+        /** @description 全局成功响应中间件会把生产准备会话 payload 包装在 data 字段内。 */
+        ProductionPreparationSessionResponse: {
+            data: components["schemas"]["ProductionPreparationSessionResponsePayload"];
         };
         AcademicTerm: {
             term_id: number;
