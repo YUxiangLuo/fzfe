@@ -3,6 +3,7 @@ import { ArrowRight, CheckCircle2, Factory, Gauge, Info, Loader2, Scale, ShieldA
 import { useProductionPlan } from '../ProductionPlanContextV2';
 import { requireExactPredictionHorizon } from '../utils/predictionHorizon';
 import { useExperiment } from '../../../contexts/ExperimentContext.zustand';
+import { readLiveSelectedBestModel } from '../utils/liveExperimentState';
 import { MPS_CALCULATION, SERVICE_LEVEL_OPTIONS } from '../config/mpsConstants';
 import { validatePredictions } from '../utils/predictionValidator';
 import { ProductionPredictionError, predictWithBestModel } from '../../../services/modelLifecycle';
@@ -151,8 +152,9 @@ const NewStep1: React.FC = () => {
         throw new Error('实验状态未初始化，无法进行需求预测');
       }
 
+      const predictedModel = state.selectedBestModel;
       const response = await predictWithBestModel(
-        state.selectedBestModel,
+        predictedModel,
         experimentState.experiment_id,
         FIXED_FORECAST_PERIODS,
         {
@@ -170,9 +172,13 @@ const NewStep1: React.FC = () => {
         },
       );
 
-      // The backend keeps running after a browser disconnect; if the student
-      // navigated away mid-request, skip UI/store updates for the dead view.
-      if (!isMountedRef.current) {
+      const liveSelectedBestModel = readLiveSelectedBestModel(
+        experimentState.selected_best_model,
+      );
+      if (
+        !isMountedRef.current
+        || (liveSelectedBestModel !== null && liveSelectedBestModel !== predictedModel)
+      ) {
         return;
       }
 

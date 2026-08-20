@@ -829,10 +829,41 @@ const ProductionPlanProviderInstance: React.FC<ProductionPlanProviderProps> = ({
   );
 };
 
-// Production state belongs to one authoritative experiment/model lineage. Keeping
-// the key here (rather than in an effect over persistedState) remounts every
-// step-local state and invalidates old async closures without resetting on
-// ordinary store object replacements.
+const CLEARED_PRODUCTION_PERSISTED_FIELDS: Partial<ExperimentState> = {
+  production_plan_completed: false,
+  production_forecast_periods: null,
+  production_initial_inventory: null,
+  production_target_service_level: null,
+  production_safety_stock_z_score: null,
+  production_forecast_results: null,
+  production_forecast_evidence: null,
+  production_mps_table: [],
+  production_capacity_mode: null,
+  production_capacity_scenario: null,
+  production_capacity: null,
+  production_custom_capacity: null,
+};
+
+const incomingSnapshotIsCompletedPlanForModel = (
+  persistedState: Partial<ExperimentState> | undefined,
+  model: SelectedBestModel,
+): boolean => {
+  if (!persistedState || persistedState.selected_best_model !== model) {
+    return false;
+  }
+  return getCompletedProductionPlanError({
+    ...persistedState,
+    production_forecast_results: normalizeProductionForecastResults(
+      persistedState.production_forecast_results,
+    ),
+    production_mps_table: normalizeProductionMpsTable(
+      persistedState.production_mps_table,
+    ),
+  }, 'historical-read') === null;
+};
+
+// Remount when experiment_id or selected best model changes so step-local
+// state cannot leak across lineages.
 export const ProductionPlanProvider: React.FC<ProductionPlanProviderProps> = (props) => {
   const authoritativeModel = props.initialModel ?? props.persistedState?.selected_best_model ?? 'lstm';
   const experimentId = props.persistedState?.experiment_id ?? 'uninitialized';
@@ -845,24 +876,15 @@ export const ProductionPlanProvider: React.FC<ProductionPlanProviderProps> = (pr
     previousLineageRef.current = { experimentId, authoritativeModel };
   }, [experimentId, authoritativeModel]);
 
-  // A best-model transition is authoritative even if its accompanying cleared
-  // production fields have not reached this render yet (for example during a
-  // conflict rebase). Never hydrate the new model with the old model's draft.
-  const persistedState = sameExperimentModelChanged && props.persistedState
+  // Incomplete leftovers from the previous model must not seed the new lineage.
+  // A completed snapshot already labeled with the new model is that model's
+  // plan (for example another tab's hydrate) and must be kept.
+  const persistedState = sameExperimentModelChanged
+    && props.persistedState
+    && !incomingSnapshotIsCompletedPlanForModel(props.persistedState, authoritativeModel)
     ? {
         ...props.persistedState,
-        production_plan_completed: false,
-        production_forecast_periods: null,
-        production_initial_inventory: null,
-        production_target_service_level: null,
-        production_safety_stock_z_score: null,
-        production_forecast_results: null,
-        production_forecast_evidence: null,
-        production_mps_table: [],
-        production_capacity_mode: null,
-        production_capacity_scenario: null,
-        production_capacity: null,
-        production_custom_capacity: null,
+        ...CLEARED_PRODUCTION_PERSISTED_FIELDS,
       }
     : props.persistedState;
 

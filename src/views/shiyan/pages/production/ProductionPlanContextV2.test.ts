@@ -846,6 +846,119 @@ describe("buildInitialProductionPlanState", () => {
     expect(context.current!.state.isSaving).toBeFalse();
   });
 
+  it("hydrates a completed plan that already belongs to the new model lineage", () => {
+    const completedArimaPlan = {
+      ...buildInitialState(),
+      experiment_id: 41,
+      selected_best_model: "arima" as const,
+      status: "In Progress" as const,
+      production_plan_completed: true,
+      production_forecast_periods: 2,
+      production_initial_inventory: 0,
+      production_target_service_level: 0.95,
+      production_safety_stock_z_score: 1.65,
+      production_forecast_results: [
+        {
+          prediction: 201,
+          std_dev: 12,
+          upper_error_p99: 28,
+          uncertainty_source: "empirical" as const,
+          calibration_mean_error: 2,
+          calibration_count: 9,
+          interval_lower: 181,
+          interval_upper: 221,
+          interval_level: 0.95 as const,
+          interval_kind: "empirical_residual_quantile" as const,
+          coverage_claim: "none" as const,
+        },
+        {
+          prediction: 211,
+          std_dev: 12,
+          upper_error_p99: 28,
+          uncertainty_source: "empirical" as const,
+          calibration_mean_error: 2,
+          calibration_count: 9,
+          interval_lower: 191,
+          interval_upper: 231,
+          interval_level: 0.95 as const,
+          interval_kind: "empirical_residual_quantile" as const,
+          coverage_claim: "none" as const,
+        },
+      ],
+      production_forecast_evidence: "arima-completed-evidence",
+      production_mps_table: [
+        {
+          period: 1,
+          period_label: "期 1",
+          demand_forecast: 201,
+          safety_stock: 0,
+          planned_production: 201,
+          beginning_inventory: 0,
+          production_output: 201,
+          ending_inventory: 0,
+          stockout: 0,
+          service_level: 1,
+        },
+        {
+          period: 2,
+          period_label: "期 2",
+          demand_forecast: 211,
+          safety_stock: 20,
+          planned_production: 231,
+          beginning_inventory: 0,
+          production_output: 201,
+          ending_inventory: 0,
+          stockout: 10,
+          service_level: 1 - (10 / 211),
+        },
+      ],
+      production_capacity_mode: "custom" as const,
+      production_capacity_scenario: "abundant" as const,
+      production_capacity: 280,
+      production_custom_capacity: 280,
+    };
+    const context = { current: null as ReturnType<typeof useProductionPlan> | null };
+    const Observer = () => {
+      context.current = useProductionPlan();
+      return null;
+    };
+    const Harness = ({
+      model,
+      persisted,
+    }: {
+      model: "ma" | "arima";
+      persisted: Partial<ExperimentState>;
+    }) => createElement(ProductionPlanProvider, {
+      initialModel: model,
+      avgDemand: 100,
+      persistedState: persisted,
+      children: createElement(Observer),
+    });
+
+    const view = render(createElement(Harness, {
+      model: "ma",
+      persisted: {
+        ...buildInitialState(),
+        experiment_id: 41,
+        selected_best_model: "ma",
+      },
+    }));
+
+    view.rerender(createElement(Harness, {
+      model: "arima",
+      persisted: completedArimaPlan,
+    }));
+
+    expect(context.current!.state.selectedBestModel).toBe("arima");
+    expect(context.current!.state.currentStep).toBe(5);
+    expect(context.current!.state.completedSteps).toEqual([1, 2, 3, 4, 5]);
+    expect(context.current!.state.predictions).toEqual(completedArimaPlan.production_forecast_results);
+    expect(context.current!.state.forecastEvidence).toBe("arima-completed-evidence");
+    expect(context.current!.state.fullMPSTable).toHaveLength(2);
+    expect(context.current!.state.isFullPlanGenerated).toBeTrue();
+    expect(context.current!.state.hasSavedToGlobal).toBeTrue();
+  });
+
   it("resetAll restores the configured model and average demand while clearing progress", () => {
     const configuredWrapper = ({ children }: { children: ReactNode }) =>
       createElement(ProductionPlanProvider, {

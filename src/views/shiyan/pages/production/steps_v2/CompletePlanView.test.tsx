@@ -68,9 +68,33 @@ const updateState = mock(async (
   },
 ) => undefined);
 const predictWithBestModel = mock(async () => freshPredictionResponse);
+let liveExperimentState: {
+  experiment_id: number;
+  selected_best_model: ExperimentState['selected_best_model'];
+} = {
+  experiment_id: 7,
+  selected_best_model: 'ma',
+};
+
+const useExperimentStore = Object.assign(
+  () => ({
+    state: liveExperimentState,
+    updateState,
+  }),
+  {
+    getState: () => ({
+      state: liveExperimentState,
+      updateState,
+    }),
+  },
+);
 
 beforeEach(() => {
   latestContext = null;
+  liveExperimentState = {
+    experiment_id: 7,
+    selected_best_model: 'ma',
+  };
   updateState.mockReset();
   updateState.mockRejectedValueOnce(staleEvidenceError);
   predictWithBestModel.mockReset();
@@ -81,9 +105,10 @@ class MockProductionPredictionError extends Error {}
 
 mock.module(modulePath('../../../contexts/ExperimentContext.zustand.tsx'), () => ({
   useExperiment: () => ({
-    state: { experiment_id: 7 },
+    state: liveExperimentState,
     updateState,
   }),
+  useExperimentStore,
 }));
 
 mock.module(modulePath('../../../services/modelLifecycle.ts'), () => ({
@@ -386,5 +411,39 @@ describe('CompletePlanView forecast compatibility recovery', () => {
       completedSteps: [],
       hasSavedToGlobal: false,
     });
+  });
+
+  it('does not persist a forecast after the live selected model has changed', async () => {
+    const { default: CompletePlanView } = await import('./CompletePlanView');
+    let resolvePrediction: ((response: typeof freshPredictionResponse) => void) | null = null;
+    predictWithBestModel.mockImplementationOnce(() => new Promise((resolve) => {
+      resolvePrediction = resolve;
+    }));
+
+    const view = render(<TestProvider><div /></TestProvider>);
+    await waitFor(() => expect(latestContext).not.toBeNull());
+    seedCompletedTeaching();
+    view.rerender(<TestProvider><CompletePlanView /></TestProvider>);
+
+    await waitFor(() => expect(updateState).toHaveBeenCalledTimes(1));
+    await waitFor(() => {
+      expect(view.getByText('当前缓存的生产预测已失效，请重新生成需求预测后再保存。')).toBeDefined();
+    });
+    fireEvent.click(view.getByRole('button', { name: '重新生成完整计划' }));
+    await waitFor(() => expect(predictWithBestModel).toHaveBeenCalledTimes(1));
+    expect(updateState).toHaveBeenCalledTimes(1);
+
+    liveExperimentState = {
+      experiment_id: 7,
+      selected_best_model: 'arima',
+    };
+
+    await act(async () => {
+      resolvePrediction!(freshPredictionResponse);
+      await new Promise((resolve) => window.setTimeout(resolve, 0));
+    });
+
+    expect(updateState).toHaveBeenCalledTimes(1);
+    expect(latestContext!.state.predictions).toEqual(legacyPredictions);
   });
 });

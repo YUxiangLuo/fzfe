@@ -4,6 +4,7 @@ import { useProductionPlan } from '../ProductionPlanContextV2';
 import { requireExactPredictionHorizon } from '../utils/predictionHorizon';
 import type { ProductionPredictionPoint } from '../ProductionPlanContextV2';
 import { useExperiment } from '../../../contexts/ExperimentContext.zustand';
+import { readLiveSelectedBestModel } from '../utils/liveExperimentState';
 import { validatePredictions } from '../utils/predictionValidator';
 import { ProductionPredictionError, predictWithBestModel } from '../../../services/modelLifecycle';
 import { useToast } from '../../../shared/hooks/useToast';
@@ -100,15 +101,20 @@ const CompletePlanView: React.FC = () => {
           throw new Error('实验状态未初始化，无法进行需求预测');
         }
 
+        const predictedModel = state.selectedBestModel;
         const response = await predictWithBestModel(
-          state.selectedBestModel,
+          predictedModel,
           experimentState.experiment_id,
           state.forecastPeriods,
         );
 
-        // A lineage-key remount unmounts this view, but the backend request can
-        // still finish. Never let an obsolete response reach the global store.
-        if (!isMountedRef.current) {
+        const liveSelectedBestModel = readLiveSelectedBestModel(
+          experimentState.selected_best_model,
+        );
+        if (
+          !isMountedRef.current
+          || (liveSelectedBestModel !== null && liveSelectedBestModel !== predictedModel)
+        ) {
           return;
         }
 
@@ -120,10 +126,6 @@ const CompletePlanView: React.FC = () => {
         );
         forecastEvidenceToUse = response.results.forecast_evidence ?? null;
 
-        // A newly fetched snapshot has a different production lineage from the
-        // rows the student calculated in steps 1-5. Persist the fresh snapshot
-        // while clearing every forecast-derived production choice, then remount
-        // the teaching flow at step 1 instead of saving a mixed plan.
         await updateState({
           production_plan_completed: false,
           production_forecast_periods: predictionsToUse.length,

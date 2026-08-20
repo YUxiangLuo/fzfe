@@ -31,6 +31,14 @@ let experimentValue = {
 
 mock.module(experimentContextModulePath, () => ({
   useExperiment: () => experimentValue,
+  useExperimentStore: Object.assign(
+    () => experimentValue,
+    {
+      getState: () => ({
+        state: experimentValue.state,
+      }),
+    },
+  ),
 }));
 
 mock.module(productionContextModulePath, () => ({
