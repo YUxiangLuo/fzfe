@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, CheckCircle2, Factory, Gauge, Info, Loader2, Scale, ShieldAlert, TrendingUp } from 'lucide-react';
 import { useProductionPlan } from '../ProductionPlanContextV2';
+import { requireExactPredictionHorizon } from '../utils/predictionHorizon';
 import { useExperiment } from '../../../contexts/ExperimentContext.zustand';
 import { MPS_CALCULATION, SERVICE_LEVEL_OPTIONS } from '../config/mpsConstants';
 import { validatePredictions } from '../utils/predictionValidator';
@@ -182,10 +183,10 @@ const NewStep1: React.FC = () => {
       const validation = validatePredictions(response.results.predictions);
       setValidationWarnings(validation.allWarnings);
 
-      const predictions = validation.validatedData.slice(0, FIXED_FORECAST_PERIODS);
-      if (predictions.length < FIXED_FORECAST_PERIODS) {
-        throw new Error(`预测数据不足：期望 ${FIXED_FORECAST_PERIODS} 期，实际 ${predictions.length} 期`);
-      }
+      const predictions = requireExactPredictionHorizon(
+        validation.validatedData,
+        FIXED_FORECAST_PERIODS,
+      );
       if (predictions.length === 0) {
         throw new Error('预测API未返回任何数据');
       }

@@ -25,6 +25,7 @@ import {
   normalizeWritableProductionForecastResults,
 } from '../../utils/productionPlanContract';
 import { getPredictionIntervalContractVersion } from '../../utils/predictionInterval';
+import { requireExactPredictionHorizon } from './utils/predictionHorizon';
 
 // MPS表格行接口
 export interface MPSTableRow {
@@ -149,6 +150,12 @@ interface ProductionPlanContextValue {
 
   // 保存预测结果（从预测接口获取的完整数据）
   savePredictions: (
+    predictions: ProductionPredictionPoint[],
+    forecastEvidence?: string | null,
+  ) => void;
+
+  // 新预测快照会使此前的教学计算失效，保留快照并从第1步重新开始。
+  restartTeachingWithPredictions: (
     predictions: ProductionPredictionPoint[],
     forecastEvidence?: string | null,
   ) => void;
@@ -298,12 +305,19 @@ export const buildInitialProductionPlanState = ({
   };
 };
 
-export const ProductionPlanProvider: React.FC<{
+interface ProductionPlanProviderProps {
   children: ReactNode;
   initialModel?: SelectedBestModel;
   avgDemand?: number;
   persistedState?: Partial<ExperimentState>;
-}> = ({ children, initialModel, avgDemand, persistedState }) => {
+}
+
+const ProductionPlanProviderInstance: React.FC<ProductionPlanProviderProps> = ({
+  children,
+  initialModel,
+  avgDemand,
+  persistedState,
+}) => {
   const initialPropsRef = useRef({
     initialModel,
     avgDemand,
@@ -315,9 +329,16 @@ export const ProductionPlanProvider: React.FC<{
 
   // 🔄 使用ref保存最新的state，避免闭包问题
   const stateRef = useRef(state);
+  const isMountedRef = useRef(true);
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     initialPropsRef.current = { initialModel, avgDemand };
@@ -472,6 +493,38 @@ export const ProductionPlanProvider: React.FC<{
     }));
   };
 
+  const restartTeachingWithPredictions = (
+    predictions: ProductionPredictionPoint[],
+    forecastEvidence?: string | null,
+  ) => {
+    const writablePredictions = normalizeWritableProductionForecastResults(predictions);
+    if (!writablePredictions) {
+      throw new Error('预测结果不符合当前可写契约');
+    }
+    const writableSnapshot = normalizeWritableProductionForecastSnapshot(
+      writablePredictions,
+      forecastEvidence,
+    );
+    if (!writableSnapshot) {
+      const contractVersion = getPredictionIntervalContractVersion(
+        writablePredictions[0] as unknown as Record<string, unknown>,
+      );
+      throw new Error(contractVersion === 'v2'
+        ? '预测结果缺少有效签名凭证'
+        : '旧版预测结果不能携带新版签名凭证');
+    }
+
+    setState((prev) => ({
+      ...buildInitialProductionPlanState({
+        initialModel: prev.selectedBestModel,
+        avgDemand: prev.avgDemand,
+      }),
+      forecastPeriods: writableSnapshot.predictions.length,
+      predictions: writableSnapshot.predictions,
+      forecastEvidence: writableSnapshot.forecastEvidence,
+    }));
+  };
+
   const generateFullMPS = (predictions: ProductionPredictionPoint[]) => {
     if (predictions.length < 2) {
       throw new Error('预测数据不足，至少需要2期数据');
@@ -514,7 +567,8 @@ export const ProductionPlanProvider: React.FC<{
       throw new Error(`期2数据不完整：缺少 ${missingPeriod2Fields.join(', ')}`);
     }
 
-    const totalPeriods = Math.min(state.forecastPeriods, predictions.length);
+    requireExactPredictionHorizon(predictions, state.forecastPeriods);
+    const totalPeriods = state.forecastPeriods;
 
     // 构建期1和期2的数据（来自用户的实际学习操作）
     const period1Row: MPSTableRow = {
@@ -611,7 +665,6 @@ export const ProductionPlanProvider: React.FC<{
 
     setState((prev) => ({
       ...prev,
-      predictions,
       fullMPSTable: generatedTable,
       isFullPlanGenerated: true,
     }));
@@ -720,22 +773,26 @@ export const ProductionPlanProvider: React.FC<{
         },
       );
 
-      setState((prev) => ({
-        ...prev,
-        isSaving: false,
-        savingError: null,
-        hasSavedToGlobal: true,
-      }));
+      if (isMountedRef.current) {
+        setState((prev) => ({
+          ...prev,
+          isSaving: false,
+          savingError: null,
+          hasSavedToGlobal: true,
+        }));
+      }
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : '未知错误';
       console.error('保存生产计划数据失败:', err);
 
-      setState((prev) => ({
-        ...prev,
-        isSaving: false,
-        savingError: `保存失败: ${errorMessage}。请重试保存，成功后再进入测验。`,
-        hasSavedToGlobal: false,
-      }));
+      if (isMountedRef.current) {
+        setState((prev) => ({
+          ...prev,
+          isSaving: false,
+          savingError: `保存失败: ${errorMessage}。请重试保存，成功后再进入测验。`,
+          hasSavedToGlobal: false,
+        }));
+      }
 
       // 重新抛出错误，让调用者知道保存失败
       throw err;
@@ -760,6 +817,7 @@ export const ProductionPlanProvider: React.FC<{
         fillPeriod2Field,
         updatePeriod2Data,
         savePredictions,
+        restartTeachingWithPredictions,
         generateFullMPS,
         hideCompletePlanTeaching,
         saveMPSDataToGlobal,
@@ -768,6 +826,52 @@ export const ProductionPlanProvider: React.FC<{
     >
       {children}
     </ProductionPlanContext.Provider>
+  );
+};
+
+// Production state belongs to one authoritative experiment/model lineage. Keeping
+// the key here (rather than in an effect over persistedState) remounts every
+// step-local state and invalidates old async closures without resetting on
+// ordinary store object replacements.
+export const ProductionPlanProvider: React.FC<ProductionPlanProviderProps> = (props) => {
+  const authoritativeModel = props.initialModel ?? props.persistedState?.selected_best_model ?? 'lstm';
+  const experimentId = props.persistedState?.experiment_id ?? 'uninitialized';
+  const lineageKey = `${experimentId}:${authoritativeModel}`;
+  const previousLineageRef = useRef({ experimentId, authoritativeModel });
+  const previousLineage = previousLineageRef.current;
+  const sameExperimentModelChanged = previousLineage.experimentId === experimentId
+    && previousLineage.authoritativeModel !== authoritativeModel;
+  useEffect(() => {
+    previousLineageRef.current = { experimentId, authoritativeModel };
+  }, [experimentId, authoritativeModel]);
+
+  // A best-model transition is authoritative even if its accompanying cleared
+  // production fields have not reached this render yet (for example during a
+  // conflict rebase). Never hydrate the new model with the old model's draft.
+  const persistedState = sameExperimentModelChanged && props.persistedState
+    ? {
+        ...props.persistedState,
+        production_plan_completed: false,
+        production_forecast_periods: null,
+        production_initial_inventory: null,
+        production_target_service_level: null,
+        production_safety_stock_z_score: null,
+        production_forecast_results: null,
+        production_forecast_evidence: null,
+        production_mps_table: [],
+        production_capacity_mode: null,
+        production_capacity_scenario: null,
+        production_capacity: null,
+        production_custom_capacity: null,
+      }
+    : props.persistedState;
+
+  return (
+    <ProductionPlanProviderInstance
+      key={lineageKey}
+      {...props}
+      persistedState={persistedState}
+    />
   );
 };
 

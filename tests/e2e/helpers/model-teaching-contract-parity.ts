@@ -168,7 +168,10 @@ export const MODEL_TEACHING_CONTRACTS = [
       file: "py/src/models/weighted_avg.py",
       anchors: [
         { id: "inverse-residual-mse", snippet: 'FORECAST_STRATEGY = "validation_residual_mse_weighted_average"' },
-        { id: "inverse-mse-formula", snippet: "inverse_error = 1.0 / (residual_mse + epsilon)" },
+        {
+          id: "stable-inverse-mse-ratio",
+          snippet: "np.exp(2.0 * (minimum_log_rms - float(log_rms)))",
+        },
         { id: "reliability", snippet: "reliability = len(targets) / (len(targets) + model_count + 1.0)" },
         { id: "equal-weight-shrinkage", snippet: "(1.0 - reliability) * uniform_weight" },
       ],

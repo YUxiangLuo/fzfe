@@ -442,10 +442,10 @@ const parseModelPredictionResponse = (
   }
 
   const rawPredictions = response.results.predictions;
-  if (!Array.isArray(rawPredictions) || rawPredictions.length < forecastSteps) {
+  if (!Array.isArray(rawPredictions) || rawPredictions.length !== forecastSteps) {
     throw invalidProductionResponse(
       'predict',
-      `需求预测结果期数不足：期望至少 ${forecastSteps} 期。`,
+      `需求预测结果期数不匹配：期望 ${forecastSteps} 期。`,
       response,
     );
   }

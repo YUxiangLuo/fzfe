@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { CheckCircle, Loader2, AlertCircle } from 'lucide-react';
 import { useProductionPlan } from '../ProductionPlanContextV2';
+import { requireExactPredictionHorizon } from '../utils/predictionHorizon';
 import type { ProductionPredictionPoint } from '../ProductionPlanContextV2';
 import { useExperiment } from '../../../contexts/ExperimentContext.zustand';
 import { validatePredictions } from '../utils/predictionValidator';
@@ -32,7 +33,7 @@ const CompletePlanView: React.FC = () => {
     state,
     generateFullMPS,
     hideCompletePlanTeaching,
-    savePredictions,
+    restartTeachingWithPredictions,
     saveMPSDataToGlobal,
   } = useProductionPlan();
   const { state: experimentState, updateState } = useExperiment();
@@ -44,9 +45,17 @@ const CompletePlanView: React.FC = () => {
   const [predictionError, setPredictionError] = useState<ProductionPredictionError | null>(null);
   const [validationWarnings, setValidationWarnings] = useState<string[]>([]);
   const isGeneratingRef = useRef(false);
+  const isMountedRef = useRef(true);
   const autoGenerateGuardRef = useRef(false);
   const scheduledAutoGenerateRef = useRef<number | null>(null);
   const forceForecastRefreshRef = useRef(false);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const handleGenerate = useCallback(async () => {
     if (isGeneratingRef.current) {
@@ -76,11 +85,10 @@ const CompletePlanView: React.FC = () => {
         try {
           const validation = validatePredictions(state.predictions);
           setValidationWarnings(validation.allWarnings);
-          const cachedPredictions = validation.validatedData.slice(0, state.forecastPeriods);
-          if (cachedPredictions.length < state.forecastPeriods) {
-            throw new Error(`预测数据不足：期望 ${state.forecastPeriods} 期，实际 ${cachedPredictions.length} 期`);
-          }
-          predictionsToUse = cachedPredictions;
+          predictionsToUse = requireExactPredictionHorizon(
+            validation.validatedData,
+            state.forecastPeriods,
+          );
           forecastEvidenceToUse = state.forecastEvidence;
         } catch (cachedPredictionError) {
           console.warn('已缓存的预测数据无效，将重新请求模型预测:', cachedPredictionError);
@@ -98,15 +106,53 @@ const CompletePlanView: React.FC = () => {
           state.forecastPeriods,
         );
 
+        // A lineage-key remount unmounts this view, but the backend request can
+        // still finish. Never let an obsolete response reach the global store.
+        if (!isMountedRef.current) {
+          return;
+        }
+
         const validation = validatePredictions(response.results.predictions);
         setValidationWarnings(validation.allWarnings);
-        predictionsToUse = validation.validatedData.slice(0, state.forecastPeriods);
-        if (predictionsToUse.length < state.forecastPeriods) {
-          throw new Error(`预测数据不足：期望 ${state.forecastPeriods} 期，实际 ${predictionsToUse.length} 期`);
-        }
+        predictionsToUse = requireExactPredictionHorizon(
+          validation.validatedData,
+          state.forecastPeriods,
+        );
         forecastEvidenceToUse = response.results.forecast_evidence ?? null;
+
+        // A newly fetched snapshot has a different production lineage from the
+        // rows the student calculated in steps 1-5. Persist the fresh snapshot
+        // while clearing every forecast-derived production choice, then remount
+        // the teaching flow at step 1 instead of saving a mixed plan.
+        await updateState({
+          production_plan_completed: false,
+          production_forecast_periods: predictionsToUse.length,
+          production_initial_inventory: null,
+          production_target_service_level: null,
+          production_safety_stock_z_score: null,
+          production_forecast_results: predictionsToUse,
+          production_forecast_evidence: forecastEvidenceToUse,
+          production_mps_table: [],
+          production_capacity_mode: null,
+          production_capacity_scenario: null,
+          production_capacity: null,
+          production_custom_capacity: null,
+          quiz_about_plan_completed: false,
+        }, {
+          forceSync: true,
+          throwOnSyncError: true,
+          includeUnchangedFields: [
+            'production_forecast_results',
+            ...(forecastEvidenceToUse ? ['production_forecast_evidence' as const] : []),
+          ],
+        });
+        if (!isMountedRef.current) {
+          return;
+        }
+        restartTeachingWithPredictions(predictionsToUse, forecastEvidenceToUse);
         forceForecastRefreshRef.current = false;
-        savePredictions(predictionsToUse, forecastEvidenceToUse);
+        showToast('需求预测已更新。原教学计算已清除，请从第1步重新完成生产计划。', 'info');
+        return;
       }
 
       const generatedTable = generateFullMPS(predictionsToUse);
@@ -117,6 +163,9 @@ const CompletePlanView: React.FC = () => {
         forecastEvidenceToUse,
       );
     } catch (err) {
+      if (!isMountedRef.current) {
+        return;
+      }
       setCanRetryManually(true);
 
       if (err instanceof ProductionPredictionError) {
@@ -147,14 +196,16 @@ const CompletePlanView: React.FC = () => {
       showToast(errorMessage, 'error');
     } finally {
       isGeneratingRef.current = false;
-      setIsGenerating(false);
+      if (isMountedRef.current) {
+        setIsGenerating(false);
+      }
     }
   }, [
     experimentState.experiment_id,
     generateFullMPS,
     hideToast,
+    restartTeachingWithPredictions,
     saveMPSDataToGlobal,
-    savePredictions,
     showToast,
     state.forecastEvidence,
     state.forecastPeriods,

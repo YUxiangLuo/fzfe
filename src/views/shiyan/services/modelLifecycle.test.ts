@@ -12,7 +12,7 @@ const predictionResponse = {
   status: "success",
   results: {
     forecast_evidence: "opaque-signed-forecast-evidence",
-    predictions: Array.from({ length: 12 }, (_, index) => ({
+    predictions: Array.from({ length: 6 }, (_, index) => ({
       prediction: 101.2 + index,
       std_dev: 3.4,
       upper_error_p99: 8.2,
@@ -43,10 +43,18 @@ const preparationResponse = {
   },
 };
 
-const apiPost = mock(async (endpoint: string): Promise<any> =>
-  endpoint.includes("/production-preparation/")
-    ? preparationResponse
-    : predictionResponse
+const apiPost = mock(async (
+  endpoint: string,
+  body?: { forecast_steps?: number },
+): Promise<any> => endpoint.includes("/production-preparation/")
+  ? preparationResponse
+  : {
+      ...predictionResponse,
+      results: {
+        ...predictionResponse.results,
+        predictions: predictionResponse.results.predictions.slice(0, body?.forecast_steps ?? 6),
+      },
+    }
 );
 
 mock.module(apiClientModulePath, () => ({
@@ -80,10 +88,18 @@ const createApiError = (status: number, message: string) => {
 describe("modelLifecycle", () => {
   beforeEach(() => {
     apiPost.mockReset();
-    apiPost.mockImplementation(async (endpoint: string) =>
-      endpoint.includes("/production-preparation/")
-        ? preparationResponse
-        : predictionResponse
+    apiPost.mockImplementation(async (
+      endpoint: string,
+      body?: { forecast_steps?: number },
+    ) => endpoint.includes("/production-preparation/")
+      ? preparationResponse
+      : {
+          ...predictionResponse,
+          results: {
+            ...predictionResponse.results,
+            predictions: predictionResponse.results.predictions.slice(0, body?.forecast_steps ?? 6),
+          },
+        }
     );
   });
 
@@ -803,6 +819,54 @@ describe("modelLifecycle", () => {
       recoveryAction: "retry",
     });
     expect(apiPost).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects a prediction response with excess periods instead of truncating it", async () => {
+    const { predictWithBestModel } = await loadModelLifecycle();
+    const extraPoint = {
+      ...predictionResponse.results.predictions[0]!,
+      prediction: 999,
+    };
+    apiPost.mockResolvedValueOnce(preparationResponse);
+    apiPost.mockResolvedValueOnce({
+      status: "success",
+      results: {
+        forecast_evidence: predictionResponse.results.forecast_evidence,
+        predictions: [...predictionResponse.results.predictions, extraPoint],
+      },
+    });
+
+    await expect(
+      predictWithBestModel("lstm", 33, 6),
+    ).rejects.toMatchObject({
+      stage: "predict",
+      kind: "invalid-response",
+      code: "PRODUCTION_RESPONSE_INVALID",
+    });
+  });
+
+  it("rejects an invalid extra period as a length mismatch", async () => {
+    const { predictWithBestModel } = await loadModelLifecycle();
+    apiPost.mockResolvedValueOnce(preparationResponse);
+    apiPost.mockResolvedValueOnce({
+      status: "success",
+      results: {
+        forecast_evidence: predictionResponse.results.forecast_evidence,
+        predictions: [
+          ...predictionResponse.results.predictions,
+          { prediction: Number.NaN },
+        ],
+      },
+    });
+
+    await expect(
+      predictWithBestModel("lstm", 33, 6),
+    ).rejects.toMatchObject({
+      stage: "predict",
+      kind: "invalid-response",
+      code: "PRODUCTION_RESPONSE_INVALID",
+      message: "需求预测结果期数不匹配：期望 6 期。",
+    });
   });
 
   it("rejects non-finite prediction points and negative standard deviations", async () => {

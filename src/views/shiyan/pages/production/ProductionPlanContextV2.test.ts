@@ -1,8 +1,8 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, it, mock } from "bun:test";
-import { act, renderHook } from "@testing-library/react";
-import { createElement } from "react";
+import { act, render, renderHook } from "@testing-library/react";
+import { createElement, useState } from "react";
 import type { ReactNode } from "react";
 import { buildInitialState } from "../../store/experiment/initialState";
 import type { UpdateStateOptions } from "../../store/experiment/stateSyncController";
@@ -12,11 +12,21 @@ import {
   buildInitialProductionPlanState,
   useProductionPlan,
 } from "./ProductionPlanContextV2";
+import { requireExactPredictionHorizon } from "./utils/predictionHorizon";
 
 const wrapper = ({ children }: { children: ReactNode }) =>
   createElement(ProductionPlanProvider, { avgDemand: 100, children });
 
 describe("buildInitialProductionPlanState", () => {
+  it("requires an exact prediction horizon without copying or truncating", () => {
+    const predictions = [{ prediction: 1 }, { prediction: 2 }];
+    expect(requireExactPredictionHorizon(predictions, 2)).toBe(predictions);
+    expect(() => requireExactPredictionHorizon(predictions.slice(0, 1), 2))
+      .toThrow("预测数据期数不匹配：期望 2 期，实际 1 期");
+    expect(() => requireExactPredictionHorizon([...predictions, { prediction: 3 }], 2))
+      .toThrow("预测数据期数不匹配：期望 2 期，实际 3 期");
+  });
+
   it("hydrates persisted production forecasts and MPS data", () => {
     const persistedState = {
       ...buildInitialState(),
@@ -673,6 +683,167 @@ describe("buildInitialProductionPlanState", () => {
     } finally {
       console.error = originalConsoleError;
     }
+  });
+
+  it("remounts the real provider and child state only when experiment/model lineage changes", async () => {
+    const persistedState = {
+      ...buildInitialState(),
+      experiment_id: 41,
+      selected_best_model: "ma" as const,
+      state_version: 1,
+      production_forecast_periods: 2,
+      production_initial_inventory: 0,
+      production_target_service_level: 0.95,
+      production_safety_stock_z_score: 1.65,
+      production_capacity_mode: "custom" as const,
+      production_capacity_scenario: "abundant" as const,
+      production_capacity: 200,
+      production_custom_capacity: 200,
+    };
+    const predictions = [100, 110].map((prediction) => ({
+      prediction,
+      std_dev: 10,
+      upper_error_p99: 24,
+      uncertainty_source: "empirical" as const,
+      calibration_mean_error: 1,
+      calibration_count: 8,
+      interval_lower: prediction - 20,
+      interval_upper: prediction + 20,
+      interval_level: 0.95 as const,
+      interval_kind: "empirical_residual_quantile" as const,
+      coverage_claim: "none" as const,
+    }));
+    const context = { current: null as ReturnType<typeof useProductionPlan> | null };
+    let setChildValue: ((value: string) => void) | null = null;
+
+    const Observer = () => {
+      context.current = useProductionPlan();
+      const [childValue, setValue] = useState("clean");
+      setChildValue = setValue;
+      return createElement("span", { "data-testid": "child-state" }, childValue);
+    };
+    const Harness = ({
+      model,
+      persisted,
+    }: {
+      model: "ma" | "arima";
+      persisted: Partial<ExperimentState>;
+    }) => createElement(ProductionPlanProvider, {
+      initialModel: model,
+      avgDemand: 100,
+      persistedState: persisted,
+      children: createElement(Observer),
+    });
+
+    const view = render(createElement(Harness, { model: "ma", persisted: persistedState }));
+    act(() => {
+      context.current!.savePredictions(predictions, "old-model-evidence");
+      context.current!.fillPeriod1Data({
+        demandForecast: 100,
+        safetyStock: 0,
+        plannedProduction: 100,
+        beginningInventory: 0,
+        productionOutput: 100,
+        endingInventory: 0,
+        stockout: 0,
+        serviceLevel: 1,
+      });
+      context.current!.updatePeriod2Data({
+        demandForecast: 110,
+        safetyStock: 17,
+        plannedProduction: 127,
+        beginningInventory: 0,
+        productionOutput: 100,
+        endingInventory: 0,
+        stockout: 10,
+        serviceLevel: 1 - (10 / 110),
+      });
+      for (let step = 0; step < 5; step += 1) {
+        context.current!.completeCurrentStep();
+      }
+      context.current!.hideCompletePlanTeaching();
+      setChildValue!("dirty");
+    });
+    expect(() => context.current!.generateFullMPS([
+      ...predictions,
+      { ...predictions[1]!, prediction: 120, interval_lower: 100, interval_upper: 140 },
+    ])).toThrow("预测数据期数不匹配：期望 2 期，实际 3 期");
+    expect(context.current!.state.predictions).toEqual(predictions);
+    expect(context.current!.state.forecastEvidence).toBe("old-model-evidence");
+
+    act(() => {
+      context.current!.generateFullMPS(predictions);
+    });
+    expect(context.current!.state.completedSteps).toEqual([1, 2, 3, 4, 5]);
+    expect(context.current!.state.fullMPSTable).toHaveLength(2);
+    expect(context.current!.state.predictions).toEqual(predictions);
+    expect(context.current!.state.forecastEvidence).toBe("old-model-evidence");
+    expect(view.getByTestId("child-state").textContent).toBe("dirty");
+
+    // A normal Zustand/server acknowledgement replaces the persistedState
+    // object. It must not reset teaching state while lineage is unchanged.
+    view.rerender(createElement(Harness, {
+      model: "ma",
+      persisted: {
+        ...persistedState,
+        state_version: 2,
+        production_forecast_results: null,
+      },
+    }));
+    expect(context.current!.state.completedSteps).toEqual([1, 2, 3, 4, 5]);
+    expect(context.current!.state.fullMPSTable).toHaveLength(2);
+    expect(view.getByTestId("child-state").textContent).toBe("dirty");
+
+    let resolveSave: (() => void) | null = null;
+    const delayedUpdate = mock((
+      _updates: Partial<ExperimentState>,
+      _options?: UpdateStateOptions,
+    ) => new Promise<void>((resolve) => {
+      resolveSave = resolve;
+    }));
+    let oldSave: Promise<void> | null = null;
+    await act(async () => {
+      oldSave = context.current!.saveMPSDataToGlobal(delayedUpdate);
+      await Promise.resolve();
+    });
+    expect(context.current!.state.isSaving).toBeTrue();
+
+    view.rerender(createElement(Harness, {
+      model: "arima",
+      persisted: {
+        ...persistedState,
+        selected_best_model: "arima",
+        state_version: 3,
+        production_forecast_results: predictions,
+        production_forecast_evidence: "old-model-evidence",
+      },
+    }));
+
+    expect(context.current!.state.selectedBestModel).toBe("arima");
+    expect(context.current!.state.currentStep).toBe(1);
+    expect(context.current!.state.completedSteps).toEqual([]);
+    expect(context.current!.state.predictions).toBeNull();
+    expect(context.current!.state.forecastEvidence).toBeNull();
+    expect(context.current!.state.period1Data.demandForecast).toBeNull();
+    expect(context.current!.state.period2Data.demandForecast).toBeNull();
+    expect(context.current!.state.fullMPSTable).toEqual([]);
+    expect(context.current!.state.isFullPlanGenerated).toBeFalse();
+    expect(context.current!.state.isCompletePlanTeachingHidden).toBeFalse();
+    expect(context.current!.state.targetServiceLevel).toBeNull();
+    expect(context.current!.state.productionCapacity).toBeNull();
+    expect(context.current!.state.customCapacity).toBeNull();
+    expect(context.current!.state.isSaving).toBeFalse();
+    expect(context.current!.state.savingError).toBeNull();
+    expect(context.current!.state.hasSavedToGlobal).toBeFalse();
+    expect(view.getByTestId("child-state").textContent).toBe("clean");
+
+    await act(async () => {
+      resolveSave!();
+      await oldSave!;
+    });
+    expect(context.current!.state.selectedBestModel).toBe("arima");
+    expect(context.current!.state.hasSavedToGlobal).toBeFalse();
+    expect(context.current!.state.isSaving).toBeFalse();
   });
 
   it("resetAll restores the configured model and average demand while clearing progress", () => {
