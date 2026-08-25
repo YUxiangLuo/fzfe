@@ -1567,6 +1567,48 @@ export interface components {
                 };
             };
         };
+        RequestObservabilitySnapshot: {
+            /** @enum {string} */
+            scope: "process";
+            activeRequests: number;
+            totalRequests: number;
+            completedRequests: number;
+            methods: {
+                GET: number;
+                POST: number;
+                PUT: number;
+                PATCH: number;
+                DELETE: number;
+                HEAD: number;
+                OPTIONS: number;
+                OTHER: number;
+            };
+            statusClasses: {
+                "1xx": number;
+                "2xx": number;
+                "3xx": number;
+                "4xx": number;
+                "5xx": number;
+            };
+            latencyMs: {
+                count: number;
+                total: number;
+                average: number;
+                max: number;
+            };
+        };
+        RuntimeInfo: {
+            /** @enum {string} */
+            deploymentMode: "single_instance";
+            /** @enum {string} */
+            coordinationScope: "process";
+            requests: components["schemas"]["RequestObservabilitySnapshot"];
+        } & {
+            [key: string]: unknown;
+        };
+        RuntimeInfoResponse: {
+            data: components["schemas"]["RuntimeInfo"];
+        };
         DataEnvelope: {
             data: {
                 [key: string]: unknown;
@@ -2433,7 +2475,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DataEnvelope"];
+                    "application/json": components["schemas"]["RuntimeInfoResponse"];
                 };
             };
             /** @description 未授权 */

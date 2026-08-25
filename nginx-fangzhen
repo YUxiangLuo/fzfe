@@ -42,6 +42,9 @@ server {
 	# treats X-Real-IP as the authoritative rate-limit identity.
 	proxy_set_header X-Forwarded-For $remote_addr;
 	proxy_set_header X-Forwarded-Proto $scheme;
+	# nginx owns the correlation ID and overwrites any client value. The backend
+	# echoes this ID once in its structured logs and API response headers.
+	proxy_set_header X-Request-ID $request_id;
 	proxy_set_header Connection "";
 
 	proxy_connect_timeout 10s;

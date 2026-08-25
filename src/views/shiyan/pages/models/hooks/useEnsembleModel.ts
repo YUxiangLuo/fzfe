@@ -4,7 +4,10 @@ import { useExperiment } from '../../../contexts/ExperimentContext.zustand';
 import { MODEL_ID_MAP, ENSEMBLE_CONSTANTS } from '../constants';
 import { alignPredictionRows, type PredictionRow } from '../resultAlignment';
 import { useGuidedModelTraining } from './useGuidedModelTraining';
-import type { GuidedModelType } from '../../../services/guidedTraining';
+import type {
+  GuidedModelType,
+  GuidedTrainingRequestDraft,
+} from '../../../services/guidedTraining';
 import type { ExperimentState } from '../../../store/experiment/types';
 import { normalizeBaseModelSelection } from '../../../utils/modelCatalog';
 import { assertValidEnsembleResult } from '../ensembleResultValidation';
@@ -156,7 +159,7 @@ export function useEnsembleModel(config: EnsembleModelConfig) {
 
     const normalizedSelectedModels = normalizeBaseModelSelection(selectedModels);
     const backendModels = normalizedSelectedModels.map(id => MODEL_ID_MAP[id] || id);
-    const requestBody: Record<string, any> = {
+    const requestBody: GuidedTrainingRequestDraft = {
       experiment_id: state.experiment_id,
       selected_industry: state.selected_industry,
       selected_company: state.selected_company,

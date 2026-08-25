@@ -93,4 +93,28 @@ describe("apiClient change-password 401 handling", () => {
 
     expect(clearSessionAndRedirectMock).toHaveBeenCalledTimes(1);
   });
+
+  it("retains the backend correlation id on structured response errors", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(
+      JSON.stringify({ error: "权限不足" }),
+      {
+        status: 403,
+        headers: {
+          "Content-Type": "application/json",
+          "X-Request-ID": "0123456789abcdef0123456789abcdef",
+        },
+      },
+    ));
+    const { apiClient } = await loadApiClient();
+
+    try {
+      await apiClient.get("/runtime-info");
+      throw new Error("expected request to fail");
+    } catch (error) {
+      expect(error).toMatchObject({
+        status: 403,
+        requestId: "0123456789abcdef0123456789abcdef",
+      });
+    }
+  });
 });

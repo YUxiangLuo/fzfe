@@ -1,3 +1,4 @@
+import type { components } from "@/generated/api-schema";
 import {
   buildInitialPersistedState,
   buildInitialSessionState,
@@ -22,7 +23,8 @@ import type {
   PersistedExperimentState,
 } from "../store/experiment/types";
 
-type ExperimentApiState = Partial<PersistedExperimentState> & {
+type GeneratedExperimentApiState = components["schemas"]["ExperimentStateRecord"];
+type ExperimentApiState = Partial<GeneratedExperimentApiState> & {
   [key: string]: unknown;
 };
 
@@ -69,10 +71,16 @@ const SERVER_MANAGED_UPDATE_FIELDS = [
   "ensemble_stacking_metrics_r2",
 ] as const satisfies ReadonlyArray<keyof PersistedExperimentState>;
 
+type GeneratedExperimentUpdatePayload =
+  components["schemas"]["ExperimentUpdateRequest"];
 type ExperimentUpdatePayload = Omit<
-  Partial<PersistedExperimentState>,
-  (typeof SERVER_MANAGED_UPDATE_FIELDS)[number]
-> & { expected_version: number };
+  GeneratedExperimentUpdatePayload,
+  "production_forecast_results"
+> & {
+  // Rolling deployment compatibility: an older backend can still accept the
+  // complete v1 core. Current v2 writes remain covered by the generated type.
+  production_forecast_results?: PersistedExperimentState["production_forecast_results"];
+};
 
 const normalizeStringArray = (value: unknown): string[] => {
   if (!Array.isArray(value)) {

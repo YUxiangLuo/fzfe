@@ -1,7 +1,21 @@
 import { apiClient, MODEL_API_TIMEOUTS } from '@/utils/apiClient';
+import type { components } from '@/generated/api-schema';
 
-export type GuidedModelType = 'ma' | 'es' | 'arima' | 'lstm' | 'weighted_avg' | 'stacking' | 'boosting';
-export type GuidedTrainingStatus = 'ready' | 'running' | 'failed' | 'completed' | 'superseded';
+type GeneratedGuidedTrainingSession = components['schemas']['GuidedTrainingSession'];
+type GeneratedGuidedTrainingRequest = components['schemas']['ModelTrainRequest'];
+type GeneratedGuidedTrainingRequestBase = components['schemas']['ModelTrainRequestBase'];
+type GuidedTrainingDraftValue<Value> =
+  Value | null | (Value extends number ? '' : never);
+export type GuidedTrainingRequestDraft = {
+  [Key in keyof GeneratedGuidedTrainingRequestBase]?: GuidedTrainingDraftValue<
+    GeneratedGuidedTrainingRequestBase[Key]
+  >;
+} & {
+  experiment_id: number;
+  [modelSpecificField: string]: unknown;
+};
+export type GuidedModelType = GeneratedGuidedTrainingSession['model_type'];
+export type GuidedTrainingStatus = GeneratedGuidedTrainingSession['status'];
 export type GuidedStepStatus = 'pending' | 'active' | 'completed' | 'failed';
 
 export interface GuidedTrainingStep {
@@ -13,24 +27,19 @@ export interface GuidedTrainingStep {
   output?: unknown;
 }
 
-export interface GuidedTrainingSession {
-  session_id: string;
-  experiment_id: number;
-  model_type: GuidedModelType;
-  status: GuidedTrainingStatus;
-  current_step_id: string | null;
-  next_step_id: string | null;
+export interface GuidedTrainingSession extends Omit<
+  GeneratedGuidedTrainingSession,
+  'steps' | 'result' | 'error_code' | 'experiment_state_version'
+> {
   steps: GuidedTrainingStep[];
-  step_outputs: Record<string, unknown>;
   result: {
     status: string;
-    results: Record<string, any>;
+    results: Record<string, unknown>;
     inferred_feature_types?: unknown;
     experiment_state_patch?: Record<string, unknown>;
   } | null;
-  error_message: string | null;
-  error_code?: 'GUIDED_SESSION_SUPERSEDED' | null;
-  experiment_state_version?: number | null;
+  error_code?: GeneratedGuidedTrainingSession['error_code'];
+  experiment_state_version?: GeneratedGuidedTrainingSession['experiment_state_version'];
 }
 
 const guidedBasePath = (modelType: GuidedModelType) =>
@@ -38,10 +47,16 @@ const guidedBasePath = (modelType: GuidedModelType) =>
 
 export const createGuidedTrainingSession = async (
   modelType: GuidedModelType,
-  body: Record<string, any>,
+  body: GuidedTrainingRequestDraft,
   signal?: AbortSignal,
 ) => {
-  return apiClient.post<GuidedTrainingSession>(guidedBasePath(modelType), body, {
+  // UI state deliberately represents unselected optional values as null. The
+  // generated wire contract represents absence by omission, so compact at the
+  // transport boundary instead of broadening the API type throughout the app.
+  const request = Object.fromEntries(
+    Object.entries(body).filter(([, value]) => value !== null && value !== undefined),
+  ) as GeneratedGuidedTrainingRequest;
+  return apiClient.post<GuidedTrainingSession>(guidedBasePath(modelType), request, {
     // Resuming a completed session can validate/copy model artifacts, so this
     // endpoint is not guaranteed to be metadata-only.
     timeoutMs: MODEL_API_TIMEOUTS.EXECUTION,

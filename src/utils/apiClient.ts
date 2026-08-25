@@ -41,6 +41,13 @@ export class ApiNetworkError extends Error {
   }
 }
 
+export interface ApiResponseError extends Error {
+  status: number;
+  payload: unknown;
+  /** Correlates the browser failure with nginx and backend structured logs. */
+  requestId?: string;
+}
+
 const BASE_URL = API_BASE_URL;
 
 const normalizeRequestError = (error: unknown): unknown => {
@@ -319,12 +326,13 @@ const handleResponse = async <T = any>(response: Response, endpoint: string): Pr
     const statusLabel = response.statusText
       ? `HTTP ${response.status} ${response.statusText}`
       : `HTTP ${response.status}`;
-    const requestError = new Error(detail ? `${statusLabel} - ${detail}` : statusLabel) as Error & {
-      status?: number;
-      payload?: unknown;
-    };
+    const requestError = new Error(
+      detail ? `${statusLabel} - ${detail}` : statusLabel,
+    ) as ApiResponseError;
     requestError.status = response.status;
     requestError.payload = parsedBody;
+    const requestId = response.headers.get('X-Request-ID')?.trim();
+    if (requestId) requestError.requestId = requestId;
     throw requestError;
   }
 

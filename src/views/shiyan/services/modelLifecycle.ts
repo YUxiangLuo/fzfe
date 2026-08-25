@@ -1,4 +1,5 @@
 import { apiClient, MODEL_API_TIMEOUTS } from '@/utils/apiClient';
+import type { components } from '@/generated/api-schema';
 import type {
   CurrentProductionPredictionPoint,
   LegacyProductionPredictionPoint,
@@ -30,11 +31,11 @@ type ApiRequestError = Error & {
 
 export type ModelPredictionPoint = WritableProductionPredictionPoint;
 
-interface ModelPredictionMetadata {
-  method_name?: string;
-  forecast_strategy?: string;
-  implementation_notes?: string[];
-}
+type GeneratedPredictionResults = components['schemas']['ProductionPredictionResults'];
+type ModelPredictionMetadata = Pick<
+  GeneratedPredictionResults,
+  'method_name' | 'forecast_strategy' | 'implementation_notes'
+>;
 
 export type ModelPredictionResponse =
   | {
@@ -52,21 +53,13 @@ export type ModelPredictionResponse =
     };
   };
 
-type ProductionPreparationStatus = 'ready' | 'running' | 'failed' | 'completed' | 'superseded';
-
-interface ProductionPreparationResponse {
-  status: string;
-  results: {
-    session_id: string;
-    session_status: ProductionPreparationStatus;
-    completed_step_ids: string[];
-    total_steps: number;
-    next_step: { id: string; label: string } | null;
-    error_message: string | null;
-    preparation_token?: string;
-    prepared_forecast_steps?: number;
-  };
-}
+type ProductionPreparationResponse =
+  components['schemas']['ProductionPreparationSessionResponsePayload'];
+type ProductionPreparationStatus =
+  ProductionPreparationResponse['results']['session_status'];
+type ProductionPreparationRequest =
+  components['schemas']['ModelPrepareProductionRequest'];
+type ModelPredictRequest = components['schemas']['ModelPredictRequest'];
 
 export interface ProductionPreparationProgress {
   completedSteps: number;
@@ -631,13 +624,16 @@ export const predictWithBestModel = async (
   options: PredictWithBestModelOptions = {},
 ): Promise<ModelPredictionResponse> => {
   const modelType = getBackendModelType(selectedBestModel);
+  const preparationRequest = {
+    experiment_id: experimentId,
+    forecast_steps: forecastSteps,
+  } satisfies ProductionPreparationRequest;
   const rawPreparation = await runProductionRequest('prepare', async () =>
-    await apiClient.post<unknown>(`/models/${modelType}/production-preparation/sessions`, {
-      experiment_id: experimentId,
-      forecast_steps: forecastSteps,
-    }, {
-      timeoutMs: MODEL_API_TIMEOUTS.EXECUTION,
-    })
+    await apiClient.post<unknown>(
+      `/models/${modelType}/production-preparation/sessions`,
+      preparationRequest,
+      { timeoutMs: MODEL_API_TIMEOUTS.EXECUTION },
+    )
   );
   let preparation = parseProductionPreparationResponse(rawPreparation, forecastSteps);
   const preparationSessionId = preparation.results.session_id;
@@ -682,14 +678,17 @@ export const predictWithBestModel = async (
   if (!preparationToken) {
     throw invalidProductionResponse('prepare', '生产模型准备结果缺少有效凭证，请重试。', preparation);
   }
+  const predictionRequest = {
+    experiment_id: experimentId,
+    forecast_steps: forecastSteps,
+    preparation_token: preparationToken,
+  } satisfies ModelPredictRequest;
   const rawPrediction = await runProductionRequest('predict', async () =>
-    await apiClient.post<unknown>(`/models/${modelType}/predict`, {
-      experiment_id: experimentId,
-      forecast_steps: forecastSteps,
-      preparation_token: preparationToken,
-    }, {
-      timeoutMs: MODEL_API_TIMEOUTS.PREDICTION,
-    })
+    await apiClient.post<unknown>(
+      `/models/${modelType}/predict`,
+      predictionRequest,
+      { timeoutMs: MODEL_API_TIMEOUTS.PREDICTION },
+    )
   );
   return parseModelPredictionResponse(rawPrediction, forecastSteps);
 };

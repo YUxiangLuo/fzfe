@@ -5,6 +5,7 @@ import {
   discardGuidedTrainingSession,
   runGuidedTrainingStep,
   type GuidedModelType,
+  type GuidedTrainingRequestDraft,
   type GuidedTrainingSession,
 } from '../../../services/guidedTraining';
 import { MODEL_RETRY_LIMITS } from '../constants';
@@ -13,7 +14,7 @@ type TrainingLockSetter = (isLocked: boolean, lockPath?: string | null) => void;
 
 interface UseGuidedModelTrainingOptions<TFinalResult> {
   modelType: GuidedModelType;
-  buildRequestBody: () => Record<string, any> | null;
+  buildRequestBody: () => GuidedTrainingRequestDraft | null;
   onFinalResult: (result: TFinalResult, session: GuidedTrainingSession) => Promise<void> | void;
   persistDraft?: () => Promise<void> | void;
   lockPath?: string | null;

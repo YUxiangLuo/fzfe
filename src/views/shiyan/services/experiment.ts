@@ -1,4 +1,5 @@
 import { apiClient } from "@/utils/apiClient";
+import type { components } from "@/generated/api-schema";
 import type { ExperimentState } from "../store/experiment/types";
 import { buildInitialState } from "../store/experiment/initialState";
 import { STEPS } from "../constants/steps";
@@ -8,17 +9,25 @@ import {
   type ExperimentApiState,
 } from "./experimentAdapter";
 
+type ExperimentCreateRequest = components["schemas"]["ExperimentCreateRequest"];
+type ExperimentRetryRequest = components["schemas"]["ExperimentRetryRequest"];
+type ExperimentEventRequest = components["schemas"]["ExperimentEventRequest"];
+
 export const createExperimentState = async (): Promise<ExperimentState> => {
-  const created = await apiClient.post<ExperimentApiState>("/students/me/experiment-runs", {});
+  const request = {} satisfies ExperimentCreateRequest;
+  const created = await apiClient.post<ExperimentApiState>("/students/me/experiment-runs", request);
   return fromExperimentApi(created);
 };
 
 export const retryRejectedExperimentState = async (
   rejectedReportId: number,
 ): Promise<ExperimentState> => {
+  const request = {
+    rejected_report_id: rejectedReportId,
+  } satisfies ExperimentRetryRequest;
   const created = await apiClient.post<ExperimentApiState>(
     "/students/me/experiment-runs/retry",
-    { rejected_report_id: rejectedReportId },
+    request,
   );
   return fromExperimentApi(created);
 };
@@ -117,11 +126,12 @@ export const recordStepEvent = async (
   stepOrder: number,
   eventType: "STARTED" | "COMPLETED",
 ): Promise<{ message: string; event_id: number }> => {
+  const request = {
+    step_order: stepOrder,
+    event_type: eventType,
+  } satisfies ExperimentEventRequest;
   return await apiClient.post<{ message: string; event_id: number }>(
     `/experiment-runs/${experimentId}/events`,
-    {
-      step_order: stepOrder,
-      event_type: eventType,
-    },
+    request,
   );
 };

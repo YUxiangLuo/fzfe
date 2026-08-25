@@ -9,7 +9,8 @@ import type { ReportStatusResponse } from '../services/reportStatus';
 import { getRetryConflictCurrentExperimentState } from '../services/experiment';
 import { getExperimentResumePath } from '../utils/routeGuards';
 
-const formatDate = (dateString: string) => {
+const formatDate = (dateString: string | null | undefined) => {
+  if (!dateString) return '未记录';
   return new Date(dateString).toLocaleString('zh-CN', {
     year: 'numeric',
     month: '2-digit',
@@ -28,7 +29,7 @@ const getSafeReportStatusError = (_error: unknown): string => {
   return FALLBACK_REPORT_STATUS_ERROR;
 };
 
-const formatScore = (score: number | null) => {
+const formatScore = (score: number | null | undefined) => {
   if (score === null || score === undefined) return '未记录';
   return Number.isInteger(score) ? String(score) : score.toFixed(1);
 };
@@ -445,7 +446,7 @@ const ReportStatusCheck: React.FC = () => {
                     <h3 className="text-sm font-bold text-emerald-900 mb-1">报告得分</h3>
                     <p className="text-3xl font-bold text-gray-900">
                       {formatScore(report.grade)}
-                      {report.grade !== null && <span className="text-base font-medium text-gray-500 ml-1">/ 100</span>}
+                      {report.grade != null && <span className="text-base font-medium text-gray-500 ml-1">/ 100</span>}
                     </p>
                   </div>
                 )}

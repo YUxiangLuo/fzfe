@@ -1,18 +1,14 @@
+import type { components } from '@/generated/api-schema';
 import type {
   LegacyPredictionInterval,
-  PredictionIntervalMetadata,
 } from '../../utils/predictionInterval';
 
 export type ExperimentStatus = "Not Started" | "In Progress" | "Completed";
 
-export type SelectedBestModel =
-  | "ma"
-  | "exp"
-  | "arima"
-  | "lstm"
-  | "ensemble_weighted"
-  | "ensemble_boosting"
-  | "ensemble_stacking";
+export type SelectedBestModel = Exclude<
+  components["schemas"]["ExperimentStateRecord"]["selected_best_model"],
+  null | undefined
+>;
 
 export interface ModelMetrics {
   rmse: number | null;
@@ -36,23 +32,26 @@ export interface ProductSalesData {
   csvData?: string[][];
 }
 
-export interface ProductionPredictionCore {
-  prediction: number;
-  std_dev: number;
-  upper_error_p99: number;
-  uncertainty_source: 'model' | 'empirical' | 'fallback';
-  uncertainty_reason?: string;
-  calibration_source?: string;
-  calibration_mean_error: number | null;
-  calibration_count: number | null;
-  bias_diagnostic_source?: string | null;
-}
+type GeneratedProductionPredictionPoint =
+  components["schemas"]["ProductionPredictionPoint"];
+
+export type ProductionPredictionCore = Pick<
+  GeneratedProductionPredictionPoint,
+  | 'prediction'
+  | 'std_dev'
+  | 'upper_error_p99'
+  | 'uncertainty_source'
+  | 'uncertainty_reason'
+  | 'calibration_source'
+  | 'calibration_mean_error'
+  | 'calibration_count'
+  | 'bias_diagnostic_source'
+>;
 
 export type LegacyProductionPredictionPoint =
   ProductionPredictionCore & LegacyPredictionInterval;
 
-export type CurrentProductionPredictionPoint =
-  ProductionPredictionCore & PredictionIntervalMetadata;
+export type CurrentProductionPredictionPoint = GeneratedProductionPredictionPoint;
 
 /**
  * Historical completed plans written before the uncertainty audit contract
@@ -91,18 +90,7 @@ export interface AdfStationarityRow {
   critical_values: Record<string, number>;
 }
 
-export interface MPSTableRow {
-  period: number;
-  period_label: string;
-  demand_forecast: number;
-  safety_stock: number;
-  planned_production: number;
-  beginning_inventory: number;
-  production_output: number;
-  ending_inventory: number;
-  stockout: number;
-  service_level: number;
-}
+export type MPSTableRow = components["schemas"]["ProductionMpsRow"];
 
 export interface ExperimentSessionState {
   selected_base_models: string[];
