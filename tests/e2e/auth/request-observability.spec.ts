@@ -1,9 +1,11 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { resolveE2ECorsOrigin } from "../helpers/e2e-env";
+import { REQUEST_ID_PATTERN } from "../helpers/request-observability";
 
 const BACKEND_PORT = process.env.E2E_BACKEND_PORT ?? "54127";
 const BACKEND_ORIGIN =
   process.env.E2E_BACKEND_ORIGIN ?? `http://127.0.0.1:${BACKEND_PORT}`;
-const REQUEST_ID_PATTERN = /^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/;
+const FRONTEND_ORIGIN = resolveE2ECorsOrigin();
 
 interface RequestMetrics {
   activeRequests: number;
@@ -58,12 +60,12 @@ test.describe("request observability e2e", () => {
 
   test("keeps correlation and CORS exposure on authentication errors", async ({ request }) => {
     const response = await request.get(`${BACKEND_ORIGIN}/api/v1/client-config`, {
-      headers: { Origin: "http://frontend.e2e.test" },
+      headers: { Origin: FRONTEND_ORIGIN },
     });
 
     expect(response.status()).toBe(401);
     requestId(response);
-    expect(response.headers()["access-control-allow-origin"]).toBe("http://frontend.e2e.test");
+    expect(response.headers()["access-control-allow-origin"]).toBe(FRONTEND_ORIGIN);
     expect(response.headers()["access-control-expose-headers"]?.toLowerCase())
       .toContain("x-request-id");
     await expect(response.json()).resolves.toMatchObject({ error: expect.any(String) });

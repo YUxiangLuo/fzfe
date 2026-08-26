@@ -22,6 +22,7 @@ import {
   type StudentGradeOverview,
 } from "../helpers";
 import { queryE2EDatabase } from "../helpers/database-oracle";
+import { REQUEST_ID_PATTERN } from "../helpers/request-observability";
 
 const BACKEND_PORT = process.env.E2E_BACKEND_PORT ?? "54102";
 const BACKEND_ORIGIN = process.env.E2E_BACKEND_ORIGIN ?? `http://127.0.0.1:${BACKEND_PORT}`;
@@ -419,7 +420,7 @@ test.describe("@teacher @exports 教师端导出专项", () => {
     expect(response.headers.contentLength).toBe("5");
     expect(response.headers.contentDisposition).toContain("inline");
     expect(response.headers.contentType).toBe("application/pdf");
-    expect(response.headers.requestId).toMatch(/^[a-f0-9-]{32,36}$/);
+    expect(response.headers.requestId).toMatch(REQUEST_ID_PATTERN);
   });
 
   test("报告 PDF 拒绝匿名访问和越界范围", async ({ page }) => {
@@ -428,7 +429,7 @@ test.describe("@teacher @exports 教师端导出专项", () => {
 
     const anonymous = await page.request.get(reportUrl);
     expect(anonymous.status()).toBe(401);
-    expect(anonymous.headers()["x-request-id"]).toMatch(/^[a-f0-9-]{32,36}$/);
+    expect(anonymous.headers()["x-request-id"]).toMatch(REQUEST_ID_PATTERN);
 
     const unsatisfiable = await page.request.get(reportUrl, {
       headers: {

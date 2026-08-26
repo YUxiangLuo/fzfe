@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { buildE2EBackendEnv } from "../../tests/e2e/helpers/e2e-env";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 const UPDATE_SCRIPT = path.resolve(ROOT, "update.sh");
@@ -35,6 +36,31 @@ describe("frontend deployment safety", () => {
     expect(updateScript).not.toContain("git pull");
   });
 
+  test("isolates E2E CORS from deployment environment files", () => {
+    const originalCors = process.env.CORS_ALLOWED_ORIGINS;
+    const originalFrontendOrigin = process.env.E2E_FRONTEND_ORIGIN;
+    try {
+      process.env.CORS_ALLOWED_ORIGINS = "https://production.example.test";
+      delete process.env.E2E_FRONTEND_ORIGIN;
+      expect(buildE2EBackendEnv().CORS_ALLOWED_ORIGINS).toBe(
+        "http://frontend.e2e.test",
+      );
+
+      process.env.E2E_FRONTEND_ORIGIN = "http://127.0.0.1:55102";
+      expect(buildE2EBackendEnv().CORS_ALLOWED_ORIGINS).toBe(
+        "http://127.0.0.1:55102",
+      );
+      expect(buildE2EBackendEnv({
+        CORS_ALLOWED_ORIGINS: "http://explicit.e2e.test",
+      }).CORS_ALLOWED_ORIGINS).toBe("http://explicit.e2e.test");
+    } finally {
+      if (originalCors === undefined) delete process.env.CORS_ALLOWED_ORIGINS;
+      else process.env.CORS_ALLOWED_ORIGINS = originalCors;
+      if (originalFrontendOrigin === undefined) delete process.env.E2E_FRONTEND_ORIGIN;
+      else process.env.E2E_FRONTEND_ORIGIN = originalFrontendOrigin;
+    }
+  });
+
   test("prepares and verifies a detached immutable release before activation", async () => {
     const updateScript = await readFile(UPDATE_SCRIPT, "utf8");
 
@@ -67,6 +93,8 @@ describe("frontend deployment safety", () => {
     expect(nginxConfig).toContain("add_header Content-Security-Policy");
     expect(nginxConfig).toContain("frame-ancestors 'none'");
     expect(nginxConfig).toContain('add_header X-Content-Type-Options "nosniff" always;');
+    expect(nginxConfig).toContain("proxy_set_header X-Request-ID $request_id;");
+    expect(nginxConfig).not.toContain("proxy_set_header X-Request-ID $http_x_request_id;");
     expect(nginxConfig).toContain("expires -1;");
     expect(nginxConfig).toContain("expires 1y;");
     expect(nginxConfig).toContain("gzip on;");

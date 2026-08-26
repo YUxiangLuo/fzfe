@@ -26,6 +26,8 @@ type ClientConfig = components["schemas"]["ClientConfigResponse"]["data"];
 
 The shared `apiClient` unwraps responses shaped exactly as `{ data: ... }`, so callers normally use the generated response schema's `data` member rather than the full envelope. Endpoints that also return pagination retain their full envelope.
 
+For non-success responses, `apiClient` accepts only the backend's documented UUID/32-hex `X-Request-ID` forms, stores the normalized value on `ApiResponseError.requestId`, and appends it as a user-reportable request number. This applies to expired-session `401` responses as well. Malformed correlation headers are ignored rather than displayed.
+
 Migration should be incremental: replace handwritten transport DTOs when their service is modified. The experiment, report-status, guided-training, production-preparation and prediction boundaries now derive their request/response fields from generated component schemas. UI-only view models may remain local and should be produced by an explicit adapter rather than made identical to transport data accidentally.
 
 When compatibility requires accepting an older backend shape, derive the current branch from the generated schema and add the legacy branch explicitly at the transport adapter. Do not broaden the generated current contract to `any`, `Record<string, any>`, or an application-wide permissive DTO.

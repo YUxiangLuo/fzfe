@@ -48,6 +48,32 @@ export interface ApiResponseError extends Error {
   requestId?: string;
 }
 
+const RESPONSE_REQUEST_ID_PATTERN =
+  /^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/i;
+
+const getResponseRequestId = (response: Response): string | undefined => {
+  const candidate = response.headers.get("X-Request-ID")?.trim();
+  return candidate && RESPONSE_REQUEST_ID_PATTERN.test(candidate)
+    ? candidate.toLowerCase()
+    : undefined;
+};
+
+const createApiResponseError = (
+  message: string,
+  status: number,
+  payload: unknown,
+  requestId?: string,
+): ApiResponseError => {
+  const diagnosticMessage = requestId
+    ? `${message}（请求编号：${requestId}）`
+    : message;
+  const error = new Error(diagnosticMessage) as ApiResponseError;
+  error.status = status;
+  error.payload = payload;
+  if (requestId) error.requestId = requestId;
+  return error;
+};
+
 const BASE_URL = API_BASE_URL;
 
 const normalizeRequestError = (error: unknown): unknown => {
@@ -299,12 +325,19 @@ const handleResponse = async <T = any>(response: Response, endpoint: string): Pr
     }
   }
 
+  const requestId = getResponseRequestId(response);
+
   if (
     response.status === 401
     && !isCurrentPasswordMismatchResponse(response, endpoint, parsedBody)
   ) {
     clearSessionAndRedirect();
-    throw new Error("会话已过期，请重新登录");
+    throw createApiResponseError(
+      "会话已过期，请重新登录",
+      response.status,
+      parsedBody,
+      requestId,
+    );
   }
 
   if (!response.ok) {
@@ -326,14 +359,12 @@ const handleResponse = async <T = any>(response: Response, endpoint: string): Pr
     const statusLabel = response.statusText
       ? `HTTP ${response.status} ${response.statusText}`
       : `HTTP ${response.status}`;
-    const requestError = new Error(
+    throw createApiResponseError(
       detail ? `${statusLabel} - ${detail}` : statusLabel,
-    ) as ApiResponseError;
-    requestError.status = response.status;
-    requestError.payload = parsedBody;
-    const requestId = response.headers.get('X-Request-ID')?.trim();
-    if (requestId) requestError.requestId = requestId;
-    throw requestError;
+      response.status,
+      parsedBody,
+      requestId,
+    );
   }
 
   return unwrapSuccessPayload<T>(parsedBody) ?? (null as T);

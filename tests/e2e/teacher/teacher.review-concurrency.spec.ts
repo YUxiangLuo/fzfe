@@ -1,4 +1,10 @@
-import { expect, test, type APIResponse, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type APIResponse,
+  type Page,
+} from "@playwright/test";
 import {
   TEST_DATA,
   getAuthedJson,
@@ -9,11 +15,11 @@ import {
   queryE2EDatabase,
   runE2EDatabaseStatements,
 } from "../helpers/database-oracle";
+import { REQUEST_ID_PATTERN } from "../helpers/request-observability";
 
 const BACKEND_PORT = process.env.E2E_BACKEND_PORT ?? "54102";
 const BACKEND_ORIGIN =
   process.env.E2E_BACKEND_ORIGIN ?? `http://127.0.0.1:${BACKEND_PORT}`;
-const REQUEST_ID_PATTERN = /^(?:[a-f0-9]{32}|[a-f0-9-]{36})$/;
 
 interface ReviewFixture {
   username: string;
@@ -115,12 +121,12 @@ async function openReviewSnapshot(page: Page, fixture: ReviewFixture): Promise<{
 }
 
 async function submitReview(
-  page: Page,
+  request: APIRequestContext,
   token: string,
   reportId: number,
   data: Record<string, unknown>,
 ): Promise<APIResponse> {
-  return page.request.put(`${BACKEND_ORIGIN}/api/v1/reports/${reportId}`, {
+  return request.put(`${BACKEND_ORIGIN}/api/v1/reports/${reportId}`, {
     headers: { Authorization: `Bearer ${token}` },
     data,
   });
@@ -150,7 +156,10 @@ function expectCorrelated(response: APIResponse): string {
 }
 
 test.describe("@teacher report review concurrency", () => {
-  test("two graders using one revision produce exactly one winner", async ({ page }) => {
+  test("two independent clients using one revision produce exactly one winner", async ({
+    page,
+    request,
+  }) => {
     const fixture = createReviewFixture("grade_grade");
     try {
       const { token, report } = await openReviewSnapshot(page, fixture);
@@ -160,8 +169,12 @@ test.describe("@teacher report review concurrency", () => {
         { grade: 92, feedback: "并发评阅候选 B" },
       ];
 
-      const responses = await Promise.all(candidates.map((candidate) =>
-        submitReview(page, token, fixture.reportId, {
+      // Browser-context and standalone request fixtures use independent HTTP
+      // clients, so transport serialization cannot turn this into one client
+      // issuing two requests sequentially.
+      const clients = [page.request, request] as const;
+      const responses = await Promise.all(candidates.map((candidate, index) =>
+        submitReview(clients[index]!, token, fixture.reportId, {
           expected_status: "submitted",
           expected_review_revision: revision,
           status: "graded",
@@ -197,7 +210,7 @@ test.describe("@teacher report review concurrency", () => {
         reviewer_username: "teacher1",
       });
 
-      const staleRetry = await submitReview(page, token, fixture.reportId, {
+      const staleRetry = await submitReview(page.request, token, fixture.reportId, {
         expected_status: "submitted",
         expected_review_revision: revision,
         status: "graded",
@@ -211,20 +224,23 @@ test.describe("@teacher report review concurrency", () => {
     }
   });
 
-  test("grading and rejection race preserve one atomic terminal state", async ({ page }) => {
+  test("independent grading and rejection clients preserve one atomic terminal state", async ({
+    page,
+    request,
+  }) => {
     const fixture = createReviewFixture("grade_reject");
     try {
       const { token, report } = await openReviewSnapshot(page, fixture);
       const revision = report.review_revision!;
       const responses = await Promise.all([
-        submitReview(page, token, fixture.reportId, {
+        submitReview(page.request, token, fixture.reportId, {
           expected_status: "submitted",
           expected_review_revision: revision,
           status: "graded",
           grade: 86,
           feedback: "评分操作获胜",
         }),
-        submitReview(page, token, fixture.reportId, {
+        submitReview(request, token, fixture.reportId, {
           expected_status: "submitted",
           expected_review_revision: revision,
           status: "rejected",
