@@ -89,7 +89,7 @@ bun run tests/e2e/run.ts full --dry-run
 | `bun run e2e:teacher:smoke` | 教师端 smoke 测试 |
 | `bun run e2e:teacher` | 运行教师端测试 |
 | `bun run e2e:teacher:headed` | 教师端测试（带浏览器界面） |
-| `bun run e2e:auth` | 认证加固回归：登录限流、自助注册限流、`null` 注册 JSON 400 |
+| `bun run e2e:auth` | 认证与可观测性回归：登录/注册限流、请求 ID 规范化、CORS 暴露和请求指标 |
 | `bun run e2e:runtime-cleanup` | 运行时磁盘清理回归：启动清理导出、临时上传、guided training 和模型产物 |
 | `bun run e2e:assistant:smoke` | 助教端 smoke 测试 |
 | `bun run e2e:assistant` | 运行助教端测试 |
@@ -113,7 +113,9 @@ bun run tests/e2e/run.ts full --dry-run
 - `smoke` 脚本会先执行一次 `bun run e2e:gen`，确保在干净环境里也能拿到 `tests/e2e/fixtures.ts` 这份生成常量。
 - `smoke` 会按 `E2E_BACKEND_DIR` 定位后端；未配置时默认识别同级 `../fzbe`，并通过 Playwright `globalSetup` 重置数据库。
 - 全量套件继续覆盖 CRUD、导出、分页和复杂边缘场景，适合在完整环境下回归。
-- 常规 Playwright 配置会把认证限流阈值抬高，避免长套件中的重复登录误伤；`e2e:auth` 会单独压低阈值来验证限流本身。
+- 教师套件还验证同一评阅 revision 的评分/驳回竞争只能有一个赢家，并用独立数据库 oracle 检查报告与 `experiment_grade` 原子一致。
+- 报告文件测试通过真实浏览器 Range 请求校验 206 body/header 一致性、请求关联、匿名拒绝和 416 越界响应。
+- 常规 Playwright 配置会把认证限流阈值抬高，避免长套件中的重复登录误伤；`e2e:auth` 会单独压低阈值来验证限流本身，并检查请求 ID 与 runtime metrics。
 - `e2e:runtime-cleanup` 会用专门启动脚本先写入磁盘清理夹具，再启动真实后端验证 startup cleanup；不要和其他套件并行运行。
 - 各 Playwright 配置都会执行各自的数据库重置流程，不要手动并行启动多个套件；仓库内脚本默认按顺序执行。
 

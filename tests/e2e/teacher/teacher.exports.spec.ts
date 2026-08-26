@@ -271,6 +271,30 @@ async function chooseTeacherClassInReports(page: Page) {
   await expect(teacherStudentRow).toBeVisible();
 }
 
+async function loadDownloadableReport(page: Page): Promise<{
+  report: ExperimentReport & { pdf_file_path: string };
+  token: string;
+}> {
+  await loginAsTeacherAccount(page);
+  const token = await page.evaluate(() => localStorage.getItem("teacherToken"));
+  expect(token).toBeTruthy();
+
+  const reports = await getAuthedJson<ExperimentReport[]>(
+    page,
+    BACKEND_ORIGIN,
+    `/api/v1/classes/${TEST_DATA.teacherClassId}/reports`,
+  );
+  const report = reports.find((candidate) =>
+    candidate.pdf_file_available === true && Boolean(candidate.pdf_file_path),
+  );
+  expect(report, "a report with an available PDF").toBeDefined();
+
+  return {
+    report: report as ExperimentReport & { pdf_file_path: string },
+    token: token!,
+  };
+}
+
 test.describe("@teacher @exports 教师端导出专项", () => {
   test("班级学生导入模板 CSV 字段和样例正确", async ({ page }) => {
     await loginAsTeacherAccount(page);
@@ -362,6 +386,59 @@ test.describe("@teacher @exports 教师端导出专项", () => {
       .sort();
     expect(expectedEntries.length).toBeGreaterThan(0);
     expect(await listZipEntries(zipBytes)).toEqual(expectedEntries);
+  });
+
+  test("受保护的报告 PDF 支持标准字节范围请求", async ({ page }) => {
+    const { report, token } = await loadDownloadableReport(page);
+    const reportUrl = new URL(report.pdf_file_path, BACKEND_ORIGIN).toString();
+    const response = await page.evaluate(async ({ url, authToken }) => {
+      const result = await fetch(url, {
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          Range: "bytes=0-4",
+        },
+      });
+      return {
+        status: result.status,
+        headers: {
+          acceptRanges: result.headers.get("Accept-Ranges"),
+          contentRange: result.headers.get("Content-Range"),
+          contentLength: result.headers.get("Content-Length"),
+          contentDisposition: result.headers.get("Content-Disposition"),
+          contentType: result.headers.get("Content-Type"),
+          requestId: result.headers.get("X-Request-ID"),
+        },
+        bytes: Array.from(new Uint8Array(await result.arrayBuffer())),
+      };
+    }, { url: reportUrl, authToken: token });
+
+    expect(response.status).toBe(206);
+    expect(Buffer.from(response.bytes).toString("ascii")).toBe("%PDF-");
+    expect(response.headers.acceptRanges).toBe("bytes");
+    expect(response.headers.contentRange).toMatch(/^bytes 0-4\/\d+$/);
+    expect(response.headers.contentLength).toBe("5");
+    expect(response.headers.contentDisposition).toContain("inline");
+    expect(response.headers.contentType).toBe("application/pdf");
+    expect(response.headers.requestId).toMatch(/^[a-f0-9-]{32,36}$/);
+  });
+
+  test("报告 PDF 拒绝匿名访问和越界范围", async ({ page }) => {
+    const { report, token } = await loadDownloadableReport(page);
+    const reportUrl = new URL(report.pdf_file_path, BACKEND_ORIGIN).toString();
+
+    const anonymous = await page.request.get(reportUrl);
+    expect(anonymous.status()).toBe(401);
+    expect(anonymous.headers()["x-request-id"]).toMatch(/^[a-f0-9-]{32,36}$/);
+
+    const unsatisfiable = await page.request.get(reportUrl, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Range: "bytes=999999999-999999999",
+      },
+    });
+    expect(unsatisfiable.status()).toBe(416);
+    expect(unsatisfiable.headers()["content-range"]).toMatch(/^bytes \*\/\d+$/);
+    expect((await unsatisfiable.body()).byteLength).toBe(0);
   });
 
   test("成绩总览 CSV 字段、状态和分数正确", async ({ page }) => {

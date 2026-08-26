@@ -79,6 +79,9 @@ export interface ExperimentReport {
   status?: "submitted" | "graded" | "rejected" | "redo_in_progress";
   submitted_at: string | null;
   pdf_file_path: string | null;
+  pdf_file_available?: boolean;
+  review_revision?: string | null;
+  experiment_grade?: Record<string, number | null> | null;
   grade: number | null;
   feedback: string | null;
   grader_name: string | null;
