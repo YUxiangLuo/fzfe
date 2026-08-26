@@ -64,6 +64,75 @@ const JSON_FIXTURE_FIELDS = new Set([
   "ensemble_stacking_base_models",
 ]);
 
+const SEED_PRODUCTION_PREDICTION_EVIDENCE_SCRIPT = `
+import crypto from "node:crypto";
+import mysql from "mysql2/promise";
+import { assertE2eDatabaseResetAllowed } from "./scripts/test-database-reset-guard";
+import { issueProductionForecastEvidence } from "./src/modules/experiments/production-forecast-evidence";
+
+assertE2eDatabaseResetAllowed(process.env);
+
+const experimentId = Number(process.env.E2E_EXPERIMENT_ID);
+const forecasts = JSON.parse(process.env.E2E_PRODUCTION_FORECASTS ?? "null");
+if (!Number.isInteger(experimentId) || experimentId <= 0) throw new Error("Invalid E2E experiment id");
+if (!Array.isArray(forecasts) || forecasts.length === 0) throw new Error("Invalid E2E production forecasts");
+
+const conn = await mysql.createConnection({
+  host: process.env.DB_HOST,
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD ?? "",
+  database: process.env.DB_DATABASE,
+  charset: "utf8mb4",
+});
+try {
+  const [experiments] = await conn.query(
+    "SELECT student_id FROM experiment_status WHERE experiment_id = ? LIMIT 1",
+    [experimentId],
+  );
+  const studentId = Number(experiments[0]?.student_id);
+  if (!Number.isInteger(studentId) || studentId <= 0) throw new Error("E2E experiment student not found");
+
+  const runId = crypto.randomUUID();
+  const productionRevision = crypto.randomUUID();
+  await conn.query(
+    "UPDATE model_training_runs SET is_active = FALSE WHERE experiment_id = ? AND model_type = 'ma' AND is_active = TRUE",
+    [experimentId],
+  );
+  await conn.query(
+    \`INSERT INTO model_training_runs
+      (run_id, experiment_id, student_id, model_type, request_hash, dataset_revision,
+       runtime_revision, parameters, metrics, artifact_path, production_artifact_path,
+       production_artifact_forecast_steps, production_revision, is_active)
+     VALUES (?, ?, ?, 'ma', ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE)\`,
+    [
+      runId,
+      experimentId,
+      studentId,
+      "1".repeat(64),
+      "2".repeat(64),
+      "3".repeat(64),
+      JSON.stringify({ window: 6 }),
+      JSON.stringify({ rmse: 12.3, mae: 9.1, r2: 0.82 }),
+      process.cwd() + "/py/trained_models/exp" + experimentId + "-student" + studentId + "-e2e-mocked-ma-training.pkl",
+      process.cwd() + "/py/trained_models/exp" + experimentId + "-student" + studentId + "-e2e-mocked-ma-production.pkl",
+      forecasts.length,
+      productionRevision,
+    ],
+  );
+  console.log(issueProductionForecastEvidence({
+    experiment_id: experimentId,
+    student_id: studentId,
+    model_type: "ma",
+    run_id: runId,
+    production_revision: productionRevision,
+    forecast_steps: forecasts.length,
+    forecasts,
+  }));
+} finally {
+  await conn.end();
+}
+`;
+
 const SEED_SERVER_MANAGED_FIELDS_SCRIPT = `
 import mysql from "mysql2/promise";
 
@@ -130,6 +199,19 @@ export const seedManagedExperimentFixture = (
   experimentId: number,
   patch: ExperimentPatch,
 ) => seedServerManagedFields(experimentId, patch);
+
+export const seedProductionPredictionEvidenceFixture = (
+  experimentId: number,
+  forecasts: readonly unknown[],
+): string => execFileSync("bun", ["-e", SEED_PRODUCTION_PREDICTION_EVIDENCE_SCRIPT], {
+  cwd: BE_DIR,
+  env: {
+    ...process.env,
+    E2E_EXPERIMENT_ID: String(experimentId),
+    E2E_PRODUCTION_FORECASTS: JSON.stringify(forecasts),
+  },
+  encoding: "utf8",
+}).trim();
 
 const partitionFixtureOverrides = (overrides: ExperimentPatch) => {
   const writable: ExperimentPatch = {};

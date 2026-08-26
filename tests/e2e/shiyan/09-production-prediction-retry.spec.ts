@@ -1,11 +1,12 @@
 import type { Page, Request } from "@playwright/test";
 import { test, expect } from "./fixtures";
-import { prepareProductionStageExperiment } from "./support/model-training";
+import {
+  prepareProductionStageExperiment,
+  seedProductionPredictionEvidenceFixture,
+} from "./support/model-training";
 
 const PREPARATION_TOKEN = "11111111-1111-4111-8111-111111111111";
 const PREPARATION_SESSION_ID = "22222222-2222-4222-8222-222222222222";
-const FORECAST_EVIDENCE = "e2e-opaque-forecast-evidence";
-
 const mockProductionPreparation = async (page: Page) => {
   await page.route("**/api/v1/models/ma/production-preparation/sessions", async (route) => {
     if (route.request().method() !== "POST") {
@@ -91,7 +92,12 @@ test.describe("@shiyan production prediction manual retries", () => {
     studentApi,
     studentApp,
   }) => {
-    await prepareProductionStageExperiment(studentApi);
+    const experiment = await prepareProductionStageExperiment(studentApi);
+    const predictions = buildPredictions();
+    const forecastEvidence = seedProductionPredictionEvidenceFixture(
+      experiment.experiment_id,
+      predictions,
+    );
     await mockProductionPreparation(page);
 
     let predictAttempts = 0;
@@ -118,8 +124,8 @@ test.describe("@shiyan production prediction manual retries", () => {
         body: JSON.stringify({
           status: "success",
           results: {
-            predictions: buildPredictions(),
-            forecast_evidence: FORECAST_EVIDENCE,
+            predictions,
+            forecast_evidence: forecastEvidence,
           },
         }),
       });
@@ -149,7 +155,12 @@ test.describe("@shiyan production prediction manual retries", () => {
     studentApi,
     studentApp,
   }) => {
-    await prepareProductionStageExperiment(studentApi);
+    const experiment = await prepareProductionStageExperiment(studentApi);
+    const predictions = buildPredictions();
+    const forecastEvidence = seedProductionPredictionEvidenceFixture(
+      experiment.experiment_id,
+      predictions,
+    );
     await mockProductionPreparation(page);
 
     let predictAttempts = 0;
@@ -178,8 +189,8 @@ test.describe("@shiyan production prediction manual retries", () => {
         body: JSON.stringify({
           status: "success",
           results: {
-            predictions: buildPredictions(),
-            forecast_evidence: FORECAST_EVIDENCE,
+            predictions,
+            forecast_evidence: forecastEvidence,
           },
         }),
       });
@@ -209,7 +220,12 @@ test.describe("@shiyan production prediction manual retries", () => {
     studentApi,
     studentApp,
   }) => {
-    await prepareProductionStageExperiment(studentApi);
+    const experiment = await prepareProductionStageExperiment(studentApi);
+    const predictions = buildPredictions();
+    const forecastEvidence = seedProductionPredictionEvidenceFixture(
+      experiment.experiment_id,
+      predictions,
+    );
     await mockProductionPreparation(page);
 
     let predictAttempts = 0;
@@ -229,8 +245,8 @@ test.describe("@shiyan production prediction manual retries", () => {
         body: JSON.stringify({
           status: "success",
           results: {
-            predictions: buildPredictions(),
-            forecast_evidence: FORECAST_EVIDENCE,
+            predictions,
+            forecast_evidence: forecastEvidence,
           },
         }),
       });

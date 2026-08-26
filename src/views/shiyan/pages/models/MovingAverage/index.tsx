@@ -104,6 +104,7 @@ const MovingAverageStepper: React.FC = () => {
 
     // 进入隐藏的参数验证页面
     if (currentStep?.id === 'params') {
+      if (windowSize === '') return;
       navigate(VALIDATION_PATH);
       return;
     }
@@ -232,7 +233,7 @@ const MovingAverageStepper: React.FC = () => {
       onPrevious={handlePrevious}
       isPreviousDisabled={retryCount >= MODEL_RETRY_LIMITS.maxFailures || isLoading}
       // 计算请求loading的时候 计算请求返回错误的时候 window验证失败的时候不能点击下一步
-      isNextDisabled={isLoading || !!error || (isValidationPage && !isValidWindowSize) || (currentStep.id === 'results' && !results)}
+      isNextDisabled={isLoading || !!error || (currentStep.id === 'params' && windowSize === '') || (isValidationPage && !isValidWindowSize) || (currentStep.id === 'results' && !results)}
       nextButtonText={getNextButtonText()}
       footerPrimaryAction={currentStep.id === 'results' ? (
         <GuidedTrainingPrimaryAction

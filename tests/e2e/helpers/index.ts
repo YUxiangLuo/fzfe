@@ -381,66 +381,59 @@ export async function selectTopFilterOption(
   optionText: string,
   optionTimeout = 3_000,
 ): Promise<void> {
-  const selects = page.locator(".ant-select");
-  const count = await selects.count();
-  const seenOptions: string[] = [];
+  // Every caller selects a class. Target the named class combobox directly;
+  // iterating all Ant Selects can open the adjacent academic-term control and
+  // then accidentally keep reading its animated portal in newer Chromium.
+  const combobox = page.getByRole("combobox", { name: "选择班级" }).first();
+  await expect(combobox).toBeVisible({ timeout: 20_000 });
+  const select = combobox.locator(
+    "xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ant-select ')][1]",
+  );
+  if ((await select.textContent())?.includes(optionText)) return;
 
-  for (let index = 0; index < count; index += 1) {
-    const select = selects.nth(index);
-    if (!(await select.isVisible().catch(() => false))) continue;
-    if ((await select.textContent())?.includes(optionText)) return;
+  await select.click();
+  const popupId = await readOpenPopupId(combobox, 1_000);
+  const dropdown = popupId
+    ? page
+        .locator(`#${popupId}`)
+        .locator("xpath=ancestor-or-self::*[contains(@class, 'ant-select-dropdown')][1]")
+    : page.locator(".ant-select-dropdown:not(.ant-select-dropdown-hidden)").last();
+  await expect(dropdown).toBeVisible({ timeout: 5_000 });
 
-    await select.click();
-    const popupId = await readOpenPopupId(select.getByRole("combobox").first(), 1_000);
-    const dropdown = popupId
-      ? page
-          .locator(`#${popupId}`)
-          .locator("xpath=ancestor-or-self::*[contains(@class, 'ant-select-dropdown')][1]")
-      : page.locator(".ant-select-dropdown:not(.ant-select-dropdown-hidden)").last();
-    const hasVisibleDropdown = await dropdown
-      .waitFor({ state: "visible", timeout: 2_000 })
-      .then(() => true)
-      .catch(() => false);
-    if (!hasVisibleDropdown) continue;
-
-    // Options are rendered asynchronously from fetched data, so the target may
-    // not exist at the instant the overlay turns visible. Poll instead of
-    // sampling once, otherwise a freshly created record is reported missing
-    // while it is still being painted.
-    const option = dropdown
+  // Options are rendered asynchronously from fetched data, so wait for the
+  // exact class in this combobox's portal rather than sampling all open menus.
+  const option = dropdown
+    .locator(".ant-select-item-option")
+    .filter({ hasText: optionText })
+    .last();
+  const hasOption = await option
+    .waitFor({ state: "attached", timeout: optionTimeout })
+    .then(() => true)
+    .catch(() => false);
+  if (!hasOption) {
+    const seenOptions = await dropdown
       .locator(".ant-select-item-option")
-      .filter({ hasText: optionText })
-      .last();
-    const hasOption = await option
-      .waitFor({ state: "attached", timeout: optionTimeout })
-      .then(() => true)
-      .catch(() => false);
-
-    if (hasOption) {
-      await option.scrollIntoViewIfNeeded().catch(() => undefined);
-      await option.click();
-      await expect(select).toContainText(optionText);
-      await dropdown
-        .waitFor({ state: "hidden", timeout: 2_000 })
-        .catch(() => undefined);
-      return;
-    }
-
-    seenOptions.push(
-      ...(await dropdown.locator(".ant-select-item-option").allInnerTexts().catch(() => [])),
+      .allInnerTexts()
+      .catch(() => []);
+    throw new Error(
+      `Cannot find class filter option: ${optionText}. Options seen: ${
+        seenOptions.length > 0 ? seenOptions.join(" | ") : "(none)"
+      }`,
     );
-    await page.keyboard.press("Escape");
-    await dropdown
-      .waitFor({ state: "hidden", timeout: 2_000 })
-      .catch(() => undefined);
-    await page.locator("body").click({ position: { x: 1, y: 1 } }).catch(() => undefined);
   }
 
-  throw new Error(
-    `Cannot find top filter option: ${optionText}. Options seen: ${
-      seenOptions.length > 0 ? seenOptions.join(" | ") : "(none)"
-    }`,
-  );
+  await option.scrollIntoViewIfNeeded().catch(() => undefined);
+  try {
+    await option.click({ timeout: 3_000 });
+  } catch {
+    // System Chromium can report rc-virtual-list's attached option as covered
+    // throughout the popup motion even though it is the active class portal.
+    // A DOM click preserves the application event path without guessing by
+    // text across unrelated academic-term dropdowns.
+    await option.evaluate((element) => (element as HTMLElement).click());
+  }
+  await expect(select).toContainText(optionText);
+  await dropdown.waitFor({ state: "hidden", timeout: 2_000 }).catch(() => undefined);
 }
 
 // ===== Locator Helpers =====

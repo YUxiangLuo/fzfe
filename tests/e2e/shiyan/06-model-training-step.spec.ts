@@ -426,6 +426,24 @@ test.describe("@shiyan model training step", () => {
     await expect(page.getByRole("button", { name: "下一步" })).toBeDisabled();
   });
 
+  test("blank MA, ES, and ARIMA parameters keep the next action disabled", async ({
+    page,
+    studentApi,
+    studentApp,
+  }) => {
+    await prepareModelStageExperiment(studentApi);
+
+    for (const route of [
+      "/model/moving-average/params",
+      "/model/exponential-smoothing/params",
+      "/model/arima/differencing",
+    ]) {
+      await studentApp.open(route);
+      await studentApp.expectHash(route);
+      await expect(page.getByRole("button", { name: "下一步" })).toBeDisabled();
+    }
+  });
+
   test("moving-average results recover even after repeated backend busy responses", async ({
     page,
     studentApi,

@@ -100,6 +100,7 @@ const ExponentialSmoothingStepper: React.FC = () => {
 
   const handleNext = async () => {
     if (currentStep?.id === 'params') {
+      if (alpha === '') return;
       navigate(VALIDATION_PATH);
       return;
     }
@@ -207,7 +208,7 @@ const ExponentialSmoothingStepper: React.FC = () => {
       onNext={handleNext}
       onPrevious={handlePrevious}
       isPreviousDisabled={retryCount >= MODEL_RETRY_LIMITS.maxFailures || isLoading}
-      isNextDisabled={isLoading || !!error || (isValidationPage && !isValidAlpha) || (currentStep.id === 'results' && !results)}
+      isNextDisabled={isLoading || !!error || (currentStep.id === 'params' && alpha === '') || (isValidationPage && !isValidAlpha) || (currentStep.id === 'results' && !results)}
       nextButtonText={getNextButtonText()}
       footerPrimaryAction={currentStep.id === 'results' ? (
         <GuidedTrainingPrimaryAction

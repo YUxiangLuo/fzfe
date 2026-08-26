@@ -323,6 +323,7 @@ const ARIMAStepper: React.FC = () => {
     }
 
     if (currentStep?.id === 'differencing') {
+      if (selectedD === '') return;
       navigate(DIFFERENCING_VALIDATION_PATH);
       return;
     }
@@ -531,6 +532,7 @@ const ARIMAStepper: React.FC = () => {
         isAutoregressionInfoPage ||
         isDifferencingInfoPage ||
         isInformationCriteriaInfoPage ||
+        (currentStep.id === 'differencing' && selectedD === '') ||
         (isDifferencingValidationPage && !isValidDifferencing) ||
         (currentStep.id === 'autoparams' && !results)
       }
