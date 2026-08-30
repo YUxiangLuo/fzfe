@@ -3,6 +3,7 @@ set -euo pipefail
 
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$project_root"
+./scripts/run-pinned-bun.sh --version
 
 service_name="${FZFE_NGINX_SERVICE:-nginx}"
 releases_root="${FZFE_RELEASES_ROOT:-/var/www/fangzhen-releases}"
@@ -211,14 +212,14 @@ git worktree add --detach "$release_dir" "$target_commit"
 echo "===========PREPARE FRONTEND RELEASE============"
 (
   cd "$release_dir"
-  bun install --frozen-lockfile
-  E2E_BACKEND_DIR="$backend_dir" bun run e2e:gen
-  API_BACKEND_DIR="$backend_dir" bun run api:check
-  TIMEOUT_BACKEND_DIR="$backend_dir" bun run timeout:check
+  ./scripts/run-pinned-bun.sh install --frozen-lockfile
+  E2E_BACKEND_DIR="$backend_dir" ./scripts/run-pinned-bun.sh run e2e:gen
+  API_BACKEND_DIR="$backend_dir" ./scripts/run-pinned-bun.sh run api:check
+  TIMEOUT_BACKEND_DIR="$backend_dir" ./scripts/run-pinned-bun.sh run timeout:check
   ./actions.sh
-  bun audit
-  bun run test:check
-  bunx vite build
+  ./scripts/run-pinned-bun.sh audit
+  ./scripts/run-pinned-bun.sh run test:check
+  ./scripts/run-pinned-bun.sh x vite build
   printf '{"app":"fangzhen-fe","commit":"%s"}\n' "$target_commit" > dist/release.json
   (
     cd dist

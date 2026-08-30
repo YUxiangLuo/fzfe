@@ -104,7 +104,7 @@ const ExperimentLogs: React.FC = () => {
             setIsLoadingLogs(true);
             setError(null);
             try {
-                const data = await apiClient.get(`/classes/${selectedClassId}/experiment-runs`, { signal: controller.signal });
+                const data = await apiClient.get<StudentExperimentLog[]>(`/classes/${selectedClassId}/experiment-runs`, { signal: controller.signal });
                 if (controller.signal.aborted) return;
                 setLogs(data || []);
             } catch (err: unknown) {

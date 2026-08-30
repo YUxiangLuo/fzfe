@@ -222,7 +222,7 @@ const ClassManagement: React.FC = () => {
         setIsStudentsLoading(true);
 
         try {
-            const response = await apiClient.get(`/classes/${classItem.class_id}`);
+            const response = await apiClient.get<Class & { students?: Student[] }>(`/classes/${classItem.class_id}`);
             setStudents(response.students || []);
         } catch (err: unknown) {
             message.error(getErrorMessage(err, '获取学生列表失败'));

@@ -146,7 +146,7 @@ const ExperimentReports: React.FC = () => {
             setIsLoadingReports(true);
             setError(null);
             try {
-                const data = await apiClient.get(`/classes/${selectedClassId}/reports`, { signal: controller.signal });
+                const data = await apiClient.get<ExperimentReport[]>(`/classes/${selectedClassId}/reports`, { signal: controller.signal });
                 if (controller.signal.aborted) return;
                 setReports(data || []);
             } catch (err: unknown) {

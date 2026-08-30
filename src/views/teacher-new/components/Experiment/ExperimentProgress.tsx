@@ -113,7 +113,7 @@ const ExperimentProgress: React.FC = () => {
             setIsLoadingProgress(true);
             setError(null);
             try {
-                const data = await apiClient.get(`/classes/${selectedClassId}/experiment-events`, { signal: controller.signal });
+                const data = await apiClient.get<ProgressType[]>(`/classes/${selectedClassId}/experiment-events`, { signal: controller.signal });
                 if (controller.signal.aborted) return;
                 setProgressData(data || []);
             } catch (err: unknown) {

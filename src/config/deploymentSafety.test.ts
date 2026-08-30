@@ -66,19 +66,23 @@ describe("frontend deployment safety", () => {
 
     expect(updateScript).toContain("flock -n 9");
     expect(updateScript).toContain("git worktree add --detach");
-    expect(updateScript).toContain("bun install --frozen-lockfile");
-    expect(updateScript).toContain('API_BACKEND_DIR="$backend_dir" bun run api:check');
-    expect(updateScript).toContain('TIMEOUT_BACKEND_DIR="$backend_dir" bun run timeout:check');
-    expect(updateScript).toContain("bun audit");
-    expect(updateScript).toContain("bun run test:check");
-    expect(updateScript).toContain("bunx vite build");
+    expect(updateScript).toContain("./scripts/run-pinned-bun.sh install --frozen-lockfile");
+    expect(updateScript).toContain(
+      'API_BACKEND_DIR="$backend_dir" ./scripts/run-pinned-bun.sh run api:check',
+    );
+    expect(updateScript).toContain(
+      'TIMEOUT_BACKEND_DIR="$backend_dir" ./scripts/run-pinned-bun.sh run timeout:check',
+    );
+    expect(updateScript).toContain("./scripts/run-pinned-bun.sh audit");
+    expect(updateScript).toContain("./scripts/run-pinned-bun.sh run test:check");
+    expect(updateScript).toContain("./scripts/run-pinned-bun.sh x vite build");
     expect(updateScript).toContain("dist/release.json");
     expect(updateScript).toContain("release-assets.txt");
     expect(updateScript).toContain("find images -type f -name '*-v[0-9]*.webp'");
     expect(updateScript).toContain("images/*-v[0-9]*.webp");
     expect(updateScript).toContain("copy_manifest_assets");
     expect(updateScript).toContain("assert_backend_checkout_unchanged");
-    expect(updateScript.indexOf("bunx vite build")).toBeLessThan(
+    expect(updateScript.indexOf("./scripts/run-pinned-bun.sh x vite build")).toBeLessThan(
       updateScript.indexOf("ACTIVATE FRONTEND RELEASE"),
     );
   });

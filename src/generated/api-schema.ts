@@ -4756,6 +4756,15 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope"];
                 };
             };
+            /** @description 未认证或会话已失效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     listCompaniesByIndustry: {
@@ -4776,6 +4785,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataEnvelope"];
+                };
+            };
+            /** @description 未认证或会话已失效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -4799,6 +4817,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataEnvelope"];
+                };
+            };
+            /** @description 未认证或会话已失效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -6841,6 +6868,15 @@ export interface operations {
                     "application/json": {
                         data: components["schemas"]["AcademicTerm"][];
                     };
+                };
+            };
+            /** @description 未认证或会话已失效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

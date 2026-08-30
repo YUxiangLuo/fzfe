@@ -113,7 +113,7 @@ const PersonalInfo: React.FC = () => {
             const values = await editForm.validateFields();
             setIsSaving(true);
 
-            const updatedUser = await apiClient.put('/users/me', {
+            const updatedUser = await apiClient.put<User>('/users/me', {
                 full_name: values.full_name.trim(),
                 phone_number: values.phone_number?.trim() || null,
                 email: values.email.trim(),

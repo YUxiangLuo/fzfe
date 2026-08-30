@@ -88,7 +88,7 @@ const StudentManagement: React.FC = () => {
         setIsLoadingStudents(true);
         setError(null);
         try {
-            const data = await apiClient.get(`/classes/${classId}/students`);
+            const data = await apiClient.get<Student[]>(`/classes/${classId}/students`);
             const list = data || [];
             const sorted = [...list].sort((a: Student, b: Student) => {
                 const numA = Number(a.username);
@@ -231,7 +231,7 @@ const StudentManagement: React.FC = () => {
 
         try {
             // Get all students not in this class
-            const data = await apiClient.get('/students/unenrolled');
+            const data = await apiClient.get<Student[]>('/students/unenrolled');
             setAllUnassignedStudents(data || []);
             setEnrolledStudentIds(new Set());
             setSearchInModal('');

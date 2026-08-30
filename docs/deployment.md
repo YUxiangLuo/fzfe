@@ -6,7 +6,7 @@ Use `./update.sh` for production frontend releases. The script is fail-closed an
 
 - The checkout has a configured upstream branch and no local changes.
 - A clean Git checkout of the matching, timeout-compatible `fzbe` contract revision is available at `../fzbe`, or `E2E_BACKEND_DIR` points to it. It need not be the currently live backend: a timeout increase deliberately uses the future backend contract before that backend is activated. The script verifies OpenAPI and generated timeout outputs against the supplied checkout and aborts if it changes during staging; it does not attest which backend revision is live.
-- Bun, Git, curl, rsync, nginx, systemd, `flock`, `realpath`, and passwordless deployment `sudo` are available.
+- A bootstrap Bun installation, Git, curl, rsync, nginx, systemd, `flock`, `realpath`, and passwordless deployment `sudo` are available. The bootstrap Bun need not match `.bun-version`: `scripts/run-pinned-bun.sh` provisions the current and target commit's exact versions in Bun's persistent cache without replacing the host binary.
 - nginx is already active.
 - The backend `.env` must select production mode and is permanently deployed as exactly one `fzbe` Bun/systemd process on `127.0.0.1:3001`. The service must use `KillMode=control-group` so Bun and its Python/Chromium children stop together. Do not configure multiple upstreams, rolling/surge overlap, or a separate model worker: model admission, per-experiment/model exclusion, PDF queueing, auth limits, and managed-deletion admission are intentionally process-local.
 - The tracked `nginx-fangzhen` server block is included by nginx. `update.sh` reuses an existing config in this order:
@@ -23,7 +23,7 @@ Override the destination with `FZFE_NGINX_CONFIG_PATH` when the host uses anothe
 1. Acquires a repository deployment lock and rejects a dirty checkout.
 2. Fetches the upstream revision and permits fast-forward deployments only.
 3. Creates a detached staging worktree for the exact target commit.
-4. Installs from `bun.lock`, generates cross-repository E2E fixtures, verifies generated API types and model HTTP timeout outputs against the backend contracts, audits dependencies, runs the frontend verification suite, and builds production assets.
+4. Uses the target checkout's `.bun-version` through `scripts/run-pinned-bun.sh`, installs from `bun.lock`, generates cross-repository E2E fixtures, verifies generated API types and model HTTP timeout outputs against the backend contracts, audits dependencies, runs the frontend verification suite, and builds production assets.
 5. Copies the build into a new immutable directory under `/var/www/fangzhen-releases` and carries forward the retained releases' manifest-listed hashed assets for in-flight lazy imports.
 6. Installs the nginx configuration and runs `nginx -t` before activation.
 7. Fast-forwards the live checkout.

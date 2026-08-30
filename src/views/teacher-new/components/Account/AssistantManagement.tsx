@@ -71,7 +71,7 @@ const AssistantManagement: React.FC = () => {
             try {
                 const teacherId = getSessionUserOrThrow().sub;
 
-                const assistantsData = await apiClient.get(`/teachers/${teacherId}/assistants?term_id=${selectedTermId}`, { signal: controller.signal });
+                const assistantsData = await apiClient.get<Assistant[]>(`/teachers/${teacherId}/assistants?term_id=${selectedTermId}`, { signal: controller.signal });
 
                 if (!controller.signal.aborted) {
                     setAssistants(assistantsData || []);
@@ -102,7 +102,7 @@ const AssistantManagement: React.FC = () => {
     // Fetch all assistants when select modal opens
     const fetchAllAssistants = useCallback(async () => {
         try {
-            const data = await apiClient.get('/assistants');
+            const data = await apiClient.get<Assistant[]>('/assistants');
             setAllAssistants(data || []);
         } catch (err: unknown) {
             message.error(getErrorMessage(err, '获取助教列表失败'));
@@ -114,7 +114,7 @@ const AssistantManagement: React.FC = () => {
         if (!selectedTermId) return [];
         try {
             const teacherId = getSessionUserOrThrow().sub;
-            const data = await apiClient.get(`/teachers/${teacherId}/assistants/${assistantId}/classes?term_id=${selectedTermId}`);
+            const data = await apiClient.get<Class[]>(`/teachers/${teacherId}/assistants/${assistantId}/classes?term_id=${selectedTermId}`);
             setClassAssignments(prev => ({ ...prev, [assistantId]: data?.map((c: Class) => c.class_id) || [] }));
             return data?.map((c: Class) => c.class_id) || [];
         } catch (err: unknown) {
@@ -127,7 +127,7 @@ const AssistantManagement: React.FC = () => {
     const handleCreateAssistant = async (values: { username: string; full_name: string; email: string; phone_number?: string; password: string; class_ids: number[] }) => {
         setIsSaving(true);
         try {
-            const newAssistant = await apiClient.post('/assistants', {
+            const newAssistant = await apiClient.post<Assistant>('/assistants', {
                 username: values.username,
                 full_name: values.full_name,
                 email: values.email,

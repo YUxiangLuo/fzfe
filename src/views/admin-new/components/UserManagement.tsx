@@ -33,6 +33,13 @@ import { buildUserDeletionWarning } from "../utils/deletionWarnings";
 const { Title, Text } = Typography;
 const { Search } = Input;
 
+interface UserListEnvelope {
+    data: User[];
+    pagination?: {
+        totalItems?: number;
+    };
+}
+
 const roleTagStyles: Record<string, React.CSSProperties> = {
     admin: { color: "#a8071a", background: "#fff1f0", borderColor: "#ffa39e" },
     teacher: { color: "#0958d9", background: "#e6f4ff", borderColor: "#91caff" },
@@ -132,7 +139,7 @@ const UserManagement: React.FC = () => {
             const endpoint = query
                 ? `/users/search?q=${encodeURIComponent(query)}&page=${page}&limit=${pageSize}`
                 : `/users?page=${page}&limit=${pageSize}`;
-            const response = await apiClient.get(endpoint);
+            const response = await apiClient.get<User[] | UserListEnvelope>(endpoint);
             if (!isMountedRef.current || requestId !== fetchRequestIdRef.current) return;
 
             const fetchedUsers = Array.isArray(response)

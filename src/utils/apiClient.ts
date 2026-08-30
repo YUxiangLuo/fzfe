@@ -241,7 +241,7 @@ const createRequestAbortContext = (timeout: number, externalSignal?: AbortSignal
   };
 };
 
-const unwrapSuccessPayload = <T = any>(payload: unknown): T => {
+const unwrapSuccessPayload = <T = unknown>(payload: unknown): T => {
   if (payload !== null && typeof payload === "object") {
     const payloadRecord = payload as Record<string, unknown>;
     const keys = Object.keys(payloadRecord);
@@ -313,7 +313,7 @@ const isCurrentPasswordMismatchResponse = (
   );
 };
 
-const handleResponse = async <T = any>(response: Response, endpoint: string): Promise<T> => {
+const handleResponse = async <T = unknown>(response: Response, endpoint: string): Promise<T> => {
   const rawBody = await response.text();
   let parsedBody: unknown = null;
 
@@ -370,7 +370,7 @@ const handleResponse = async <T = any>(response: Response, endpoint: string): Pr
   return unwrapSuccessPayload<T>(parsedBody) ?? (null as T);
 };
 
-const request = async <T = any>(
+const request = async <T = unknown>(
   endpoint: string,
   options: ApiRequestOptions = {},
   isFormData = false,
@@ -430,36 +430,36 @@ const request = async <T = any>(
 };
 
 export const apiClient = {
-  get: <T = any>(endpoint: string, options?: ApiRequestOptions) =>
+  get: <T = unknown>(endpoint: string, options?: ApiRequestOptions) =>
     request<T>(endpoint, { ...options, method: "GET" }),
 
-  post: <T = any>(endpoint: string, body: unknown, options?: ApiRequestOptions) =>
+  post: <T = unknown>(endpoint: string, body: unknown, options?: ApiRequestOptions) =>
     request<T>(endpoint, {
       ...options,
       method: "POST",
       body: JSON.stringify(body),
     }),
 
-  postFormData: <T = any>(
+  postFormData: <T = unknown>(
     endpoint: string,
     formData: FormData,
     options?: ApiRequestOptions,
   ) => request<T>(endpoint, { ...options, method: "POST", body: formData }, true),
 
-  put: <T = any>(endpoint: string, body: unknown, options?: ApiRequestOptions) =>
+  put: <T = unknown>(endpoint: string, body: unknown, options?: ApiRequestOptions) =>
     request<T>(endpoint, {
       ...options,
       method: "PUT",
       body: JSON.stringify(body),
     }),
 
-  patch: <T = any>(endpoint: string, body: unknown, options?: ApiRequestOptions) =>
+  patch: <T = unknown>(endpoint: string, body: unknown, options?: ApiRequestOptions) =>
     request<T>(endpoint, {
       ...options,
       method: "PATCH",
       body: JSON.stringify(body),
     }),
 
-  delete: <T = any>(endpoint: string, options?: ApiRequestOptions) =>
+  delete: <T = unknown>(endpoint: string, options?: ApiRequestOptions) =>
     request<T>(endpoint, { ...options, method: "DELETE" }),
 };

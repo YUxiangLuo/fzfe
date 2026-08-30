@@ -86,7 +86,7 @@ const ExperimentManualView: React.FC = () => {
         const requestId = manualListRequestGate.current.begin();
         setIsLoading(true);
         try {
-            const data = await apiClient.get("/manuals");
+            const data = await apiClient.get<ExperimentManual[]>("/manuals");
             if (!isMountedRef.current || !manualListRequestGate.current.isCurrent(requestId)) return "stale";
             setManuals(data || []);
             return "applied";
@@ -241,7 +241,7 @@ const ExperimentManualView: React.FC = () => {
         formData.append("description", values.notes ? values.notes.trim() : "");
 
         try {
-            const newManualFromServer = await apiClient.postFormData(
+            const newManualFromServer = await apiClient.postFormData<ExperimentManual>(
                 "/manuals",
                 formData,
             );
@@ -264,7 +264,7 @@ const ExperimentManualView: React.FC = () => {
 
         if (!beginMutation()) return;
         try {
-            const updatedManual = await apiClient.put(
+            const updatedManual = await apiClient.put<ExperimentManual>(
                 `/manuals/${editingManual.manual_id}`,
                 {
                     file_name: values.name.trim(),

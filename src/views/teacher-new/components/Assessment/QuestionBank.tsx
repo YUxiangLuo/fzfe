@@ -262,7 +262,7 @@ const QuestionBank: React.FC = () => {
         setIsLoading(true);
         setFetchError(null);
         try {
-            const data = await apiClient.get('/question-bank/questions');
+            const data = await apiClient.get<Question[]>('/question-bank/questions');
             setQuestions(data || []);
         } catch (err: unknown) {
             setFetchError(getErrorMessage(err, '获取题目失败'));

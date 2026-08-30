@@ -106,7 +106,7 @@ const ExperimentDataView: React.FC = () => {
         const requestId = datasetListRequestGate.current.begin();
         setIsLoading(true);
         try {
-            const data = await apiClient.get("/datasets");
+            const data = await apiClient.get<ExperimentData[]>("/datasets");
             if (!isMountedRef.current || !datasetListRequestGate.current.isCurrent(requestId)) {
                 return "stale";
             }
@@ -229,7 +229,7 @@ const ExperimentDataView: React.FC = () => {
         formData.append("description", values.notes ? values.notes.trim() : "");
 
         try {
-            const newDataset = await apiClient.postFormData("/datasets", formData, {
+            const newDataset = await apiClient.postFormData<ExperimentData>("/datasets", formData, {
                 timeoutMs: DATASET_UPLOAD_TIMEOUT_MS,
             });
             if (!isMountedRef.current) return;
@@ -265,7 +265,7 @@ const ExperimentDataView: React.FC = () => {
 
         if (!beginMutation()) return;
         try {
-            const updatedDataset = await apiClient.put(
+            const updatedDataset = await apiClient.put<ExperimentData>(
                 `/datasets/${editingData.dataset_id}`,
                 {
                     data_name: values.name.trim(),
