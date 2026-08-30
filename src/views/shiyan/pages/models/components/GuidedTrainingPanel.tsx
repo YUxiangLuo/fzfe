@@ -253,7 +253,7 @@ const outputValueLabels: Record<string, string> = {
   normal_approximation: '基于标准差的正态近似范围',
   fallback_normal_approximation: '样本不足时的正态近似回退范围',
   empirical_residual_quantile: '“实际值 − 预测值”经验残差分位范围',
-  model_prediction_interval: '模型原生预测区间',
+  model_prediction_interval: '模型给出的名义预测区间',
   production_full_refit_in_sample: '生产窗口完整重拟合残差',
   residual_boosting: '残差提升',
   baseline_retained_no_improvement: '无残差候选达标，保留第 0 阶段基线',
@@ -362,7 +362,7 @@ const formatValue = (value: unknown, key?: string): string => {
     return typeof value === 'string' && value.length > 0 ? '模型产物已保存' : '';
   }
   if (value === null) {
-    return key === 'mape' ? '不适用（实际值均为 0）' : '无';
+    return key === 'mape' ? '不适用（实际值包含 0 或接近 0）' : '无';
   }
   if (value === undefined) {
     return '';

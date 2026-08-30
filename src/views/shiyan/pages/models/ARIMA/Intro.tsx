@@ -83,7 +83,7 @@ const Intro: React.FC = () => {
       <div className="p-5 bg-sky-50 rounded-lg border border-sky-200">
         <h4 className="text-base font-semibold text-gray-800 mb-3">本系统实现说明</h4>
         <p className="text-gray-700 leading-relaxed text-base">
-          ARIMA 的教科书流程通常结合平稳性检验、ACF/PACF、信息准则和残差诊断。本系统实现非季节 ARIMA：用户固定 d，系统按差分后有效样本量限制 p、q，并执行一次以 AICc 为目标的逐步搜索；逐步搜索不会穷举全部组合。除页面明确标注的零创新确定性边界案例外，胜出模型必须收敛；该边界案例只接受有限的确定性预测，不代表一般随机 ARIMA 已正常收敛。原始销量点预测按 max(0, ŷ) 截断；名义 95% 区间仍来自未截断的 ARIMA 分布。
+          ARIMA 的教科书流程通常结合平稳性检验、ACF/PACF、信息准则和残差诊断。本系统实现非季节 ARIMA：用户固定 d，系统按差分后有效样本量限制 p、q，并执行一次以 AICc 为目标的逐步搜索；逐步搜索不会穷举全部组合。除页面明确标注的零创新确定性边界案例外，胜出模型必须收敛；该边界案例只接受有限的确定性预测，不代表一般随机 ARIMA 已正常收敛。原始销量点预测按 max(0, ŷ) 截断；名义 95% 区间仍来自未截断的 ARIMA 分布。若点预测被截断为 0 且原区间完全低于 0，展示区间只把上界扩至 0 以包含该业务截断点，负下尾保持不变，因此它不是截断正态区间。
         </p>
       </div>
     </div>

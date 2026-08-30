@@ -140,7 +140,7 @@ describe('GuidedTrainingPanel teaching output', () => {
     expect(view.container.textContent).not.toContain('residual autocorrelation remains');
   });
 
-  it('labels MAPE as unavailable when every actual value is zero', () => {
+  it('labels MAPE as unavailable when an actual value is zero or near zero', () => {
     const session: GuidedTrainingSession = {
       ...completedSession,
       steps: [{
@@ -158,7 +158,7 @@ describe('GuidedTrainingPanel teaching output', () => {
       />,
     );
 
-    expect(view.getByText(/MAPE：不适用（实际值均为 0）/)).toBeDefined();
+    expect(view.getByText(/MAPE：不适用（实际值包含 0 或接近 0）/)).toBeDefined();
     expect(view.container.textContent).not.toContain('MAPE：0');
   });
 
