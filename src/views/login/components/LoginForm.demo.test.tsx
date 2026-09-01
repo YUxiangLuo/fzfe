@@ -1,0 +1,114 @@
+/// <reference types="bun-types" />
+/// <reference lib="dom" />
+
+import { describe, expect, it, mock } from "bun:test";
+import { fireEvent, render } from "@testing-library/react";
+
+// 本文件验证“演示版”行为：通过模块级 mock 模拟 --mode demo 编译结果。
+// 与 LoginForm.test.tsx（演示开关关闭的默认行为）配套；test:unit 使用
+// --isolate 运行，两个文件的模块注册表互不影响。
+mock.module("../../../config/demoLogin", () => ({
+  DEMO_LOGIN_ENABLED: true,
+  getDemoLoginCredential: (role: string) =>
+    (
+      {
+        student: { username: "20240001", password: "20240001" },
+        teacher: { username: "teacher1", password: "111111" },
+        assistant: { username: "assistant1", password: "111111" },
+        admin: { username: "admin", password: "admin123" },
+      } as Record<string, { username: string; password: string }>
+    )[role] ?? null,
+}));
+
+import { LoginForm } from "./LoginForm";
+
+const renderLoginForm = (selectedRole: string) => render(
+  <LoginForm
+    selectedRole={selectedRole}
+    onSubmit={mock(async () => {})}
+    onSwitchToRegister={mock(() => {})}
+    isLoading={false}
+    error={null}
+  />,
+);
+
+describe("LoginForm (demo build)", () => {
+  it("prefills the student credential on initial render", () => {
+    const view = renderLoginForm("student");
+
+    expect((view.getByLabelText("学号") as HTMLInputElement).value).toBe("20240001");
+    expect((view.getByLabelText("密码") as HTMLInputElement).value).toBe("20240001");
+  });
+
+  it.each([
+    ["teacher", "teacher1", "111111"],
+    ["assistant", "assistant1", "111111"],
+    ["admin", "admin", "admin123"],
+  ])("follows role switches to %s with linked credentials", (role, username, password) => {
+    const view = renderLoginForm("student");
+    view.rerender(
+      <LoginForm
+        selectedRole={role}
+        onSubmit={mock(async () => {})}
+        onSwitchToRegister={mock(() => {})}
+        isLoading={false}
+        error={null}
+      />,
+    );
+
+    expect((view.getByLabelText("用户名") as HTMLInputElement).value).toBe(username);
+    expect((view.getByLabelText("密码") as HTMLInputElement).value).toBe(password);
+  });
+
+  it("overrides manually edited fields when the role changes", () => {
+    const view = renderLoginForm("student");
+
+    fireEvent.change(view.getByLabelText("学号"), { target: { value: "20249999" } });
+    fireEvent.change(view.getByLabelText("密码"), { target: { value: "custom" } });
+    expect((view.getByLabelText("学号") as HTMLInputElement).value).toBe("20249999");
+
+    view.rerender(
+      <LoginForm
+        selectedRole="teacher"
+        onSubmit={mock(async () => {})}
+        onSwitchToRegister={mock(() => {})}
+        isLoading={false}
+        error={null}
+      />,
+    );
+
+    expect((view.getByLabelText("用户名") as HTMLInputElement).value).toBe("teacher1");
+    expect((view.getByLabelText("密码") as HTMLInputElement).value).toBe("111111");
+  });
+
+  it("restores the demo password after a failed login attempt", () => {
+    const view = render(
+      <LoginForm
+        selectedRole="admin"
+        onSubmit={mock(async () => {})}
+        onSwitchToRegister={mock(() => {})}
+        isLoading={false}
+        error={null}
+      />,
+    );
+    fireEvent.change(view.getByLabelText("密码"), { target: { value: "wrong" } });
+
+    view.rerender(
+      <LoginForm
+        selectedRole="admin"
+        onSubmit={mock(async () => {})}
+        onSwitchToRegister={mock(() => {})}
+        isLoading={false}
+        error="用户名或密码错误"
+      />,
+    );
+
+    expect((view.getByLabelText("密码") as HTMLInputElement).value).toBe("admin123");
+  });
+
+  it("shows the demo autofill hint", () => {
+    const view = renderLoginForm("student");
+
+    expect(view.getByRole("note").textContent).toContain("演示版");
+  });
+});

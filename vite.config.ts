@@ -74,8 +74,8 @@ export default defineConfig(({ mode }) => ({
     },
   },
 
-  // 生产构建中移除调试输出，避免课堂/生产环境泄露内部状态或噪声日志。
-  esbuild: mode === 'production'
+  // 生产/演示构建中移除调试输出，避免课堂/生产环境泄露内部状态或噪声日志。
+  esbuild: mode !== 'development'
     ? {
         drop: ['console', 'debugger'],
       }
@@ -83,6 +83,8 @@ export default defineConfig(({ mode }) => ({
 
   // 多页面应用配置
   build: {
+    // 演示版（--mode demo）输出到独立目录，避免覆盖/误部署正式产物。
+    outDir: mode === 'demo' ? 'dist-demo' : 'dist',
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'index.html'),

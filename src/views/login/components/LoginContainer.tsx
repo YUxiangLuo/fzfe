@@ -8,6 +8,7 @@ import { API_BASE_URL } from "../../../utils/apiClient";
 import { getRedirectPath } from "../constants/routes";
 import { useToast } from "../hooks/useToast";
 import { persistSession, type SessionPortal } from "../../../utils/session";
+import { DEMO_LOGIN_ENABLED } from "../../../config/demoLogin";
 
 export const LoginContainer: React.FC = () => {
   const [selectedRole, setSelectedRole] = useState("student");
@@ -208,6 +209,11 @@ export const LoginContainer: React.FC = () => {
             <h1 className="text-4xl font-bold text-white">
               面向企业的需求预测与生产计划决策虚拟仿真系统
             </h1>
+            {DEMO_LOGIN_ENABLED && (
+              <span className="shrink-0 rounded-full border border-amber-300/60 bg-amber-400/20 px-3 py-1 text-sm font-medium text-amber-100">
+                演示版
+              </span>
+            )}
           </div>
         </div>
 

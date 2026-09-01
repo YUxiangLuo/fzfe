@@ -9,6 +9,7 @@
     "dev": "bun run runtime:check && bunx vite",
     "typecheck": "bunx tsc --noEmit && bunx tsc -p tsconfig.scripts.json --noEmit",
     "build": "bun run runtime:check && bun run typecheck && bunx vite build",
+    "build:demo": "bun run runtime:check && bun run typecheck && bunx vite build --mode demo",
     "api:generate": "bun run scripts/generate-api-types.ts",
     "api:check": "bun run scripts/generate-api-types.ts --check",
     "timeout:generate": "bun run scripts/generate-model-http-timeouts.ts",

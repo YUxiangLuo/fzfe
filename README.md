@@ -9,6 +9,18 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
+## 演示版构建
+
+演示版登录页会按所选角色自动填入演示账号密码（学生/教师/助教/管理员联动），并显示“演示版”标识：
+
+```bash
+bun run build:demo   # 输出到 dist-demo/，与正式产物 dist/ 隔离
+```
+
+- 只有 `build:demo`（`vite build --mode demo`，加载 `.env.demo`）会编译出演示行为；默认 dev/build 中演示代码被静态消除，凭据不进入正式产物。
+- 默认演示账号与 `fzbe/sql/seed.sql` 对齐（学生密码即学号，教师/助教为 `111111`）。与部署库不一致时，在 `.env.demo` 中用 `VITE_DEMO_<角色>_USERNAME/PASSWORD` 覆盖。
+- 演示版不得用于生产部署。
+
 常用校验命令：
 
 ```bash

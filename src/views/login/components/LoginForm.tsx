@@ -2,6 +2,7 @@ import React, { useState, useCallback, useRef, useEffect } from "react";
 import { User, Lock, Eye, EyeOff, LogIn } from "lucide-react";
 import { ErrorAlert } from "./ErrorAlert";
 import { validateUsername } from "../utils/registerValidation";
+import { DEMO_LOGIN_ENABLED, getDemoLoginCredential } from "../../../config/demoLogin";
 
 interface LoginFormProps {
   selectedRole: string;
@@ -47,17 +48,23 @@ export const LoginForm: React.FC<LoginFormProps> = ({
     setValidationError(error);
   }, [selectedRole, validateUsernameInput]);
 
-  // 角色切换时清除验证错误和表单内容
+  // 角色切换时清除验证错误；演示版改为按角色联动填入演示账号密码
   useEffect(() => {
     setValidationError("");
-    setUsername("");
-    setPassword("");
+    const demoCredential = getDemoLoginCredential(selectedRole);
+    if (demoCredential) {
+      setUsername(demoCredential.username);
+      setPassword(demoCredential.password);
+    } else {
+      setUsername("");
+      setPassword("");
+    }
   }, [selectedRole]);
 
-  // 登录失败后清空密码并聚焦
+  // 登录失败后清空密码并聚焦；演示版恢复演示密码，便于直接重试
   useEffect(() => {
     if (error) {
-      setPassword("");
+      setPassword(getDemoLoginCredential(selectedRole)?.password ?? "");
       setIsSubmitting(false);
       // 延迟聚焦，确保 DOM 更新完成
       setTimeout(() => {
@@ -100,6 +107,16 @@ export const LoginForm: React.FC<LoginFormProps> = ({
     <form onSubmit={handleSubmit} className="space-y-6">
       {/* 服务器错误信息提示 */}
       {error && <ErrorAlert message={error} />}
+
+      {/* 演示版提示：账号密码已按角色自动填入 */}
+      {DEMO_LOGIN_ENABLED && (
+        <div
+          role="note"
+          className="rounded-lg border border-amber-300/40 bg-amber-400/10 px-4 py-2 text-xs text-amber-100/90"
+        >
+          演示版：已按所选身份自动填入演示账号，可直接点击“登录系统”。
+        </div>
+      )}
 
       {/* 用户名输入 */}
       <div className="space-y-2">
