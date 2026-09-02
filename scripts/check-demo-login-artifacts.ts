@@ -65,13 +65,30 @@ const demoHint = "演示版：已按所选身份自动填入演示账号";
 assertExcludes(productionLogin, ["20240001", "111111"], "Production login bundle");
 assertExcludes(
   productionAssets,
-  ["teacher1", "assistant1", "password123", demoHint, "VITE_DEMO_LOGIN"],
+  [
+    "20240150",
+    "20240300",
+    "teacher1",
+    "assistant1",
+    "password123",
+    demoHint,
+    "VITE_DEMO_LOGIN",
+  ],
   "Production JavaScript assets",
 );
 assertIncludes(
   demoLogin,
-  ["20240001", "teacher1", "assistant1", "111111", "password123", demoHint],
+  [
+    "20240001",
+    "20240150",
+    "20240300",
+    "teacher1",
+    "assistant1",
+    "111111",
+    "password123",
+    demoHint,
+  ],
   "Demo login bundle",
 );
 
-console.log("Production assets exclude demo login data and demo assets contain every expected role credential.");
+console.log("Production assets exclude demo login data and demo assets contain the seed student pool and every fixed role credential.");

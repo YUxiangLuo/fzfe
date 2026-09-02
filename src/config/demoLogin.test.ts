@@ -6,10 +6,13 @@ import path from "node:path";
 import {
   DEMO_LOGIN_CREDENTIALS,
   DEMO_LOGIN_ENABLED,
+  DEMO_STUDENT_CREDENTIALS,
   getDemoLoginCredential,
   isDemoLoginEnabled,
   resolveDemoLoginCredentials,
+  selectDemoStudentCredential,
 } from "./demoLogin";
+import { GENERATED_DEMO_STUDENT_USERNAMES } from "../generated/demo-student-credentials";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 
@@ -30,6 +33,7 @@ describe("demoLogin compile-time switch", () => {
     expect(DEMO_LOGIN_ENABLED).toBe(false);
     expect(getDemoLoginCredential("student")).toBeNull();
     expect(getDemoLoginCredential("unknown-role")).toBeNull();
+    expect(DEMO_STUDENT_CREDENTIALS).toEqual([]);
     // 非演示构建中模块常量只保留空占位，真实凭据仅存在于被消除的分支中。
     expect(DEMO_LOGIN_CREDENTIALS).toEqual({
       student: { username: "", password: "" },
@@ -37,6 +41,24 @@ describe("demoLogin compile-time switch", () => {
       assistant: { username: "", password: "" },
       admin: { username: "", password: "" },
     });
+  });
+
+  test("selects across the complete generated seed student pool", () => {
+    expect(GENERATED_DEMO_STUDENT_USERNAMES).toHaveLength(300);
+    expect(GENERATED_DEMO_STUDENT_USERNAMES[0]).toBe("20240001");
+    expect(GENERATED_DEMO_STUDENT_USERNAMES.at(-1)).toBe("20240300");
+
+    const pool = [
+      { username: "student-a", password: "student-a" },
+      { username: "student-b", password: "student-b" },
+      { username: "student-c", password: "student-c" },
+    ];
+    expect(selectDemoStudentCredential([], 0.5)).toBeNull();
+    expect(selectDemoStudentCredential(pool, Number.NaN)).toEqual(pool[0]!);
+    expect(selectDemoStudentCredential(pool, -1)).toEqual(pool[0]!);
+    expect(selectDemoStudentCredential(pool, 0.34)).toEqual(pool[1]!);
+    expect(selectDemoStudentCredential(pool, 0.99)).toEqual(pool[2]!);
+    expect(selectDemoStudentCredential(pool, 1)).toEqual(pool[2]!);
   });
 
   test("defaults match the backend seed demo accounts for every role", async () => {
@@ -120,6 +142,13 @@ describe("demoLogin deployment safety", () => {
     expect(packageJson.scripts.build).not.toContain("demo");
     expect(packageJson.scripts.dev).not.toContain("demo");
     expect(packageJson.scripts["build:demo"]).toContain("vite build --mode demo");
+    expect(packageJson.scripts["build:demo"]).toContain("demo:students:check");
+    expect(packageJson.scripts["demo:students:generate"]).toBe(
+      "bun run scripts/generate-demo-student-credentials.ts",
+    );
+    expect(packageJson.scripts["demo:students:check"]).toBe(
+      "bun run scripts/generate-demo-student-credentials.ts --check",
+    );
     expect(packageJson.scripts["demo:artifacts:check"]).toBe(
       "bun run scripts/check-demo-login-artifacts.ts",
     );

@@ -5,6 +5,8 @@
 // 默认的开发/生产构建中 DEMO_LOGIN_ENABLED 静态恒为 false，
 // 依赖它的分支会被打包器死代码消除，演示凭据不会进入正式产物。
 
+import { GENERATED_DEMO_STUDENT_USERNAMES } from "../generated/demo-student-credentials";
+
 export interface DemoLoginCredential {
   username: string;
   password: string;
@@ -85,15 +87,67 @@ export const DEMO_LOGIN_CREDENTIALS: Record<DemoLoginRole, DemoLoginCredential> 
     ? resolveDemoLoginCredentials(import.meta.env)
     : EMPTY_DEMO_LOGIN_CREDENTIALS;
 
+const HAS_FIXED_DEMO_STUDENT_OVERRIDE = Boolean(
+  import.meta.env.VITE_DEMO_STUDENT_USERNAME?.trim()
+  && import.meta.env.VITE_DEMO_STUDENT_PASSWORD?.trim(),
+);
+
+/**
+ * 演示版学生账号池：默认包含 seed 中所有已有班级选课记录的学生。
+ * 若同时设置学生账号和密码覆盖，则退化为单个固定账号，便于适配非 seed 部署。
+ */
+export const DEMO_STUDENT_CREDENTIALS: readonly DemoLoginCredential[] =
+  DEMO_LOGIN_ENABLED
+    ? HAS_FIXED_DEMO_STUDENT_OVERRIDE
+      ? [DEMO_LOGIN_CREDENTIALS.student]
+      : GENERATED_DEMO_STUDENT_USERNAMES.map((username) => ({
+          username,
+          password: username,
+        }))
+    : [];
+
+/** 从给定学生池中均匀选择一项；randomValue 参数用于确定性测试。 */
+export const selectDemoStudentCredential = (
+  credentials: readonly DemoLoginCredential[],
+  randomValue = Math.random(),
+): DemoLoginCredential | null => {
+  if (credentials.length === 0) return null;
+  const boundedRandom = Number.isFinite(randomValue)
+    ? Math.min(Math.max(randomValue, 0), 1 - Number.EPSILON)
+    : 0;
+  return credentials[Math.floor(boundedRandom * credentials.length)] ?? null;
+};
+
+export interface DemoLoginCredentialOptions {
+  /** 登录失败时按当前用户名恢复同一账号的密码，避免重新随机后账号密码错配。 */
+  preferredUsername?: string;
+  /** 仅供确定性测试覆盖随机数。 */
+  randomValue?: number;
+}
+
 /**
  * 查询指定角色的演示凭据。
  * 非演示版或未知角色一律返回 null，调用方按“无自动填号”处理。
  */
 export const getDemoLoginCredential = (
   role: string,
+  options: DemoLoginCredentialOptions = {},
 ): DemoLoginCredential | null => {
   if (!DEMO_LOGIN_ENABLED) {
     return null;
+  }
+  if (role === "student") {
+    const preferredUsername = options.preferredUsername?.trim();
+    if (preferredUsername) {
+      const preferred = DEMO_STUDENT_CREDENTIALS.find(
+        ({ username }) => username === preferredUsername,
+      );
+      if (preferred) return preferred;
+    }
+    return selectDemoStudentCredential(
+      DEMO_STUDENT_CREDENTIALS,
+      options.randomValue,
+    );
   }
   return (
     (DEMO_LOGIN_CREDENTIALS as Record<string, DemoLoginCredential>)[role] ?? null

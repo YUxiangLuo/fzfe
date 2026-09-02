@@ -64,7 +64,13 @@ export const LoginForm: React.FC<LoginFormProps> = ({
   // 登录失败后清空密码并聚焦；演示版恢复演示密码，便于直接重试
   useEffect(() => {
     if (error) {
-      setPassword(getDemoLoginCredential(selectedRole)?.password ?? "");
+      const demoCredential = getDemoLoginCredential(selectedRole, {
+        preferredUsername: username,
+      });
+      if (demoCredential && selectedRole === "student") {
+        setUsername(demoCredential.username);
+      }
+      setPassword(demoCredential?.password ?? "");
       setIsSubmitting(false);
       // 延迟聚焦，确保 DOM 更新完成
       setTimeout(() => {
