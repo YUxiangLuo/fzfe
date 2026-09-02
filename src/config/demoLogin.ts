@@ -20,13 +20,13 @@ const DEMO_LOGIN_ROLE_IDS: readonly DemoLoginRole[] = [
 ];
 
 // 默认值与 fzbe/sql/seed.sql 的演示数据保持一致：
-// 学生密码即学号，教师/助教密码为 111111。
+// 学生密码即学号，教师/助教密码为 111111，管理员密码为 password123。
 // 与部署库不一致时，在 .env.demo 中用 VITE_DEMO_<角色>_* 覆盖，不要改默认值。
 const DEMO_LOGIN_DEFAULTS: Record<DemoLoginRole, DemoLoginCredential> = {
   student: { username: "20240001", password: "20240001" },
   teacher: { username: "teacher1", password: "111111" },
   assistant: { username: "assistant1", password: "111111" },
-  admin: { username: "admin", password: "admin123" },
+  admin: { username: "admin", password: "password123" },
 };
 
 type DemoLoginEnv = Record<string, string | undefined>;

@@ -15,7 +15,7 @@ mock.module("../../../config/demoLogin", () => ({
         student: { username: "20240001", password: "20240001" },
         teacher: { username: "teacher1", password: "111111" },
         assistant: { username: "assistant1", password: "111111" },
-        admin: { username: "admin", password: "admin123" },
+        admin: { username: "admin", password: "password123" },
       } as Record<string, { username: string; password: string }>
     )[role] ?? null,
 }));
@@ -43,7 +43,7 @@ describe("LoginForm (demo build)", () => {
   it.each([
     ["teacher", "teacher1", "111111"],
     ["assistant", "assistant1", "111111"],
-    ["admin", "admin", "admin123"],
+    ["admin", "admin", "password123"],
   ])("follows role switches to %s with linked credentials", (role, username, password) => {
     const view = renderLoginForm("student");
     view.rerender(
@@ -103,7 +103,7 @@ describe("LoginForm (demo build)", () => {
       />,
     );
 
-    expect((view.getByLabelText("密码") as HTMLInputElement).value).toBe("admin123");
+    expect((view.getByLabelText("密码") as HTMLInputElement).value).toBe("password123");
   });
 
   it("shows the demo autofill hint", () => {

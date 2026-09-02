@@ -62,6 +62,24 @@ describe("frontend CI backend revision selection", () => {
     expect(browserFullJob).toContain("github.event_name == 'schedule'");
   });
 
+  test("builds and audits both production and demo login artifacts", async () => {
+    const workflow = await readFile(CI_WORKFLOW, "utf8");
+    const verifyJob = workflow
+      .split("\n  verify:", 2)[1]
+      ?.split("\n  browser-smoke:", 1)[0];
+
+    expect(verifyJob).toBeDefined();
+    expect(verifyJob).toContain("run: bunx vite build");
+    expect(verifyJob).toContain("run: bun run build:demo");
+    expect(verifyJob).toContain("run: bun run demo:artifacts:check");
+    expect(verifyJob!.indexOf("Build production assets")).toBeLessThan(
+      verifyJob!.indexOf("Build demo assets"),
+    );
+    expect(verifyJob!.indexOf("Build demo assets")).toBeLessThan(
+      verifyJob!.indexOf("Verify demo login artifact isolation"),
+    );
+  });
+
   test("keeps manual selection explicit and automatic selection branch-aware", async () => {
     const workflow = await readFile(CI_WORKFLOW, "utf8");
 

@@ -39,14 +39,54 @@ describe("demoLogin compile-time switch", () => {
     });
   });
 
-  test("defaults match the seed demo accounts for every role", () => {
+  test("defaults match the backend seed demo accounts for every role", async () => {
     const credentials = resolveDemoLoginCredentials({});
     expect(credentials).toEqual({
       student: { username: "20240001", password: "20240001" },
       teacher: { username: "teacher1", password: "111111" },
       assistant: { username: "assistant1", password: "111111" },
-      admin: { username: "admin", password: "admin123" },
+      admin: { username: "admin", password: "password123" },
     });
+
+    const configuredBackendDir = (
+      process.env.DEMO_LOGIN_BACKEND_DIR
+      ?? process.env.E2E_BACKEND_DIR
+      ?? path.resolve(ROOT, "../fzbe")
+    ).trim();
+    const seedPath = path.resolve(ROOT, configuredBackendDir, "sql/seed.sql");
+    const seedSql = await readFile(seedPath, "utf8").catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `Cannot read backend seed at ${seedPath}. Set DEMO_LOGIN_BACKEND_DIR to the matching fzbe checkout: ${reason}`,
+      );
+    });
+    const backendRoles = {
+      student: "Student",
+      teacher: "Teacher",
+      assistant: "Assistant",
+      admin: "Admin",
+    } as const;
+
+    for (const [role, credential] of Object.entries(credentials)) {
+      const usernameToken = `'${credential.username.replaceAll("'", "''")}'`;
+      const seedRow = seedSql
+        .split(/\r?\n/)
+        .find((line) => line.trimStart().startsWith("(") && line.includes(usernameToken));
+      if (!seedRow) {
+        throw new Error(`Backend seed has no user row for demo ${role} account ${credential.username}`);
+      }
+      if (!seedRow.includes(`'${backendRoles[role as keyof typeof backendRoles]}'`)) {
+        throw new Error(`Backend seed role does not match demo ${role} account ${credential.username}`);
+      }
+
+      const passwordHash = seedRow.match(/[$]2[aby][$][0-9]{2}[$][A-Za-z0-9./]{53}/)?.[0];
+      if (!passwordHash) {
+        throw new Error(`Backend seed has no bcrypt hash for demo ${role} account ${credential.username}`);
+      }
+      if (!await Bun.password.verify(credential.password, passwordHash)) {
+        throw new Error(`Demo ${role} password does not match the backend seed for ${credential.username}`);
+      }
+    }
   });
 
   test("environment overrides win per role and blank values fall back", () => {
@@ -80,6 +120,9 @@ describe("demoLogin deployment safety", () => {
     expect(packageJson.scripts.build).not.toContain("demo");
     expect(packageJson.scripts.dev).not.toContain("demo");
     expect(packageJson.scripts["build:demo"]).toContain("vite build --mode demo");
+    expect(packageJson.scripts["demo:artifacts:check"]).toBe(
+      "bun run scripts/check-demo-login-artifacts.ts",
+    );
   });
 
   test("demo mode file opts in explicitly and only overrides via env", async () => {

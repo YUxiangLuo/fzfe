@@ -166,6 +166,12 @@ jobs:
       - name: Build production assets
         run: bunx vite build
 
+      - name: Build demo assets
+        run: bun run build:demo
+
+      - name: Verify demo login artifact isolation
+        run: bun run demo:artifacts:check
+
       - name: Audit dependencies
         run: bun audit
 
