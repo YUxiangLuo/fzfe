@@ -30,6 +30,7 @@
     "test:e2e:main": "bun run tests/e2e/run.ts main",
     "test:e2e:full": "bun run tests/e2e/run.ts full",
     "test:e2e:concurrency": "bun run tests/e2e/api-concurrency/run.ts all",
+    "test:e2e:concurrency:mixed": "bun run tests/e2e/api-concurrency/run.ts mixed",
     "test:e2e:concurrency:capacity": "bun run tests/e2e/api-concurrency/run.ts capacity",
     "test:e2e:concurrency:model": "bun run tests/e2e/api-concurrency/run.ts model",
     "test:e2e:concurrency:pdf": "bun run tests/e2e/api-concurrency/run.ts pdf",

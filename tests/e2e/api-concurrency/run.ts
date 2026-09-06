@@ -1,10 +1,11 @@
+import { createProcessTreeSampler, latencySummary } from './classroom-metrics';
 import {
   spawn,
   type ChildProcessByStdio,
 } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import process from "node:process";
 import type { Readable } from "node:stream";
 import { resolveE2EBackendDir } from "../helpers/backend-dir";
@@ -15,9 +16,10 @@ const FE_DIR = path.resolve(__dirname, "../../..");
 const BE_DIR = resolveE2EBackendDir(FE_DIR);
 const STARTUP_TIMEOUT_MS = 120_000;
 
-type SuiteName = "all" | "capacity" | "model" | "pdf";
+type SuiteName = "all" | "capacity" | "model" | "pdf" | "mixed";
+const IS_CLASSROOM = process.argv.includes("mixed");
 type OutcomeKind = "success" | "busy429" | "busy503" | "conflict409" | "unexpected";
-type GuidedConcurrencyModelType = "ma" | "es" | "weighted_avg";
+type GuidedConcurrencyModelType = "ma" | "es" | "weighted_avg" | "lstm";
 
 const BACKEND_ORIGIN =
   process.env.E2E_CONCURRENCY_BACKEND_ORIGIN ??
@@ -27,7 +29,7 @@ const STUDENT_PASSWORD =
   process.env.E2E_PARALLEL_STUDENT_PASSWORD ??
   "StudentParallel!123";
 const MODEL_CONCURRENCY = parsePositiveInteger(
-  process.env.E2E_CONCURRENCY_MODEL_JOBS ?? "2",
+  process.env.E2E_CONCURRENCY_MODEL_JOBS ?? (IS_CLASSROOM ? "6" : "2"),
   "E2E_CONCURRENCY_MODEL_JOBS",
 );
 const MODEL_CAPACITY_REQUESTS = parsePositiveInteger(
@@ -44,7 +46,7 @@ const DB_CONNECTION_LIMIT = parsePositiveInteger(
   "DB_CONNECTION_LIMIT",
 );
 const PDF_CONCURRENCY = parsePositiveInteger(
-  process.env.E2E_CONCURRENCY_PDF_JOBS ?? "1",
+  process.env.E2E_CONCURRENCY_PDF_JOBS ?? (IS_CLASSROOM ? "2" : "1"),
   "E2E_CONCURRENCY_PDF_JOBS",
 );
 const PDF_STUDENT_COUNT = parsePositiveInteger(
@@ -52,7 +54,7 @@ const PDF_STUDENT_COUNT = parsePositiveInteger(
   "E2E_CONCURRENCY_PDF_STUDENTS",
 );
 const PDF_QUEUE_TIMEOUT_MS = parsePositiveInteger(
-  process.env.E2E_CONCURRENCY_PDF_QUEUE_TIMEOUT_MS ?? "1",
+  process.env.E2E_CONCURRENCY_PDF_QUEUE_TIMEOUT_MS ?? (IS_CLASSROOM ? "60000" : "1"),
   "E2E_CONCURRENCY_PDF_QUEUE_TIMEOUT_MS",
 );
 const PDF_GENERATION_TIMEOUT_MS = parsePositiveInteger(
@@ -66,7 +68,8 @@ const REQUEST_TIMEOUT_MS = parsePositiveInteger(
 const AUTO_PREPARE = process.env.E2E_CONCURRENCY_AUTO_PREPARE !== "0";
 const AUTO_START_BACKEND = process.env.E2E_CONCURRENCY_AUTO_START_BACKEND !== "0";
 const EXPECT_PDF_503 = process.env.E2E_CONCURRENCY_EXPECT_PDF_503 !== "0";
-const ARTIFACTS_DIR = path.resolve(process.cwd(), "test-results", "shiyan-concurrency");
+const ARTIFACTS_DIR = path.resolve(process.env.E2E_CONCURRENCY_ARTIFACTS_DIR ?? path.join(process.cwd(), "test-results", "shiyan-concurrency"));
+let classroomRequestTimings: Array<{ pathname: string; httpStatus: number; elapsedMs: number }> | null = null;
 const TRAINING_STUDENT_USERNAME = "20246001";
 const PRODUCTION_STUDENT_USERNAME =
   process.env.E2E_CONCURRENCY_PRODUCTION_STUDENT_USERNAME ?? "20246031";
@@ -97,6 +100,7 @@ interface RuntimeInfo {
     };
     activeLeases?: unknown;
   };
+  pdfQueue?: { activeJobs?: number; pendingJobs?: number };
   modelExecutionLocks?: {
     active?: unknown;
   };
@@ -272,11 +276,11 @@ function parseSuiteName(): SuiteName {
     return "all";
   }
 
-  if (rawValue === "all" || rawValue === "capacity" || rawValue === "model" || rawValue === "pdf") {
+  if (rawValue === "all" || rawValue === "capacity" || rawValue === "model" || rawValue === "pdf" || rawValue === "mixed") {
     return rawValue;
   }
 
-  throw new Error(`Unknown concurrency suite "${rawValue}". Expected all, capacity, model, or pdf.`);
+  throw new Error(`Unknown concurrency suite "${rawValue}". Expected all, capacity, model, pdf, or mixed.`);
 }
 
 async function runSubcommand(input: {
@@ -308,12 +312,12 @@ async function runSubcommand(input: {
 }
 
 async function isReachable(url: URL) {
-  const response = await fetch(url, { redirect: "manual" }).catch(() => null);
+  const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(3000) }).catch(() => null);
   return Boolean(response);
 }
 
 async function fetchJson(url: URL): Promise<unknown | null> {
-  const response = await fetch(url, { redirect: "manual" }).catch(() => null);
+  const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(3000) }).catch(() => null);
   if (!response?.ok) {
     return null;
   }
@@ -506,12 +510,12 @@ async function requestJson(input: {
       }
     }
 
-    return {
-      status: response.status,
-      ok: response.ok,
-      payload,
-      elapsedMs: Date.now() - startedAt,
-    };
+    const elapsedMs = Date.now() - startedAt;
+    classroomRequestTimings?.push({ pathname: input.pathname, httpStatus: response.status, elapsedMs });
+    return { status: response.status, ok: response.ok, payload, elapsedMs };
+  } catch (error) {
+    classroomRequestTimings?.push({ pathname: input.pathname, httpStatus: 0, elapsedMs: Date.now() - startedAt });
+    throw error;
   } finally {
     clearTimeout(timeout);
   }
@@ -995,7 +999,7 @@ async function submitReport(input: {
   };
 }
 
-function summarizeOutcomes(outcomes: RequestOutcome[]) {
+function summarizeOutcomes(outcomes: ReadonlyArray<Pick<RequestOutcome, "outcome">>) {
   return {
     success: outcomes.filter((outcome) => outcome.outcome === "success").length,
     busy429: outcomes.filter((outcome) => outcome.outcome === "busy429").length,
@@ -1347,6 +1351,127 @@ async function runPdfQueueTest() {
   };
 }
 
+async function runClassroomLoadTests(backend: BackendChildProcess | null) {
+  ensure(AUTO_PREPARE && backend?.pid, 'Mixed load requires fresh fixtures and a backend owned by this runner.');
+  ensure(PDF_STUDENT_COUNT <= 10, 'Mixed load reserves the first 10 students for PDF submissions.');
+  const trainingCount = parsePositiveInteger(process.env.E2E_CLASSROOM_TRAINING_STUDENTS ?? '4', 'E2E_CLASSROOM_TRAINING_STUDENTS');
+  const predictionCount = parsePositiveInteger(process.env.E2E_CLASSROOM_PREDICTION_STUDENTS ?? '2', 'E2E_CLASSROOM_PREDICTION_STUDENTS');
+  ensure(trainingCount <= 20 && predictionCount <= 20, 'Mixed load has 20 training and 20 prediction fixtures.');
+  const mysql = await import(pathToFileURL(path.join(BE_DIR, 'node_modules/mysql2/promise.js')).href);
+  const { buildMigrationDatabaseOptions } = await import(pathToFileURL(path.join(BE_DIR, 'scripts/migration-database.ts')).href);
+  const allowRejections = process.env.E2E_CLASSROOM_ALLOW_REJECTIONS === '1';
+  const phaseResults = [];
+
+  // Re-seed each phase: otherwise the second phase would mostly measure cached sessions.
+  for (const mode of ['isolated-cohorts', 'mixed'] as const) {
+    await prepareParallelScenario('mixed-load');
+    await runSubcommand({ label: 'classroom-report-fixtures', cwd: BE_DIR,
+      args: ['run', 'scripts/seed-parallel-report-burst.ts', '--force'],
+      env: { E2E_PDF_BURST_STUDENT_COUNT: String(PDF_STUDENT_COUNT) } });
+    const training = await Promise.all(Array.from({ length: trainingCount }, (_, i) => getLatestExperiment(String(20246011 + i))));
+    const prediction = await Promise.all(Array.from({ length: predictionCount }, (_, i) => getLatestExperiment(String(20246031 + i))));
+    const reports = await Promise.all(Array.from({ length: PDF_STUDENT_COUNT }, (_, i) => getLatestExperiment(String(20246001 + i))));
+    const prepared = [];
+    for (const session of prediction) {
+      await ensureMovingAverageTrainingRun(session);
+      const outcome = await prepareProductionModel(session);
+      const preparation = parseProductionPreparationSession(outcome.payload);
+      ensure(outcome.outcome === 'success' && preparation?.preparationToken, 'Prediction fixture could not be prepared');
+      prepared.push({ ...session, preparationToken: preparation.preparationToken });
+    }
+    reports.forEach(session => assertReportReadyExperimentShape(session));
+    const jobs = [
+      ...training.map((session, i) => ({ kind: i % 2 === 0 ? 'train-ma' : 'train-lstm',
+        run: () => submitGuidedTraining({ ...session, modelType: i % 2 === 0 ? 'ma' : 'lstm',
+          body: i % 2 === 0 ? modelTrainingBody(session.experimentId) : {
+            experiment_id: session.experimentId, lstmFeatures: '[]', lstmTargetFeature: '销售数量', lstmNormalization: 'minmax',
+          } }) })),
+      ...prepared.map(session => ({ kind: 'predict-ma', run: () => predictWithProductionModel(session) })),
+      ...reports.map(session => ({ kind: 'pdf', run: () => submitReport(session) })),
+    ];
+    const sampleProcessTree = createProcessTreeSampler(backend.pid);
+    const connection = await mysql.default.createConnection(buildMigrationDatabaseOptions());
+    const samples: Array<{ elapsedMs: number; resources: Awaited<ReturnType<typeof sampleProcessTree>>; runtime: RuntimeInfo | null; database: unknown }> = [];
+    const sampleErrors: string[] = [];
+    const started = performance.now();
+    let monitoring = true;
+    const sample = async () => {
+      try {
+        const [resources, runtime, database] = await Promise.all([
+          sampleProcessTree(), fetchRuntimeInfo(),
+          connection.query({ sql: `SELECT COUNT(*) AS connections,
+            COALESCE(SUM(COMMAND <> 'Sleep'), 0) AS active_connections,
+            COALESCE(SUM(LOWER(COALESCE(STATE, '')) LIKE '%lock%'), 0) AS lock_wait_states
+            FROM information_schema.PROCESSLIST WHERE DB = ? AND ID <> CONNECTION_ID()`,
+            values: [process.env.DB_DATABASE], timeout: 2000 }).then(([rows]: [unknown]) => rows),
+        ]);
+        ensure(runtime, "Runtime telemetry was unavailable during sampling");
+        samples.push({ elapsedMs: performance.now() - started, resources, runtime, database });
+      } catch (error) { sampleErrors.push(error instanceof Error ? error.message : String(error)); }
+    };
+    await sample();
+    const monitor = (async () => { while (monitoring) { await delay(250); if (monitoring) await sample(); } })();
+    const outcomes: Array<{ kind: string; httpStatus: number; outcome: OutcomeKind; elapsedMs: number; error?: string }> = [];
+    const requestTimings: NonNullable<typeof classroomRequestTimings> = [];
+    classroomRequestTimings = requestTimings;
+    const execute = async (job: typeof jobs[number]) => {
+      const start = performance.now();
+      try {
+        const outcome = await job.run();
+        outcomes.push({ kind: job.kind, httpStatus: outcome.httpStatus, outcome: outcome.outcome, elapsedMs: performance.now() - start,
+          ...(outcome.outcome === 'unexpected' || outcome.outcome === 'conflict409' ? { error: JSON.stringify(outcome.payload) } : {}) });
+      } catch (error) {
+        outcomes.push({ kind: job.kind, httpStatus: 0, outcome: 'unexpected', elapsedMs: performance.now() - start,
+          error: error instanceof Error ? error.message : String(error) });
+      }
+    };
+    let phaseError: string | null = null;
+    try {
+      if (mode === 'mixed') {
+        await Promise.all(jobs.map(execute));
+      } else {
+        for (const cohort of [['train-ma', 'train-lstm'], ['predict-ma'], ['pdf']]) {
+          await Promise.all(jobs.filter(job => cohort.includes(job.kind)).map(execute));
+        }
+      }
+      await waitForModelRuntime(runtime => Number(runtime.modelOperations?.admission?.active) === 0
+        && Number(runtime.modelExecutionLocks?.active) === 0
+        && Number(runtime.pdfQueue?.activeJobs) === 0 && Number(runtime.pdfQueue?.pendingJobs) === 0, 'all model and PDF work to drain');
+      await sample();
+    } catch (error) {
+      phaseError = error instanceof Error ? error.message : String(error);
+    } finally {
+      classroomRequestTimings = null;
+      monitoring = false;
+      await monitor;
+      await connection.end();
+    }
+    const elapsedMs = performance.now() - started;
+    const statistics = Object.fromEntries([...new Set(jobs.map(job => job.kind))].map(kind => {
+      const rows = outcomes.filter(outcome => outcome.kind === kind);
+      return [kind, { counts: summarizeOutcomes(rows),
+        successLatencyMs: latencySummary(rows.filter(row => row.outcome === 'success').map(row => row.elapsedMs)),
+        rejectedLatencyMs: latencySummary(rows.filter(row => row.outcome !== 'success').map(row => row.elapsedMs)) }];
+    }));
+    const overlapSamples = samples.filter(sample => Number(sample.runtime?.modelOperations?.admission?.active) > 0
+      && Number(sample.runtime?.pdfQueue?.activeJobs) > 0).length;
+    const summary = { mode, elapsedMs, statistics, outcomes, requestTimings, samples, sampleErrors, overlapSamples, phaseError,
+      peakTreeRssMiB: Math.max(...samples.map(sample => sample.resources.treeRssMiB)),
+      peakObservedCpuCores: Math.max(...samples.map(sample => sample.resources.cpuCores ?? 0)),
+      resourceNotes: 'Linux process-tree RSS sums include shared pages; CPU sampling can miss short-lived processes. Database connection/lock-state counts are sampled for the test schema, not lock-wait durations. Setup and prediction preparation are outside measured phases.' };
+    await writeFile(path.join(ARTIFACTS_DIR, `classroom-${mode}.json`), `${JSON.stringify(summary, null, 2)}\n`);
+    console.log(`[classroom] ${mode} ${JSON.stringify({ elapsedMs, statistics, peakTreeRssMiB: summary.peakTreeRssMiB, overlapSamples })}`);
+    ensure(phaseError === null, `Classroom phase did not drain: ${phaseError}`);
+    ensure(sampleErrors.length === 0 && samples.length > 0, `Resource sampling failed: ${sampleErrors.join('; ')}`);
+    ensure(outcomes.every(outcome => !['unexpected', 'conflict409'].includes(outcome.outcome)), `Unexpected mixed-load failures: ${JSON.stringify(outcomes)}`);
+    ensure(allowRejections || outcomes.every(outcome => outcome.outcome === 'success'),
+      'Classroom work was rejected; set E2E_CLASSROOM_ALLOW_REJECTIONS=1 only for deliberate overload measurements.');
+    ensure(mode !== 'mixed' || overlapSamples > 0, 'No simultaneous model/PDF work was observed; this is not a valid mixed-load measurement.');
+    phaseResults.push(summary);
+  }
+  return phaseResults;
+}
+
 async function main() {
   if (process.argv.includes("--help")) {
     console.log(`
@@ -1355,6 +1480,15 @@ Usage:
   bun run test:e2e:concurrency:capacity
   bun run test:e2e:concurrency:model
   bun run test:e2e:concurrency:pdf
+  bun run test:e2e:concurrency:mixed
+
+The opt-in mixed suite compares fresh isolated cohorts with concurrent MA/LSTM
+training, MA prediction and PDF work. Linux /proc and an owned backend are required.
+Mixed defaults: 6 model slots, 2 PDF slots, 60s PDF queue, 4 training / 2 prediction / 4 report students.
+  E2E_CLASSROOM_TRAINING_STUDENTS=4 (maximum 20)
+  E2E_CLASSROOM_PREDICTION_STUDENTS=2 (maximum 20)
+  E2E_CLASSROOM_ALLOW_REJECTIONS=1 (opt in only for deliberate overload measurements)
+  E2E_CONCURRENCY_ARTIFACTS_DIR=/path/to/run-artifacts
 
 This API-level suite starts exactly one process-coordinated backend by default:
   E2E_CONCURRENCY_MODEL_JOBS=2
@@ -1399,6 +1533,7 @@ For 64-core server pressure runs, set:
     console.log(`[concurrency] pdfQueueTimeoutMs=${PDF_QUEUE_TIMEOUT_MS}`);
 
     const results = [];
+    if (suite === "mixed") results.push(...await runClassroomLoadTests(backend));
     if (suite === "all" || suite === "model" || suite === "capacity") {
       results.push(await runModelCapacityTest());
     }

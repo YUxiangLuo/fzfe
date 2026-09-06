@@ -102,6 +102,7 @@ bun run tests/e2e/run.ts full --dry-run
 | `bun run e2e:shiyan:headed` | 学生端测试（带浏览器界面） |
 | `bun run test:e2e:concurrency:model` | 只运行模型并发控制回归 |
 | `bun run test:e2e:concurrency:pdf` | 只运行 PDF 队列 `503` 与重试回归 |
+| `bun run test:e2e:concurrency:mixed` | Linux 工作站真实 MA/LSTM、预测、PDF 分组/混合负载对照与资源采样（opt-in） |
 | `bun run test:e2e:concurrency:server` | 64 核服务器 opt-in 压力档：50 学生模型/PDF 并发 |
 | `bun run e2e:session` | 运行学生会话恢复测试 |
 | `bun run e2e:quiz` | 运行题库相关测试 |
@@ -357,3 +358,5 @@ kill <PID>
 cd "${E2E_BACKEND_DIR:-../fzbe}"
 bun run db:reset --force
 ```
+
+混合负载入口与采样口径见 [api-concurrency/README.md](./api-concurrency/README.md)。
