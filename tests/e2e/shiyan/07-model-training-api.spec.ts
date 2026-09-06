@@ -852,9 +852,12 @@ test.describe("@shiyan model training api", () => {
     );
     expect(persisted).toHaveLength(1);
     expect(Number(persisted[0]?.production_plan_completed)).toBe(1);
-    expect(JSON.parse(String(persisted[0]?.production_forecast_results))).toEqual(forecasts);
+    // mysql2 can decode MariaDB JSON columns itself; older drivers return text.
+    const parseStoredJson = (value: unknown): unknown =>
+      typeof value === "string" ? JSON.parse(value) : value;
+    expect(parseStoredJson(persisted[0]?.production_forecast_results)).toEqual(forecasts);
     expect(persisted[0]?.production_forecast_evidence).toBe(evidence);
-    expect(JSON.parse(String(persisted[0]?.production_mps_table)))
+    expect(parseStoredJson(persisted[0]?.production_mps_table))
       .toEqual(genuinePlan.production_mps_table);
   });
 });

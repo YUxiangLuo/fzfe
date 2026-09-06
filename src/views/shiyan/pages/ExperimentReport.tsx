@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useExperiment } from '../contexts/ExperimentContext.zustand';
 import { FileText, Eye, Loader2, CheckCircle, X } from 'lucide-react';
 import { apiClient } from '../../../utils/apiClient';
 import { submitExperimentReport } from '../services/reportSubmission';
 import { validateAnalyses } from '../utils/reportValidation';
+import { readReportDraft, removeReportDraft, reportDraftKey, writeReportDraft } from '../utils/reportDraft';
 import {
   buildExperimentReportMarkdown,
   buildReportViewModel,
@@ -32,7 +33,7 @@ const fetchModelObservability = async (experimentId: number): Promise<ModelObser
   return response?.models ?? {};
 };
 
-const ExperimentReport: React.FC = () => {
+const ExperimentReportContent: React.FC<{ draftKey: string | null }> = ({ draftKey }) => {
   const { state, updateState, productSalesData } = useExperiment();
   const navigate = useNavigate();
 
@@ -48,11 +49,9 @@ const ExperimentReport: React.FC = () => {
   const [modelObservability, setModelObservability] = useState<ModelObservabilityMap>({});
   const [countdown, setCountdown] = useState(8);
 
-  const [dataAnalysis, setDataAnalysis] = useState('');
-  const [modelComparisonAnalysis, setModelComparisonAnalysis] = useState('');
-  const [modelSelectionAnalysis, setModelSelectionAnalysis] = useState('');
-  const [planParamsAnalysis, setPlanParamsAnalysis] = useState('');
-  const [planDecisionAnalysis, setPlanDecisionAnalysis] = useState('');
+  const [analysisValues, setAnalysisValues] = useState(() => readReportDraft(draftKey));
+  const analysisRef = useRef(analysisValues);
+  const [draftSaveFailed, setDraftSaveFailed] = useState(false);
 
   useEffect(() => {
     if (showCompletionModal) {
@@ -103,23 +102,18 @@ const ExperimentReport: React.FC = () => {
     };
   }, [state.experiment_id]);
 
-  const analysisSetters: Record<string, React.Dispatch<React.SetStateAction<string>>> = {
-    data: setDataAnalysis,
-    comparison: setModelComparisonAnalysis,
-    selection: setModelSelectionAnalysis,
-    params: setPlanParamsAnalysis,
-    decision: setPlanDecisionAnalysis,
+  const getAnalysisSetter = (key: string): React.Dispatch<React.SetStateAction<string>> => (value) => {
+    if (!Object.hasOwn(analysisRef.current, key)) return;
+    const field = key as keyof ReportAnalysisValues;
+    const next = {
+      ...analysisRef.current,
+      [field]: typeof value === 'function' ? value(analysisRef.current[field]) : value,
+    };
+    analysisRef.current = next;
+    // Persist in the input event, so immediate refresh/navigation cannot outrun a debounce.
+    setDraftSaveFailed(!writeReportDraft(draftKey, next));
+    setAnalysisValues(next);
   };
-
-  const analysisValues: ReportAnalysisValues = {
-    data: dataAnalysis,
-    comparison: modelComparisonAnalysis,
-    selection: modelSelectionAnalysis,
-    params: planParamsAnalysis,
-    decision: planDecisionAnalysis,
-  };
-
-  const getAnalysisSetter = (key: string) => analysisSetters[key] || (() => {});
   const getAnalysisValue = (key: string) => analysisValues[key as keyof ReportAnalysisValues] || '';
 
   const reportViewModel = useMemo(
@@ -210,6 +204,7 @@ const ExperimentReport: React.FC = () => {
 
     try {
       await submitExperimentReport(state.experiment_id, previewMarkdown);
+      removeReportDraft(draftKey);
 
       setSubmitSuccess(true);
       setShowPreviewModal(false);
@@ -248,6 +243,11 @@ const ExperimentReport: React.FC = () => {
               </h1>
               <p className="text-gray-600 mt-2">
                 请根据实验结果，完成以下五个部分的分析，然后提交报告。
+              </p>
+              <p className={draftSaveFailed ? 'text-red-700 mt-2 text-sm' : 'text-gray-600 mt-2 text-sm'} role="status">
+                {draftSaveFailed
+                  ? '草稿暂存失败，请先复制分析内容，避免刷新后丢失。'
+                  : '分析草稿会自动保存在此浏览器，提交成功后清除。'}
               </p>
             </div>
             <button
@@ -345,6 +345,13 @@ const ExperimentReport: React.FC = () => {
       )}
     </div>
   );
+};
+
+const ExperimentReport: React.FC = () => {
+  const { state } = useExperiment();
+  const key = reportDraftKey(state.student_id, state.experiment_id);
+  // Reset both draft and in-flight UI state when the account or experiment changes.
+  return <ExperimentReportContent key={key ?? 'unassigned'} draftKey={key} />;
 };
 
 export default ExperimentReport;

@@ -628,13 +628,10 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     const teacherSummaries = await getTeacherGradeSummaries(page);
     await openGradeOverviewPage(page);
 
-    const averageChartTexts = await getChartWrapper(page, 0)
-      .locator("svg text")
-      .allTextContents();
     for (const summary of teacherSummaries) {
-      await expect(
-        averageChartTexts.some((text) => text.includes(summary.class_name)),
-      ).toBeTruthy();
+      // ResponsiveContainer lays out the SVG after the summary cards mount.
+      // Wait for the rendered labels instead of freezing an early empty snapshot.
+      await expect(getChartWrapper(page, 0).locator("svg")).toContainText(summary.class_name);
     }
 
     await expect(page.getByText("已评分", { exact: true })).toBeVisible();

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { act, fireEvent, render, waitFor, type RenderResult } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { buildInitialState } from "../store/experiment/initialState";
+import { reportDraftKey } from "../utils/reportDraft";
 
 mock.restore();
 
@@ -31,6 +32,7 @@ const validateAnalyses = mock(() => true);
 const buildExperimentState = () => ({
     ...buildInitialState(),
     experiment_id: 17,
+    student_id: 42,
     status: "In Progress",
     selected_industry: "E2E智能制造业",
     selected_company: "E2E样本企业A",
@@ -63,7 +65,7 @@ const makeAnalysisSection = (label: string, key: string) => {
           <textarea
             aria-label={label}
             value={getAnalysisValue(key)}
-            onChange={(event) => getAnalysisSetter(key)(event.currentTarget.value)}
+            onInput={(event) => getAnalysisSetter(key)(event.currentTarget.value)}
           />
         </label>
         {allModels && (
@@ -137,6 +139,7 @@ describe("ExperimentReport", () => {
   let view: RenderResult | null = null;
 
   beforeEach(() => {
+    localStorage.clear();
     experimentValue.state = buildExperimentState();
     apiGet.mockClear();
     apiGet.mockImplementation(defaultApiGet);
@@ -199,6 +202,49 @@ describe("ExperimentReport", () => {
       view = null;
     }
     mock.clearAllMocks();
+    localStorage.clear();
+  });
+
+  it("restores all five analyses after an immediate remount and isolates account and experiment", async () => {
+    view = await renderExperimentReport();
+    const labels = ['数据分析', '模型对比分析', '模型选择分析', '计划参数分析', '计划决策分析'];
+    await act(async () => {
+      for (const label of labels) {
+        fireEvent.input(view!.getByRole('textbox', { name: label }), { target: { value: `${label}草稿🧪` } });
+      }
+    });
+    view.unmount();
+    view = await renderExperimentReport();
+    for (const label of labels) {
+      expect((view.getByRole('textbox', { name: label }) as HTMLTextAreaElement).value).toBe(`${label}草稿🧪`);
+    }
+    const { default: ExperimentReport } = await import('./ExperimentReport');
+    experimentValue.state = { ...buildExperimentState(), experiment_id: 18 };
+    view.rerender(<MemoryRouter><ExperimentReport /></MemoryRouter>);
+    expect((view.getByRole('textbox', { name: labels[0] }) as HTMLTextAreaElement).value).toBe('');
+    experimentValue.state = { ...buildExperimentState(), student_id: 43 };
+    view.rerender(<MemoryRouter><ExperimentReport /></MemoryRouter>);
+    expect((view.getByRole('textbox', { name: labels[0] }) as HTMLTextAreaElement).value).toBe('');
+    experimentValue.state = buildExperimentState();
+    view.rerender(<MemoryRouter><ExperimentReport /></MemoryRouter>);
+    expect((view.getByRole('textbox', { name: labels[0] }) as HTMLTextAreaElement).value).toBe(`${labels[0]}草稿🧪`);
+  });
+
+  it("keeps the draft after a failed submission and clears only this draft after retry succeeds", async () => {
+    view = await renderExperimentReport();
+    await act(async () => {
+      fireEvent.input(view!.getByRole('textbox', { name: '数据分析' }), { target: { value: '保留分析' } });
+    });
+    const key = reportDraftKey(42, 17)!;
+    const otherKey = reportDraftKey(42, 18)!;
+    localStorage.setItem(otherKey, 'another draft');
+    submitExperimentReport.mockRejectedValueOnce(new Error('PDF 服务繁忙'));
+    await act(async () => { fireEvent.click(view!.getByRole('button', { name: '预览报告' })); });
+    await act(async () => { fireEvent.click(view!.getByRole('button', { name: '确认无误，提交报告' })); });
+    expect(localStorage.getItem(key)).toContain('保留分析');
+    await act(async () => { fireEvent.click(view!.getByRole('button', { name: '确认无误，提交报告' })); });
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(localStorage.getItem(otherKey)).toBe('another draft');
   });
 
   it("clears a stale validation modal when a later preview and submit succeeds", async () => {

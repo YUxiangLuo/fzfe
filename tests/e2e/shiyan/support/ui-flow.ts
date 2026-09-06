@@ -761,6 +761,13 @@ export async function completeReportAndLogout(page: Page) {
     await textareas.nth(idx).fill(REPORT_ANALYSES[idx]!);
   }
 
+  // Drafts must survive refresh, including the final keystroke before navigation.
+  await page.reload();
+  await expect(textareas).toHaveCount(5);
+  for (let idx = 0; idx < REPORT_ANALYSES.length; idx += 1) {
+    await expect(textareas.nth(idx)).toHaveValue(REPORT_ANALYSES[idx]!);
+  }
+
   await clickLastEnabledButton(page, /预览报告/);
   await expect(page.getByRole("dialog", { name: "报告预览" })).toBeVisible();
 
