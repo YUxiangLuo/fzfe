@@ -293,8 +293,13 @@ export const createExperimentStateSyncController = ({
           onSyncError(error);
 
           if (throwOnSyncError) {
-            setState(previousState);
-            lastOptimisticCompletedStep = previousState.highest_completed_step;
+            // Only undo the optimistic state owned by this request. A newer
+            // edit or authoritative hydration must survive an older failure,
+            // including hydration that replaces state outside this controller.
+            if (currentUpdateVersion === stateUpdateVersion && getState() === nextState) {
+              setState(previousState);
+              lastOptimisticCompletedStep = previousState.highest_completed_step;
+            }
             throw error;
           }
         }

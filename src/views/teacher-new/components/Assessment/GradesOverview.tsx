@@ -46,6 +46,7 @@ import {
 import { apiClient } from '../../../../utils/apiClient';
 import { createAuthObjectUrl } from '../../../../utils/authFile';
 import { useObjectUrl } from '../../../../hooks/useObjectUrl';
+import type { components } from '../../../../generated/api-schema';
 import type { StudentGradeOverview } from '../../types';
 import FinalBreakdown from './FinalBreakdown';
 import {
@@ -88,22 +89,8 @@ const { Title, Text } = Typography;
 
 const ALL_CLASSES = 'all';
 
-// Class summary interface
-interface ClassSummary {
-    class_id: number;
-    class_name: string;
-    term_id: number;
-    academic_year: string;
-    semester: 1 | 2;
-    term_label: string;
-    is_current_term: boolean;
-    total_students: number;
-    graded_count: number;
-    submitted_count: number;
-    rejected_count: number;
-    not_submitted_count: number;
-    average_score: number | null;
-}
+type ClassSummary = components['schemas']['ClassGradeSummary'];
+type ReadyClassSummary = components['schemas']['ReadyClassGradeSummary'];
 
 const SCORE_RANGE_LABELS: Record<GradedScoreLevel, string> = {
     excellent: '≥90',
@@ -132,6 +119,7 @@ const GradesOverview: React.FC = () => {
         error: classLoadError,
     } = useTermManagedClasses();
     const [grades, setGrades] = useState<StudentGradeOverview[]>([]);
+    const [reloadVersion, setReloadVersion] = useState(0);
     const [classSummaries, setClassSummaries] = useState<ClassSummary[]>([]);
     const [selectedClassId, setSelectedClassId] = useState<string>(ALL_CLASSES);
     const [searchTerm, setSearchTerm] = useState('');
@@ -208,6 +196,7 @@ const GradesOverview: React.FC = () => {
                 if (requestId !== fetchRequestIdRef.current) return;
                 setError(getErrorMessage(err, '获取成绩数据失败'));
                 setGrades([]);
+                setClassSummaries([]);
             } finally {
                 if (requestId === fetchRequestIdRef.current && !controller.signal.aborted) {
                     setIsLoadingGrades(false);
@@ -217,7 +206,7 @@ const GradesOverview: React.FC = () => {
 
         fetchGrades();
         return () => { controller.abort(); };
-    }, [selectedClassId, selectedTermId, classListKey]);
+    }, [selectedClassId, selectedTermId, classListKey, reloadVersion]);
 
     // Filter by search (only for single class view)
     const filteredGrades = useMemo(() => {
@@ -454,13 +443,18 @@ const GradesOverview: React.FC = () => {
 
     // Render "All Classes" View
     const renderAllClassesView = () => {
-        const barData = classSummaries
+        // Missing load_status is a successful response from the previous backend.
+        const readySummaries = classSummaries.filter(
+            (summary): summary is ReadyClassSummary => summary.load_status !== 'error',
+        );
+        const hasUnavailableSummaries = readySummaries.length !== classSummaries.length;
+        const barData = readySummaries
             .filter(s => s.average_score !== null)
             .map(s => ({
                 name: s.class_name,
                 avg: parseFloat(s.average_score!.toFixed(1)),
             }));
-        const stackData = classSummaries.map(s => ({
+        const stackData = readySummaries.map(s => ({
             name: s.class_name,
             graded: s.graded_count,
             submitted: s.submitted_count,
@@ -468,22 +462,43 @@ const GradesOverview: React.FC = () => {
             notSubmitted: s.not_submitted_count,
         }));
 
-        const studentCountPieData = classSummaries.map((s, index) => ({
+        const studentCountPieData = readySummaries.map((s, index) => ({
             name: s.class_name,
             value: s.total_students,
             color: CHART_COLORS[index % CHART_COLORS.length],
         }));
 
-        const submissionRateData = classSummaries.map(s => {
+        const submissionRateData = readySummaries.map(s => {
             const submitted = s.graded_count + s.submitted_count;
             return { name: s.class_name, submitted, total: s.total_students };
         });
 
         return (
             <div className="space-y-6">
+                {hasUnavailableSummaries && (
+                    <Alert type="warning" showIcon
+                        description="部分班级成绩暂不可用，下方图表仅包含成功加载的班级。" />
+                )}
                 {/* Summary Cards */}
                 <Row gutter={[16, 16]}>
                     {classSummaries.map((summary, index) => {
+                        if (summary.load_status === 'error') {
+                            return (
+                                <Col span={6} key={summary.class_id}>
+                                    <Card title={summary.class_name} bordered={false}>
+                                        <Alert type="error" showIcon
+                                            description={summary.load_error === 'missing_grading_policy'
+                                                ? '尚未配置评分权重，无法计算成绩汇总。请先完成评分配置。'
+                                                : '成绩汇总加载失败，请重试。'} />
+                                        <Button className="mt-4" loading={isLoadingGrades}
+                                            aria-label={`重试${summary.class_name}成绩汇总`}
+                                            onClick={() => setReloadVersion(value => value + 1)}>
+                                            重新加载
+                                        </Button>
+                                    </Card>
+                                </Col>
+                            );
+                        }
                         const submittedTotal = summary.graded_count + summary.submitted_count;
                         const submissionRate = summary.total_students > 0
                             ? ((submittedTotal / summary.total_students) * 100).toFixed(1)

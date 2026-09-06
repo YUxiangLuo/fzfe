@@ -1464,6 +1464,47 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ClassGradeSummaryIdentity: {
+            class_id: number;
+            class_name: string;
+            term_id: number;
+            academic_year: string;
+            /** @enum {integer} */
+            semester: 1 | 2;
+            term_label: string;
+            is_current_term: boolean;
+        };
+        ClassGradeSummary: components["schemas"]["ReadyClassGradeSummary"] | components["schemas"]["UnavailableClassGradeSummary"];
+        ReadyClassGradeSummary: components["schemas"]["ClassGradeSummaryIdentity"] & {
+            /** @enum {string} */
+            load_status: "ready";
+            /** @enum {string|null} */
+            load_error: null;
+            total_students: number;
+            graded_count: number;
+            submitted_count: number;
+            rejected_count: number;
+            not_submitted_count: number;
+            average_score: number | null;
+        };
+        UnavailableClassGradeSummary: components["schemas"]["ClassGradeSummaryIdentity"] & {
+            /** @enum {string} */
+            load_status: "error";
+            /** @enum {string} */
+            load_error: "missing_grading_policy" | "query_failed";
+            /** @enum {integer|null} */
+            total_students: null;
+            /** @enum {integer|null} */
+            graded_count: null;
+            /** @enum {integer|null} */
+            submitted_count: null;
+            /** @enum {integer|null} */
+            rejected_count: null;
+            /** @enum {integer|null} */
+            not_submitted_count: null;
+            /** @enum {number|null} */
+            average_score: null;
+        };
         ErrorResponse: {
             error: string;
             /** @description 可供客户端稳定分支处理的机器可读错误码。 */
@@ -5678,13 +5719,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 成功 */
+            /** @description 成功；各班级独立返回加载状态，失败班级的统计字段为 null，不纳入图表。 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DataEnvelopeArray"];
+                    "application/json": {
+                        data: components["schemas"]["ClassGradeSummary"][];
+                    };
                 };
             };
             /** @description 学期不存在 */
@@ -5730,13 +5773,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 成功 */
+            /** @description 成功；各班级独立返回加载状态，失败班级的统计字段为 null，不纳入图表。 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DataEnvelopeArray"];
+                    "application/json": {
+                        data: components["schemas"]["ClassGradeSummary"][];
+                    };
                 };
             };
             /** @description 学期不存在 */

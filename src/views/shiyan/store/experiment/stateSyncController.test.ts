@@ -361,6 +361,47 @@ describe("stateSyncController", () => {
     expect(currentState).toEqual(initialState);
   });
 
+  for (const newerState of ["local edit", "authoritative response", "new attempt", "external hydration"] as const) {
+    it(`preserves ${newerState} when an older save fails`, async () => {
+      let currentState: ExperimentState = {
+        ...buildInitialState(), experiment_id: 42, status: "In Progress", state_version: 3,
+      };
+      let rejectSave!: (error: Error) => void;
+      let started!: () => void;
+      const saveStarted = new Promise<void>((resolve) => { started = resolve; });
+      const repository = createRepositoryStub();
+      repository.save = mock(() => new Promise<ExperimentState>((_resolve, reject) => {
+        rejectSave = reject;
+        started();
+      }));
+      const controller = createExperimentStateSyncController({
+        repository, getState: () => currentState, setState: (state) => { currentState = state; },
+        onLocalStateChange: mock(() => {}), onSyncSuccess: mock(() => {}),
+        onSyncError: mock(() => {}), onIgnoreStaleResponse: mock(() => {}),
+        onRemoteProductSelectionChanged: mock(() => {}), onCompletedStepRecordError: mock(() => {}),
+      });
+      const pending = controller.updateState({ selected_company: "old" }, {
+        forceSync: true, throwOnSyncError: true,
+      });
+      const rejected = pending.catch((error: Error) => error);
+      await saveStarted;
+      if (newerState === "external hydration") {
+        currentState = { ...currentState, selected_company: "new", state_version: 4 };
+      } else {
+        await controller.updateState({
+          selected_company: "new",
+          ...(newerState === "authoritative response" ? { state_version: 4 } : {}),
+          ...(newerState === "new attempt" ? { experiment_id: 43, state_version: 0 } : {}),
+        }, newerState === "local edit" ? {} : { skipSync: true });
+      }
+      const expectedState = currentState;
+      rejectSave(new Error("old save failed"));
+      expect(await rejected).toMatchObject({ message: "old save failed" });
+      expect(currentState).toBe(expectedState);
+      expect(currentState.selected_company).toBe("new");
+    });
+  }
+
   it("does not record completed step events when sync fails", async () => {
     let currentState: ExperimentState = {
       ...buildInitialState(),
