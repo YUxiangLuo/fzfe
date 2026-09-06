@@ -86,7 +86,7 @@ const unclassified = [
   ...unitTests.filter((file) => !file.startsWith("src/")),
   ...e2eTests.filter((file) => !file.startsWith("tests/e2e/")),
 ];
-const knownUnitRoots = new Set(["config", "hooks", "utils", "views"]);
+const knownUnitRoots = new Set(["components", "config", "hooks", "utils", "views"]);
 for (const file of unitTests.filter((candidate) => candidate.startsWith("src/"))) {
   const root = file.split("/")[1];
   if (!root || !knownUnitRoots.has(root)) {

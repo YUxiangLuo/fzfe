@@ -1,6 +1,6 @@
 import React from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
-import { useExperiment } from '../contexts/ExperimentContext.zustand';
+import { useExperimentStore } from '../contexts/ExperimentContext.zustand';
 import {
   getExperimentResumePath,
   getTrainingLockRedirectPath,
@@ -17,18 +17,23 @@ const SELF_MANAGED_STATUS_PATH = '/';
 const PASSIVE_PROFILE_PATH = '/profile';
 
 export const TrainingNavigationGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { initialize, state, ui } = useExperiment();
+  const initialize = useExperimentStore(store => store.initialize);
+  const experimentId = useExperimentStore(store => store.state.experiment_id);
+  const isTrainingLocked = useExperimentStore(store => store.ui.isTrainingLocked);
+  const loading = useExperimentStore(store => store.ui.loading);
+  const trainingLockPath = useExperimentStore(store => store.ui.trainingLockPath);
+  const ui = { isTrainingLocked, loading, trainingLockPath };
   const location = useLocation();
   const navigate = useNavigate();
   const trainingLockedRef = React.useRef(ui.isTrainingLocked);
   const hydrationLoadingRef = React.useRef(ui.loading);
-  const stateRef = React.useRef(state);
+  const experimentIdRef = React.useRef(experimentId);
   const pathnameRef = React.useRef(location.pathname);
   const authorityRefreshRef = React.useRef<Promise<void> | null>(null);
 
   trainingLockedRef.current = ui.isTrainingLocked;
   hydrationLoadingRef.current = ui.loading;
-  stateRef.current = state;
+  experimentIdRef.current = experimentId;
   pathnameRef.current = location.pathname;
 
   React.useEffect(() => {
@@ -56,7 +61,7 @@ export const TrainingNavigationGuard: React.FC<{ children: React.ReactNode }> = 
         return;
       }
 
-      const previousState = stateRef.current;
+      const previousExperimentId = experimentIdRef.current;
       const refreshPromise = (async () => {
         try {
           const latestState = await initialize({
@@ -75,7 +80,7 @@ export const TrainingNavigationGuard: React.FC<{ children: React.ReactNode }> = 
           }
 
           if (!latestState.experiment_id) {
-            if (previousState.experiment_id) {
+            if (previousExperimentId) {
               navigate(SELF_MANAGED_STATUS_PATH, { replace: true });
             }
             return;
@@ -86,7 +91,7 @@ export const TrainingNavigationGuard: React.FC<{ children: React.ReactNode }> = 
             return;
           }
 
-          if (latestState.experiment_id !== previousState.experiment_id) {
+          if (latestState.experiment_id !== previousExperimentId) {
             navigate(getExperimentResumePath(latestState), { replace: true });
           }
         } catch (error) {

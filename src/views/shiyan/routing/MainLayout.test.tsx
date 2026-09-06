@@ -3,13 +3,14 @@
 
 import { resolve } from 'path';
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
-import { render, waitFor } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import type { RenderResult } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 
 mock.restore();
 
 const r = (p: string) => resolve(import.meta.dir, p);
+let productPageFailed = false;
 
 let experimentValue = {
   ui: {
@@ -33,6 +34,7 @@ mock.module(
   r('../contexts/ExperimentContext.zustand.tsx'),
   () => ({
     useExperiment: () => experimentValue,
+    useExperimentStore: (selector: (store: typeof experimentValue) => unknown) => selector(experimentValue),
   }),
 );
 
@@ -57,7 +59,10 @@ mock.module(r('../pages/CompanySelection.tsx'), () => ({
 }));
 
 mock.module(r('../pages/ProductSelection.tsx'), () => ({
-  default: () => <div>product page</div>,
+  default: () => {
+    if (productPageFailed) throw new Error('product page failed');
+    return <div>product page</div>;
+  },
 }));
 
 mock.module(r('../pages/HistoricalData.tsx'), () => ({
@@ -100,6 +105,7 @@ describe('MainLayout', () => {
   let view: RenderResult | null = null;
 
   beforeEach(() => {
+    productPageFailed = false;
     experimentValue = {
       ui: {
         loading: false,
@@ -125,6 +131,21 @@ describe('MainLayout', () => {
       view = null;
     }
     mock.clearAllMocks();
+  });
+
+  it('keeps the shell and experiment state while a failed page is retried', async () => {
+    productPageFailed = true;
+    const originalState = experimentValue.state;
+    view = await renderMainLayout('/product');
+    await view.findByRole('heading', { name: '页面暂时无法显示' });
+    expect(view.getByTestId('header')).toBeTruthy();
+    expect(view.getByTestId('sidebar')).toBeTruthy();
+    expect(experimentValue.state).toBe(originalState);
+    productPageFailed = false;
+    fireEvent.click(view.getByRole('button', { name: '重试当前页面' }));
+    await view.findByText('product page');
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(experimentValue.state).toBe(originalState);
   });
 
   it('shows the experiment loading state before the main shell renders', async () => {

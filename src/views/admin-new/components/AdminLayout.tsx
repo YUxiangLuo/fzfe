@@ -1,3 +1,4 @@
+import { RouteErrorBoundary } from '../../../components/RouteErrorBoundary';
 import React, { useState, useEffect } from 'react';
 import { App as AntdApp, Layout, Menu, Button, Typography, Avatar, Dropdown, Modal, Spin, Form, Input } from 'antd';
 import type { MenuProps } from 'antd';
@@ -240,7 +241,7 @@ const AdminLayout: React.FC = () => {
                     }}>
                         管理员端
                     </h1>
-                    <Outlet />
+                    <RouteErrorBoundary><Outlet /></RouteErrorBoundary>
                 </Content>
             </Layout>
             <Modal

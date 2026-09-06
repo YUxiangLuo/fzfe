@@ -1,3 +1,5 @@
+import { PageErrorBoundary } from '../../components/PageErrorBoundary';
+import { RouteErrorBoundary } from '../../components/RouteErrorBoundary';
 import React, { lazy, Suspense } from 'react';
 import { HashRouter as Router, Routes, Route, Navigate } from 'react-router';
 import { useExperiment } from './contexts/ExperimentContext.zustand';
@@ -66,28 +68,32 @@ const RouteLoading: React.FC = () => (
 
 function App() {
   return (
-    <ConfirmProvider>
-      <ToastProvider>
-        <ExperimentStoreProvider>
-          <Router>
-            <TrainingNavigationGuard>
-              <Suspense fallback={<RouteLoading />}>
-                <Routes>
-                  <Route path="/" element={<ReportStatusCheck />} />
-                  <Route path="/introduction" element={<Introduction />} />
-                  <Route path="/profile" element={<Profile />} />
-                  <Route path="/quiz" element={<GuardedModelQuizRoute />} />
-                  <Route path="/quiz-plan" element={<GuardedPlanQuizRoute />} />
-                  <Route path="/report" element={<GuardedReportRoute />} />
-                  {/* All main experiment routes are now under the MainLayout */}
-                  <Route path="/*" element={<MainLayout />} />
-                </Routes>
-              </Suspense>
-            </TrainingNavigationGuard>
-          </Router>
-        </ExperimentStoreProvider>
-      </ToastProvider>
-    </ConfirmProvider>
+    <PageErrorBoundary>
+      <ConfirmProvider>
+        <ToastProvider>
+          <ExperimentStoreProvider>
+            <Router>
+              <TrainingNavigationGuard>
+                <RouteErrorBoundary>
+                  <Suspense fallback={<RouteLoading />}>
+                    <Routes>
+                      <Route path="/" element={<ReportStatusCheck />} />
+                      <Route path="/introduction" element={<Introduction />} />
+                      <Route path="/profile" element={<Profile />} />
+                      <Route path="/quiz" element={<GuardedModelQuizRoute />} />
+                      <Route path="/quiz-plan" element={<GuardedPlanQuizRoute />} />
+                      <Route path="/report" element={<GuardedReportRoute />} />
+                      {/* All main experiment routes are now under the MainLayout */}
+                      <Route path="/*" element={<MainLayout />} />
+                    </Routes>
+                  </Suspense>
+                </RouteErrorBoundary>
+              </TrainingNavigationGuard>
+            </Router>
+          </ExperimentStoreProvider>
+        </ToastProvider>
+      </ConfirmProvider>
+    </PageErrorBoundary>
   );
 }
 

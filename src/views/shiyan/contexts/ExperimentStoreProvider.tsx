@@ -16,8 +16,14 @@ interface ExperimentStoreProviderProps {
 export const ExperimentStoreProvider = ({ children }: ExperimentStoreProviderProps) => {
   const { addToast } = useToast();
   const initialize = useExperimentStore((state) => state.initialize);
-  const state = useExperimentStore((state) => state.state);
-  const ui = useExperimentStore((state) => state.ui);
+  const selectedIndustry = useExperimentStore(store => store.state.selected_industry);
+  const selectedCompany = useExperimentStore(store => store.state.selected_company);
+  const selectedProduct = useExperimentStore(store => store.state.selected_product);
+  const productStepCompleted = useExperimentStore(store => store.state.highest_completed_step >= STEPS.PRODUCT);
+  const isLoadingSales = useExperimentStore(store => store.ui.isLoadingSales);
+  const salesDataError = useExperimentStore(store => store.ui.salesDataError);
+  const isLoadingFields = useExperimentStore(store => store.ui.isLoadingFields);
+  const productFieldsError = useExperimentStore(store => store.ui.productFieldsError);
   const loadProductSalesData = useExperimentStore((state) => state.loadProductSalesData);
   const loadProductFieldOptions = useExperimentStore((state) => state.loadProductFieldOptions);
   const productSalesData = useExperimentStore((state) => state.productSalesData);
@@ -37,21 +43,21 @@ export const ExperimentStoreProvider = ({ children }: ExperimentStoreProviderPro
   }, [initialize]);
 
   const shouldLoadProductData = !!(
-    state.selected_industry &&
-    state.selected_company &&
-    state.selected_product &&
-    state.highest_completed_step >= STEPS.PRODUCT
+    selectedIndustry &&
+    selectedCompany &&
+    selectedProduct &&
+    productStepCompleted
   );
 
   // Auto-load and retry sales data
   useAutoRetryLoader({
     shouldLoad: shouldLoadProductData,
     data: productSalesData,
-    isLoading: ui.isLoadingSales,
-    error: ui.salesDataError,
-    selectedIndustry: state.selected_industry,
-    selectedCompany: state.selected_company,
-    selectedProduct: state.selected_product,
+    isLoading: isLoadingSales,
+    error: salesDataError,
+    selectedIndustry,
+    selectedCompany,
+    selectedProduct,
     load: loadProductSalesData,
   });
 
@@ -59,11 +65,11 @@ export const ExperimentStoreProvider = ({ children }: ExperimentStoreProviderPro
   useAutoRetryLoader({
     shouldLoad: shouldLoadProductData,
     data: productFieldOptions,
-    isLoading: ui.isLoadingFields,
-    error: ui.productFieldsError,
-    selectedIndustry: state.selected_industry,
-    selectedCompany: state.selected_company,
-    selectedProduct: state.selected_product,
+    isLoading: isLoadingFields,
+    error: productFieldsError,
+    selectedIndustry,
+    selectedCompany,
+    selectedProduct,
     load: loadProductFieldOptions,
   });
 

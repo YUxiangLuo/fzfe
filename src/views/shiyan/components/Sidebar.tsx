@@ -11,7 +11,7 @@ import {
   Check,
   Lock
 } from 'lucide-react';
-import { useExperiment } from '../contexts/ExperimentContext.zustand';
+import { useExperimentStore } from '../contexts/ExperimentContext.zustand';
 import { TRAINING_LOCK_MESSAGE } from '../constants/routes';
 
 const steps = [
@@ -26,8 +26,11 @@ const steps = [
 
 const Sidebar: React.FC = () => {
   const location = useLocation();
-  const { state, ui, isStepCompleted, isStepUnlocked } = useExperiment();
-  const { current_step } = state;
+  const current_step = useExperimentStore(store => store.state.current_step);
+  const completedCount = useExperimentStore(store => store.state.highest_completed_step);
+  const isTrainingLocked = useExperimentStore(store => store.ui.isTrainingLocked);
+  const isStepCompleted = useExperimentStore(store => store.isStepCompleted);
+  const isStepUnlocked = useExperimentStore(store => store.isStepUnlocked);
 
   const getStepStatus = (stepId: number) => {
     if (isStepCompleted(stepId)) return 'completed';
@@ -65,7 +68,6 @@ const Sidebar: React.FC = () => {
     return <IconComponent className="w-5 h-5" />;
   };
   
-  const completedCount = state.highest_completed_step;
 
   return (
     <aside className="flex w-80 flex-shrink-0 flex-col border-r border-gray-200 bg-white">
@@ -78,7 +80,7 @@ const Sidebar: React.FC = () => {
           <div className="block space-y-2 overflow-visible">
             {steps.map((step) => {
               const status = getStepStatus(step.id);
-              const isLocked = !isStepUnlocked(step.id) || ui.isTrainingLocked;
+              const isLocked = !isStepUnlocked(step.id) || isTrainingLocked;
               
               const content = (
                 <div className={`flex w-full items-center space-x-3 rounded-lg p-3 transition-all ${getStepStyles(step.id)}`}>
@@ -107,8 +109,8 @@ const Sidebar: React.FC = () => {
               return (
                 <div
                   key={step.id}
-                  title={ui.isTrainingLocked ? TRAINING_LOCK_MESSAGE : undefined}
-                  className={`w-full flex-shrink-0 ${ui.isTrainingLocked ? 'cursor-not-allowed' : ''}`}
+                  title={isTrainingLocked ? TRAINING_LOCK_MESSAGE : undefined}
+                  className={`w-full flex-shrink-0 ${isTrainingLocked ? 'cursor-not-allowed' : ''}`}
                 >
                   {isLocked ? (
                     content

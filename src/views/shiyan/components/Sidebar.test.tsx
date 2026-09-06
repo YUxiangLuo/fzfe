@@ -25,6 +25,7 @@ mock.module(
   r("../contexts/ExperimentContext.zustand.tsx"),
   () => ({
     useExperiment: () => experimentValue,
+    useExperimentStore: (selector: (store: typeof experimentValue) => unknown) => selector(experimentValue),
   }),
 );
 

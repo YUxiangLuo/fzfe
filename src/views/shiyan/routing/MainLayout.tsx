@@ -1,6 +1,7 @@
+import { RouteErrorBoundary } from '../../../components/RouteErrorBoundary';
 import React, { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
-import { useExperiment } from '../contexts/ExperimentContext.zustand';
+import { useExperimentStore } from '../contexts/ExperimentContext.zustand';
 import { STEPS } from '../constants/steps';
 import { hasCompletedAllSelectedEnsembleModels } from '../utils/ensembleProgress';
 import {
@@ -27,8 +28,8 @@ const RouteLoading: React.FC = () => (
 );
 
 const ProtectedRoute = ({ step, children }: { step: number; children: React.ReactElement }) => {
-  const { state, isStepUnlocked } = useExperiment();
-  const redirectPath = getProtectedRouteRedirectPath(step, isStepUnlocked, state);
+  const redirectPath = useExperimentStore(store =>
+    getProtectedRouteRedirectPath(step, store.isStepUnlocked, store.state));
 
   if (redirectPath) {
     return <Navigate to={redirectPath} replace />;
@@ -38,14 +39,15 @@ const ProtectedRoute = ({ step, children }: { step: number; children: React.Reac
 };
 
 const GuardedEvaluationRoute: React.FC = () => {
-  const { state, isStepUnlocked } = useExperiment();
-  const redirectPath = getProtectedRouteRedirectPath(STEPS.EVALUATION, isStepUnlocked, state);
+  const redirectPath = useExperimentStore(store =>
+    getProtectedRouteRedirectPath(STEPS.EVALUATION, store.isStepUnlocked, store.state));
+  const ensembleCompleted = useExperimentStore(store => hasCompletedAllSelectedEnsembleModels(store.state));
 
   if (redirectPath) {
     return <Navigate to={redirectPath} replace />;
   }
 
-  if (!hasCompletedAllSelectedEnsembleModels(state)) {
+  if (!ensembleCompleted) {
     return <Navigate to="/model/ensemble-select" replace />;
   }
 
@@ -59,12 +61,13 @@ const LegacyModelsRedirect: React.FC = () => {
 };
 
 export const MainLayout: React.FC = () => {
-  const { state, ui } = useExperiment();
+  const loading = useExperimentStore(store => store.ui.loading);
+  const retryOfExperimentId = useExperimentStore(store => store.state.retry_of_experiment_id);
+  const resumePath = useExperimentStore(store => getExperimentResumePath(store.state));
   const location = useLocation();
   const hideSidebar = shouldHideSidebar(location.pathname);
-  const resumePath = getExperimentResumePath(state);
 
-  if (ui.loading) {
+  if (loading) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
         <div className="text-xl font-medium text-gray-600">正在加载实验数据...</div>
@@ -76,23 +79,25 @@ export const MainLayout: React.FC = () => {
     <div className="min-h-screen bg-gray-50">
       <Header />
       <div className="flex h-screen flex-col pt-20">
-        <RejectedRetryNotice retryOfExperimentId={state.retry_of_experiment_id} />
+        <RejectedRetryNotice retryOfExperimentId={retryOfExperimentId} />
         <div className="flex min-h-0 flex-1 flex-row">
           {!hideSidebar && <Sidebar />}
           <main className="min-h-0 min-w-0 flex-1 overflow-auto">
-            <Suspense fallback={<RouteLoading />}>
-              <Routes>
-                <Route path="/industry" element={<IndustrySelection />} />
-                <Route path="/company" element={<ProtectedRoute step={2}><CompanySelection /></ProtectedRoute>} />
-                <Route path="/product" element={<ProtectedRoute step={3}><ProductSelection /></ProtectedRoute>} />
-                <Route path="/data" element={<ProtectedRoute step={4}><HistoricalData /></ProtectedRoute>} />
-                <Route path="/model/*" element={<ProtectedRoute step={5}><ModelBuilding /></ProtectedRoute>} />
-                <Route path="/models/*" element={<LegacyModelsRedirect />} />
-                <Route path="/evaluation" element={<GuardedEvaluationRoute />} />
-                <Route path="/production/*" element={<ProtectedRoute step={7}><ProductionPlan /></ProtectedRoute>} />
-                <Route path="*" element={<Navigate to={resumePath} replace />} />
-              </Routes>
-            </Suspense>
+            <RouteErrorBoundary>
+              <Suspense fallback={<RouteLoading />}>
+                <Routes>
+                  <Route path="/industry" element={<IndustrySelection />} />
+                  <Route path="/company" element={<ProtectedRoute step={2}><CompanySelection /></ProtectedRoute>} />
+                  <Route path="/product" element={<ProtectedRoute step={3}><ProductSelection /></ProtectedRoute>} />
+                  <Route path="/data" element={<ProtectedRoute step={4}><HistoricalData /></ProtectedRoute>} />
+                  <Route path="/model/*" element={<ProtectedRoute step={5}><ModelBuilding /></ProtectedRoute>} />
+                  <Route path="/models/*" element={<LegacyModelsRedirect />} />
+                  <Route path="/evaluation" element={<GuardedEvaluationRoute />} />
+                  <Route path="/production/*" element={<ProtectedRoute step={7}><ProductionPlan /></ProtectedRoute>} />
+                  <Route path="*" element={<Navigate to={resumePath} replace />} />
+                </Routes>
+              </Suspense>
+            </RouteErrorBoundary>
           </main>
         </div>
       </div>

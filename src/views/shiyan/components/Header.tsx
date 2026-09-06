@@ -5,7 +5,7 @@ import { apiClient } from "../../../utils/apiClient";
 import { getRoleByBackendValue } from "../../../config/roles";
 import { ROUTES, getLogoutRedirectPath, TRAINING_LOCK_MESSAGE } from "../constants/routes";
 import { useConfirm } from "../shared/contexts/ConfirmContext";
-import { useExperiment } from "../contexts/ExperimentContext.zustand";
+import { useExperimentStore } from "../contexts/ExperimentContext.zustand";
 import { clearSession } from "../../../utils/session";
 
 interface UserSummary {
@@ -21,7 +21,7 @@ interface UserSummary {
 
 const Header: React.FC = () => {
   const location = useLocation();
-  const { ui } = useExperiment();
+  const isTrainingLocked = useExperimentStore(store => store.ui.isTrainingLocked);
   const currentPath =
     location.pathname + (location.search || "") + (location.hash || "");
   const introductionState =
@@ -63,7 +63,7 @@ const Header: React.FC = () => {
   }, [profileLoadAttempt]);
 
   const handleLogout = async () => {
-    if (ui.isTrainingLocked) return;
+    if (isTrainingLocked) return;
 
     const isConfirmed = await confirm({
       title: "确认退出",
@@ -99,18 +99,18 @@ const Header: React.FC = () => {
 
   const handleGuardedClick = useCallback(
     (e: React.MouseEvent<HTMLAnchorElement>) => {
-      if (ui.isTrainingLocked) e.preventDefault();
+      if (isTrainingLocked) e.preventDefault();
     },
-    [ui.isTrainingLocked],
+    [isTrainingLocked],
   );
 
   const guardedProps = {
     onClick: handleGuardedClick,
-    title: ui.isTrainingLocked ? TRAINING_LOCK_MESSAGE : undefined,
-    'aria-disabled': ui.isTrainingLocked || undefined,
+    title: isTrainingLocked ? TRAINING_LOCK_MESSAGE : undefined,
+    'aria-disabled': isTrainingLocked || undefined,
   } as const;
 
-  const navLinkClass = ui.isTrainingLocked
+  const navLinkClass = isTrainingLocked
     ? "rounded-lg bg-gray-100 px-4 py-2 font-medium text-gray-400 transition-colors cursor-not-allowed"
     : "rounded-lg px-4 py-2 font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900";
 
@@ -152,16 +152,16 @@ const Header: React.FC = () => {
               state={profileState}
               {...guardedProps}
               className={`flex items-center space-x-2 rounded-lg border px-3 py-2 transition-colors ${
-                ui.isTrainingLocked
+                isTrainingLocked
                   ? "bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed"
                   : "bg-amber-50 border-amber-200 hover:bg-amber-100"
               }`}
             >
               <AlertTriangle
                 size={16}
-                className={`flex-shrink-0 ${ui.isTrainingLocked ? "text-gray-400" : "text-amber-600"}`}
+                className={`flex-shrink-0 ${isTrainingLocked ? "text-gray-400" : "text-amber-600"}`}
               />
-              <span className={`text-sm font-medium ${ui.isTrainingLocked ? "text-gray-400" : "text-amber-800"}`}>
+              <span className={`text-sm font-medium ${isTrainingLocked ? "text-gray-400" : "text-amber-800"}`}>
                 请尽快修改初始密码
               </span>
             </Link>
@@ -199,11 +199,11 @@ const Header: React.FC = () => {
             <button
               type="button"
               onClick={handleLogout}
-              disabled={ui.isTrainingLocked}
-              title={ui.isTrainingLocked ? TRAINING_LOCK_MESSAGE : undefined}
+              disabled={isTrainingLocked}
+              title={isTrainingLocked ? TRAINING_LOCK_MESSAGE : undefined}
               aria-label="退出登录"
               className={`p-2 rounded-lg transition-colors ${
-                ui.isTrainingLocked
+                isTrainingLocked
                   ? "text-gray-400 bg-gray-100 cursor-not-allowed"
                   : "text-gray-600 hover:text-gray-900 hover:bg-gray-100"
               }`}
