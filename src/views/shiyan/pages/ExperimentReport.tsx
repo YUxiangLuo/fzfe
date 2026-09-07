@@ -5,7 +5,8 @@ import { FileText, Eye, Loader2, CheckCircle, X } from 'lucide-react';
 import { apiClient } from '../../../utils/apiClient';
 import { submitExperimentReport } from '../services/reportSubmission';
 import { validateAnalyses } from '../utils/reportValidation';
-import { readReportDraft, removeReportDraft, reportDraftKey, writeReportDraft } from '../utils/reportDraft';
+import { removeReportDraft, reportDraftKey, type ReportDraftField } from '../utils/reportDraft';
+import { useReportDraft } from '../hooks/useReportDraft';
 import {
   buildExperimentReportMarkdown,
   buildReportViewModel,
@@ -23,6 +24,9 @@ import { PlanDecisionResults } from './report_components/PlanDecisionResults';
 import { CompletionModal, ReportPreviewModal, ValidationErrorModal } from './report_components/SubmissionModals';
 
 const REPORT_OBSERVABILITY_TIMEOUT_MS = 5_000;
+const DRAFT_SECTION_NAMES: Record<ReportDraftField, string> = {
+  data: '实验概述', comparison: '模型性能对比', selection: '模型选择', params: '生产计划参数', decision: '生产计划决策',
+};
 type ModelObservabilityMap = Record<string, Record<string, unknown>>;
 
 const fetchModelObservability = async (experimentId: number): Promise<ModelObservabilityMap> => {
@@ -49,9 +53,17 @@ const ExperimentReportContent: React.FC<{ draftKey: string | null }> = ({ draftK
   const [modelObservability, setModelObservability] = useState<ModelObservabilityMap>({});
   const [countdown, setCountdown] = useState(8);
 
-  const [analysisValues, setAnalysisValues] = useState(() => readReportDraft(draftKey));
-  const analysisRef = useRef(analysisValues);
-  const [draftSaveFailed, setDraftSaveFailed] = useState(false);
+  const draft = useReportDraft(draftKey);
+  const { values: analysisValues, saveFailed: draftSaveFailed } = draft;
+  const previewRevision = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (showPreviewModal && !isSubmitting && previewRevision.current !== draft.revision) {
+      setShowPreviewModal(false);
+      setPreviewMarkdown(null);
+      setSubmitError('草稿已发生变化，请核对内容并重新预览。');
+    }
+  }, [draft.revision, showPreviewModal, isSubmitting]);
 
   useEffect(() => {
     if (showCompletionModal) {
@@ -103,16 +115,7 @@ const ExperimentReportContent: React.FC<{ draftKey: string | null }> = ({ draftK
   }, [state.experiment_id]);
 
   const getAnalysisSetter = (key: string): React.Dispatch<React.SetStateAction<string>> => (value) => {
-    if (!Object.hasOwn(analysisRef.current, key)) return;
-    const field = key as keyof ReportAnalysisValues;
-    const next = {
-      ...analysisRef.current,
-      [field]: typeof value === 'function' ? value(analysisRef.current[field]) : value,
-    };
-    analysisRef.current = next;
-    // Persist in the input event, so immediate refresh/navigation cannot outrun a debounce.
-    setDraftSaveFailed(!writeReportDraft(draftKey, next));
-    setAnalysisValues(next);
+    if (Object.hasOwn(analysisValues, key)) draft.controller.update(key as ReportDraftField, value);
   };
   const getAnalysisValue = (key: string) => analysisValues[key as keyof ReportAnalysisValues] || '';
 
@@ -124,10 +127,11 @@ const ExperimentReportContent: React.FC<{ draftKey: string | null }> = ({ draftK
   const buildCurrentReportMarkdown = (
     quizResults: ReportQuizResults,
     modelObservability: Record<string, Record<string, unknown>>,
+    analyses: ReportAnalysisValues,
   ) => buildExperimentReportMarkdown({
     state,
     userInfo,
-    analyses: analysisValues,
+    analyses,
     viewModel: buildReportViewModel(state, productSalesData, modelObservability),
     quizResults,
   });
@@ -162,7 +166,13 @@ const ExperimentReportContent: React.FC<{ draftKey: string | null }> = ({ draftK
       setSubmitError('实验ID不存在，无法提交报告');
       return;
     }
-    if (!validateAnalyses(analysisValues)) {
+    draft.controller.sync();
+    const currentDraft = draft.controller.getSnapshot();
+    if (currentDraft.conflicts.length) {
+      setSubmitError('请先处理其他标签页的草稿冲突，再预览报告。');
+      return;
+    }
+    if (!validateAnalyses(currentDraft.values)) {
       setShowPreviewModal(false);
       setShowValidationErrorModal(true);
       return;
@@ -173,8 +183,14 @@ const ExperimentReportContent: React.FC<{ draftKey: string | null }> = ({ draftK
     setSubmitError(null);
     try {
       const { quizResults, modelObservability: refreshedObservability } = await fetchPreviewEvidence();
+      draft.controller.sync();
+      if (draft.controller.getSnapshot().revision !== currentDraft.revision) {
+        setSubmitError('准备预览期间草稿已发生变化，请重新预览。');
+        return;
+      }
       setModelObservability(refreshedObservability);
-      setPreviewMarkdown(buildCurrentReportMarkdown(quizResults, refreshedObservability));
+      setPreviewMarkdown(buildCurrentReportMarkdown(quizResults, refreshedObservability, currentDraft.values));
+      previewRevision.current = currentDraft.revision;
       setShowPreviewModal(true);
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : '生成报告预览失败，请重试');
@@ -184,6 +200,13 @@ const ExperimentReportContent: React.FC<{ draftKey: string | null }> = ({ draftK
   };
 
   const handleConfirmSubmit = async () => {
+    draft.controller.sync();
+    if (previewRevision.current !== draft.controller.getSnapshot().revision || draft.controller.getSnapshot().conflicts.length) {
+      setShowPreviewModal(false);
+      setPreviewMarkdown(null);
+      setSubmitError('草稿已发生变化，请核对内容并重新预览。');
+      return;
+    }
     if (!state.experiment_id) {
       setSubmitError('实验ID不存在，无法提交报告');
       setShowPreviewModal(false);
@@ -261,6 +284,18 @@ const ExperimentReportContent: React.FC<{ draftKey: string | null }> = ({ draftK
           </div>
         </header>
 
+        {draft.conflicts.length > 0 ? (
+          <div role="alert" className="mb-6 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950">
+            <p>其他标签页也修改了{draft.conflicts.map(field => `“${DRAFT_SECTION_NAMES[field]}”`).join('、')}。本页内容已保留，请选择要保存的版本。</p>
+            <div className="mt-3 flex gap-3">
+              <button disabled={isSubmitting} className="rounded border border-amber-800 px-3 py-2" onClick={() => draft.controller.resolveConflicts('local')}>保留本页内容</button>
+              <button disabled={isSubmitting} className="rounded border border-amber-800 px-3 py-2" onClick={() => draft.controller.resolveConflicts('remote')}>使用另一页内容</button>
+            </div>
+          </div>
+        ) : draft.changedElsewhere ? (
+          <p role="status" className="mb-6 text-blue-800">已同步其他标签页的草稿更新，请核对后预览。</p>
+        ) : null}
+
         <main className="space-y-8">
           <ExperimentOverview
             state={state}
@@ -305,7 +340,7 @@ const ExperimentReportContent: React.FC<{ draftKey: string | null }> = ({ draftK
           <div className="pt-8 flex justify-end">
             <button
               onClick={handlePreview}
-              disabled={isSubmitting || isPreparingPreview || submitSuccess}
+              disabled={isSubmitting || isPreparingPreview || submitSuccess || draft.conflicts.length > 0}
               className="inline-flex items-center justify-center px-8 py-4 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 transition-all shadow-lg hover:shadow-xl disabled:bg-gray-400 disabled:cursor-not-allowed"
             >
               {isSubmitting || isPreparingPreview ? (

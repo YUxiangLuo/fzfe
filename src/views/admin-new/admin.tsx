@@ -4,6 +4,10 @@ import { App as AntdApp, ConfigProvider } from "antd";
 import zhCN from 'antd/locale/zh_CN';
 import App from "./App.tsx";
 import "./admin.css"; // Ensure we have some base styles if needed, or create a new one
+import { installPortalSessionLifecycle } from '../../utils/portalSessionLifecycle';
+
+const disposeSessionLifecycle = installPortalSessionLifecycle('admin');
+if (import.meta.hot) import.meta.hot.dispose(disposeSessionLifecycle);
 
 createRoot(document.getElementById("root")!).render(
     <StrictMode>

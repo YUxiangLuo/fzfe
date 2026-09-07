@@ -1,7 +1,8 @@
 /// <reference lib="dom" />
 /// <reference types="bun-types" />
 
-import { App as AntdApp } from "antd";
+import { App as AntdApp, ConfigProvider } from "antd";
+import zhCN from 'antd/locale/zh_CN';
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { resolve } from "node:path";
@@ -43,9 +44,11 @@ const dataset: ExperimentData = {
 };
 
 const renderView = () => render(
+    <ConfigProvider locale={zhCN}>
     <AntdApp>
         <ExperimentDataView />
-    </AntdApp>,
+    </AntdApp>
+    </ConfigProvider>,
 );
 
 describe("admin ExperimentData download and form contracts", () => {
@@ -56,6 +59,32 @@ describe("admin ExperimentData download and form contracts", () => {
         apiPostFormData.mockResolvedValue(dataset);
         downloadFileWithAuth.mockReset();
         downloadFileWithAuth.mockResolvedValue(undefined);
+    });
+
+    it("keeps a failed initial load distinct from an empty list and retries successfully", async () => {
+        apiGet.mockRejectedValueOnce(new Error('网络不可用'));
+        const view = renderView();
+        expect(await view.findByText('数据集加载失败')).toBeTruthy();
+        expect(view.getByText('数据集尚未加载，请重试')).toBeTruthy();
+        expect(view.queryByText('暂无数据')).toBeNull();
+        fireEvent.click(view.getByRole('button', { name: '重新加载' }));
+        expect(await view.findByText(dataset.data_name)).toBeTruthy();
+        expect(view.queryByText('数据集加载失败')).toBeNull();
+    });
+
+    it("retains previous rows on refresh failure and clears the error for a real empty response", async () => {
+        const view = renderView();
+        await view.findByText(dataset.data_name);
+        apiGet.mockRejectedValueOnce(new Error('刷新连接失败'));
+        fireEvent.click(view.getByRole('button', { name: '刷新列表' }));
+        expect(await view.findByText('数据集加载失败')).toBeTruthy();
+        expect(view.getByText(dataset.data_name)).toBeTruthy();
+        expect(view.getByText(/下方保留上次加载的数据/)).toBeTruthy();
+        apiGet.mockResolvedValueOnce([]);
+        fireEvent.click(view.getByRole('button', { name: '重新加载' }));
+        await waitFor(() => expect(view.queryByText('数据集加载失败')).toBeNull());
+        expect(view.queryByText(dataset.data_name)).toBeNull();
+        expect(view.getByText('暂无数据', { selector: 'div' })).toBeTruthy();
     });
 
     it("downloads the authenticated dataset instead of opening it in a new tab", async () => {

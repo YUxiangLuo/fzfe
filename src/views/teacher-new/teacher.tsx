@@ -4,6 +4,10 @@ import { ConfigProvider } from "antd";
 import zhCN from 'antd/locale/zh_CN';
 import App from "./App.tsx";
 import "./teacher.css";
+import { installPortalSessionLifecycle } from '../../utils/portalSessionLifecycle';
+
+const disposeSessionLifecycle = installPortalSessionLifecycle('teacher');
+if (import.meta.hot) import.meta.hot.dispose(disposeSessionLifecycle);
 
 createRoot(document.getElementById("root")!).render(
     <StrictMode>

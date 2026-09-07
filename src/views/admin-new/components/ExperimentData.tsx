@@ -83,6 +83,7 @@ const ExperimentDataView: React.FC = () => {
     const { message, modal } = AntdApp.useApp();
     const [datasets, setDatasets] = useState<ExperimentData[]>([]);
     const [isLoading, setIsLoading] = useState(true);
+    const [loadError, setLoadError] = useState<string | null>(null);
     const datasetListRequestGate = useRef(createLatestRequestGate());
     const mutationGate = useRef(createExclusiveActionGate());
     const isMountedRef = useRef(true);
@@ -98,10 +99,7 @@ const ExperimentDataView: React.FC = () => {
 
     const [fileList, setFileList] = useState<UploadFile[]>([]);
 
-    const fetchDatasets = async (options: {
-        preserveExistingOnError?: boolean;
-        showError?: boolean;
-    } = {}): Promise<DatasetRefreshResult> => {
+    const fetchDatasets = async (): Promise<DatasetRefreshResult> => {
         if (!isMountedRef.current) return "stale";
         const requestId = datasetListRequestGate.current.begin();
         setIsLoading(true);
@@ -111,15 +109,14 @@ const ExperimentDataView: React.FC = () => {
                 return "stale";
             }
             setDatasets(data || []);
+            setLoadError(null);
             return "applied";
         } catch (err: any) {
             if (!isMountedRef.current || !datasetListRequestGate.current.isCurrent(requestId)) {
                 return "stale";
             }
-            if (!options.preserveExistingOnError) setDatasets([]);
-            if (options.showError !== false) {
-                message.error(err.message || "获取数据集失败");
-            }
+            // Retain the last successful list. Unknown data is not an empty list.
+            setLoadError(err instanceof Error ? err.message : "获取数据集失败");
             return "failed";
         } finally {
             if (isMountedRef.current && datasetListRequestGate.current.isCurrent(requestId)) {
@@ -243,15 +240,12 @@ const ExperimentDataView: React.FC = () => {
             setIsUploadModalOpen(false);
             form.resetFields();
             setFileList([]);
-            const refreshResult = await fetchDatasets({
-                preserveExistingOnError: true,
-                showError: false,
-            });
+            const refreshResult = await fetchDatasets();
             if (!isMountedRef.current || refreshResult === "stale") return;
             if (refreshResult === "applied") {
                 message.success('上传成功');
             } else {
-                message.warning('上传成功，但列表刷新失败，请手动刷新页面');
+                message.warning('上传成功，但列表刷新失败，请点击重新加载');
             }
         } catch (err: any) {
             if (isMountedRef.current) message.error(`上传失败：${getDatasetUploadErrorMessage(err)}`);
@@ -377,22 +371,38 @@ const ExperimentDataView: React.FC = () => {
                     <Title level={2} style={{ marginBottom: 0 }}>实验数据管理</Title>
                     <Text type="secondary">管理实验所需的基础数据集，支持上传、更新操作</Text>
                 </div>
-                <Button
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    onClick={() => setIsUploadModalOpen(true)}
-                    disabled={isLoading || isSubmitting}
-                >
-                    新增数据
-                </Button>
+                <Space>
+                    <Button onClick={() => void fetchDatasets()} disabled={isLoading || isSubmitting}>
+                        刷新列表
+                    </Button>
+                    <Button
+                        type="primary"
+                        icon={<PlusOutlined />}
+                        onClick={() => setIsUploadModalOpen(true)}
+                        disabled={isLoading || isSubmitting}
+                    >
+                        新增数据
+                    </Button>
+                </Space>
             </div>
 
             <Card>
+                {loadError && (
+                    <Alert
+                        type="error"
+                        showIcon
+                        title="数据集加载失败"
+                        description={`${loadError}${datasets.length ? '。下方保留上次加载的数据。' : ''}`}
+                        action={<Button loading={isLoading} disabled={isSubmitting} onClick={() => void fetchDatasets()}>重新加载</Button>}
+                        style={{ marginBottom: 16 }}
+                    />
+                )}
                 <Table
                     dataSource={datasets}
                     columns={columns}
                     rowKey="dataset_id"
                     loading={isLoading}
+                    locale={loadError ? { emptyText: '数据集尚未加载，请重试' } : undefined}
                     pagination={{ pageSize: 10 }}
                     scroll={{ x: 700 }}
                 />

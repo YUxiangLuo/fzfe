@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { act, fireEvent, render, waitFor, type RenderResult } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { buildInitialState } from "../store/experiment/initialState";
-import { reportDraftKey } from "../utils/reportDraft";
+import { readReportDraft, reportDraftKey, reportDraftFieldKey, writeReportDraftField } from "../utils/reportDraft";
 
 mock.restore();
 
@@ -220,13 +220,13 @@ describe("ExperimentReport", () => {
     }
     const { default: ExperimentReport } = await import('./ExperimentReport');
     experimentValue.state = { ...buildExperimentState(), experiment_id: 18 };
-    view.rerender(<MemoryRouter><ExperimentReport /></MemoryRouter>);
+    await act(async () => { view!.rerender(<MemoryRouter><ExperimentReport /></MemoryRouter>); });
     expect((view.getByRole('textbox', { name: labels[0] }) as HTMLTextAreaElement).value).toBe('');
     experimentValue.state = { ...buildExperimentState(), student_id: 43 };
-    view.rerender(<MemoryRouter><ExperimentReport /></MemoryRouter>);
+    await act(async () => { view!.rerender(<MemoryRouter><ExperimentReport /></MemoryRouter>); });
     expect((view.getByRole('textbox', { name: labels[0] }) as HTMLTextAreaElement).value).toBe('');
     experimentValue.state = buildExperimentState();
-    view.rerender(<MemoryRouter><ExperimentReport /></MemoryRouter>);
+    await act(async () => { view!.rerender(<MemoryRouter><ExperimentReport /></MemoryRouter>); });
     expect((view.getByRole('textbox', { name: labels[0] }) as HTMLTextAreaElement).value).toBe(`${labels[0]}草稿🧪`);
   });
 
@@ -241,10 +241,48 @@ describe("ExperimentReport", () => {
     submitExperimentReport.mockRejectedValueOnce(new Error('PDF 服务繁忙'));
     await act(async () => { fireEvent.click(view!.getByRole('button', { name: '预览报告' })); });
     await act(async () => { fireEvent.click(view!.getByRole('button', { name: '确认无误，提交报告' })); });
-    expect(localStorage.getItem(key)).toContain('保留分析');
+    expect(readReportDraft(key).data).toBe('保留分析');
     await act(async () => { fireEvent.click(view!.getByRole('button', { name: '确认无误，提交报告' })); });
     expect(localStorage.getItem(key)).toBeNull();
+    expect(readReportDraft(key).data).toBe('');
     expect(localStorage.getItem(otherKey)).toBe('another draft');
+  });
+
+  it('syncs other paragraphs, retains conflicting local text, and blocks a stale preview', async () => {
+    view = await renderExperimentReport();
+    const key = reportDraftKey(42, 17)!;
+    await act(async () => {
+      fireEvent.input(view!.getByRole('textbox', { name: '数据分析' }), { target: { value: '本页第一段' } });
+      writeReportDraftField(key, 'comparison', '其他页第二段');
+      window.dispatchEvent(new StorageEvent('storage', { key: reportDraftFieldKey(key, 'comparison'), storageArea: localStorage }));
+    });
+    expect((view.getByRole('textbox', { name: '模型对比分析' }) as HTMLTextAreaElement).value).toBe('其他页第二段');
+    await act(async () => { fireEvent.click(view!.getByRole('button', { name: '预览报告' })); });
+    expect(view.getByRole('heading', { name: '报告预览' })).toBeTruthy();
+    await act(async () => {
+      writeReportDraftField(key, 'data', '远端第一段');
+      window.dispatchEvent(new StorageEvent('storage', { key: reportDraftFieldKey(key, 'data'), storageArea: localStorage }));
+    });
+    expect(view.queryByRole('heading', { name: '报告预览' })).toBeNull();
+    expect((view.getByRole('textbox', { name: '数据分析' }) as HTMLTextAreaElement).value).toBe('本页第一段');
+    expect((view.getByRole('button', { name: '预览报告' }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { fireEvent.click(view!.getByRole('button', { name: '使用另一页内容' })); });
+    expect((view.getByRole('textbox', { name: '数据分析' }) as HTMLTextAreaElement).value).toBe('远端第一段');
+    expect(submitExperimentReport).not.toHaveBeenCalled();
+  });
+
+  it('does not publish an old preview if the draft changes while evidence is loading', async () => {
+    view = await renderExperimentReport();
+    let finish!: (value: unknown) => void;
+    apiGet.mockImplementation((path) => path.startsWith('/quizzes/model/')
+      ? new Promise(resolve => { finish = resolve; }) : defaultApiGet(path));
+    await act(async () => { fireEvent.click(view!.getByRole('button', { name: '预览报告' })); });
+    await act(async () => {
+      fireEvent.input(view!.getByRole('textbox', { name: '数据分析' }), { target: { value: '请求期间的新内容' } });
+      finish([]);
+    });
+    expect(view.queryByRole('heading', { name: '报告预览' })).toBeNull();
+    expect(view.getByText('准备预览期间草稿已发生变化，请重新预览。')).toBeTruthy();
   });
 
   it("clears a stale validation modal when a later preview and submit succeeds", async () => {
