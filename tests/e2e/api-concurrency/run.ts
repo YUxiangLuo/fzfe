@@ -11,6 +11,7 @@ import type { Readable } from "node:stream";
 import { resolveE2EBackendDir } from "../helpers/backend-dir";
 import { assertSafeE2EDatabaseMutation } from "../helpers/database-safety";
 import { loadReportPreviewEvidence } from "../../../src/views/shiyan/services/reportPreviewEvidence";
+import { createJsonRequester } from "./request";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FE_DIR = path.resolve(__dirname, "../../..");
@@ -18,7 +19,8 @@ const BE_DIR = resolveE2EBackendDir(FE_DIR);
 const STARTUP_TIMEOUT_MS = 120_000;
 
 type SuiteName = "protocols" | "classroom" | "capacity" | "model" | "pdf" | "mixed";
-const IS_CLASSROOM = process.argv.includes("mixed");
+const SUITE: SuiteName = process.argv.includes("--help") ? "protocols" : parseSuiteName();
+const IS_CLASSROOM = SUITE === "mixed";
 type OutcomeKind = "success" | "busy429" | "busy503" | "conflict409" | "unexpected";
 type GuidedConcurrencyModelType = "ma" | "es" | "weighted_avg" | "lstm";
 
@@ -479,48 +481,12 @@ async function stopBackend(child: BackendChildProcess | null) {
   });
 }
 
-async function requestJson(input: {
-  pathname: string;
-  method?: "GET" | "POST";
-  token?: string;
-  body?: unknown;
-  timeoutMs?: number;
-}) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), input.timeoutMs ?? REQUEST_TIMEOUT_MS);
-  const startedAt = Date.now();
-
-  try {
-    const response = await fetch(new URL(input.pathname, BACKEND_ORIGIN), {
-      method: input.method ?? "GET",
-      headers: {
-        "content-type": "application/json",
-        ...(input.token ? { Authorization: `Bearer ${input.token}` } : {}),
-      },
-      body: input.body === undefined ? undefined : JSON.stringify(input.body),
-      signal: controller.signal,
-    });
-
-    const text = await response.text();
-    let payload: unknown = null;
-    if (text) {
-      try {
-        payload = JSON.parse(text);
-      } catch {
-        payload = text;
-      }
-    }
-
-    const elapsedMs = Date.now() - startedAt;
-    classroomRequestTimings?.push({ pathname: input.pathname, httpStatus: response.status, elapsedMs });
-    return { status: response.status, ok: response.ok, payload, elapsedMs };
-  } catch (error) {
-    classroomRequestTimings?.push({ pathname: input.pathname, httpStatus: 0, elapsedMs: Date.now() - startedAt });
-    throw error;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
+const requestJson = createJsonRequester({
+  origin: BACKEND_ORIGIN,
+  defaultTimeoutMs: REQUEST_TIMEOUT_MS,
+  browserTimeouts: SUITE === "classroom",
+  onTiming: (timing) => classroomRequestTimings?.push(timing),
+});
 
 const studentTokenCache = new Map<string, string>();
 
@@ -1562,6 +1528,8 @@ The default command runs protocols and the 50-student creation/preview regressio
 The former misleading all mode is now called protocols. It checks controlled
 rejection/recovery, not classroom capacity. classroom uses real HTTP creation,
 submitted quiz evidence and the production report preview helper, with DB=40.
+classroom uses browser request budgets (10s CRUD, 5s preview observability),
+not the configurable E2E_CONCURRENCY_REQUEST_TIMEOUT_MS protocol budget.
 The opt-in mixed suite compares fresh isolated cohorts with concurrent MA/LSTM
 training, MA prediction and PDF work. Linux /proc and an owned backend are required.
 Mixed defaults: 6 model slots, 2 PDF slots, 60s PDF queue, 4 training / 2 prediction / 4 report students.
@@ -1596,7 +1564,7 @@ For 64-core server pressure runs, set:
     return;
   }
 
-  const suite = parseSuiteName();
+  const suite = SUITE;
   assertSafeE2EDatabaseMutation();
   await mkdir(ARTIFACTS_DIR, { recursive: true });
 

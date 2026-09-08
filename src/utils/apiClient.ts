@@ -89,9 +89,10 @@ const normalizeRequestError = (error: unknown): unknown => {
 /**
  * 根据API端点自动确定超时时间
  * @param endpoint - API端点路径
- * @returns 超时时间（毫秒）或 undefined（无超时）
+ * 同时供 API 级课堂回归使用，避免测试预算比实际浏览器宽松。
+ * @returns 超时时间（毫秒）；禁用超时须由调用方显式传入 null。
  */
-const getTimeoutForEndpoint = (endpoint: string): number | undefined => {
+export const getTimeoutForEndpoint = (endpoint: string): number => {
   const lowerEndpoint = endpoint.toLowerCase();
 
   // 模型元数据请求、长执行请求和预测分别使用明确的有限预算。
