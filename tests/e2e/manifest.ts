@@ -113,7 +113,7 @@ export const PROFILES: Record<string, Invocation[]> = {
 export const API_RUNNERS: Record<string, ApiRunnerDefinition> = {
   concurrency: {
     command: "bun run test:e2e:concurrency",
-    description: "single-process model admission, execution mutexes, and PDF queue",
+    description: "model/PDF rejection protocols and 50-student real creation/preview regression",
     entry: "api-concurrency/run.ts",
   },
 };

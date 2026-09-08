@@ -1,4 +1,13 @@
-现有 `all/capacity/model/pdf` 验证模型准入、同模型互斥、产物复用和 PDF 排队。`mixed` 是另行选择的真实工作负载测试，不加入默认 `all`，避免把较慢的模型测量混入常规并发回归。
+默认 `bun run test:e2e:concurrency` 依次运行 `protocols` 和 `classroom`。原 `all` 已更名为 `protocols`，验证模型准入、同模型互斥、产物复用和 PDF 排队；它不是整班容量验收。`mixed` 是另行选择的真实混合工作负载测量。
+
+`classroom` 使用 50 个没有预建实验的学生，经真实 HTTP 同时创建实验、提交两项测验，再复用报告页面的 `loadReportPreviewEvidence()` 读取证据。断言 50 人首轮创建成功、150 次证据读取全部成功、每份预览包含两项已提交测验；模型观测的降级也算失败。额外以同一学生发起 50 个创建请求，要求 1 个 201、49 个 409 和唯一实验记录。此测试使用默认 DB 池 40，但不包含 Python、PDF 或 50 个浏览器页面。
+
+`E2E_CONCURRENCY_EXPECT_PDF_503=0` 现在要求 PDF 首轮全部成功；任何 503 都立即判失败。默认拒绝协议模式仍验证 503 和恢复，不能用其最终成功数代替首轮成功率。
+
+```bash
+bun run test:e2e:concurrency:protocols
+bun run test:e2e:concurrency:classroom
+```
 
 ```bash
 bun run test:e2e:concurrency:mixed
@@ -22,7 +31,7 @@ bun run test:e2e:concurrency:mixed
 | E2E_CONCURRENCY_MODEL_JOBS | 6 | 模型资源槽位 |
 | E2E_CONCURRENCY_PDF_JOBS | 2 | PDF 并行生成数 |
 | E2E_CONCURRENCY_PDF_QUEUE_TIMEOUT_MS | 60000 | PDF 等待预算 |
-| DB_CONNECTION_LIMIT | 48 | 数据库池连接上限 |
+| DB_CONNECTION_LIMIT | 40 | 与生产默认一致的数据库池连接上限 |
 | E2E_CLASSROOM_TRAINING_STUDENTS | 4 | MA/LSTM 交替，最多 20 人 |
 | E2E_CLASSROOM_PREDICTION_STUDENTS | 2 | 使用提前准备的 MA 生产模型，最多 20 人 |
 | E2E_CONCURRENCY_PDF_STUDENTS | 4 | 最多 10 人，与训练、预测账号不重叠 |

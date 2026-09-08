@@ -82,7 +82,8 @@ bun run tests/e2e/run.ts full --dry-run
 | `bun run test:e2e:smoke` | 运行教师/助教/管理员/学生 smoke 测试 |
 | `bun run test:e2e:main` | 运行 auth/runtime-cleanup/teacher/assistant/admin/shiyan/session |
 | `bun run test:e2e:full` | 运行 CI 浏览器全矩阵 |
-| `bun run test:e2e:concurrency` | 运行 API 级模型/PDF 并发矩阵 |
+| `bun run test:e2e:concurrency` | 运行模型/PDF 拒绝协议及 50 人创建/预览回归 |
+| `bun run test:e2e:concurrency:classroom` | 50 人真实创建、提交测验、使用页面取数函数预览 |
 | `bun run test:e2e:concurrency:ui` | 运行真实浏览器并发错误与重试回归 |
 | `bun run e2e:gen` | 生成 fixtures（前后端同步） |
 | `bun run e2e:smoke` | 运行教师/助教/管理员/学生 smoke 测试 |
@@ -134,7 +135,7 @@ bun run tests/e2e/run.ts full --dry-run
 
 默认会自动准备并发测试数据库数据；如需复用已有后端，可设置 `E2E_CONCURRENCY_AUTO_START_BACKEND=0`，但已有后端必须暴露相同的并发配置。
 
-### 全量并发回归
+### 并发协议与课堂回归
 
 脚本：`bun run test:e2e:concurrency`
 
@@ -149,10 +150,15 @@ bun run tests/e2e/run.ts full --dry-run
 - 融合模型 production prepare 仍受进程内模型容量保护
 - PDF 报告提交在队列超时时返回 `503`
 - PDF `503` 后对失败学生顺序重试可以成功生成报告
+- 50 个新学生首轮创建成功，提交的两项测验证据在预览中完整读取
+- 同一学生 50 个创建请求只有 1 个成功，其余 49 个返回冲突
+
+原 `all` 模式已更名为 `protocols`。默认命令依次运行 `protocols` 与 `classroom`；真实混合负载 `mixed` 仍需单独执行。PDF 成功验收可设 `E2E_CONCURRENCY_EXPECT_PDF_503=0`，要求首轮全部成功，不能通过后续重试掩盖拒绝。
 
 输出：
 
-- `test-results/shiyan-concurrency/all-summary.json`
+- `test-results/shiyan-concurrency/protocols-summary.json`
+- `test-results/shiyan-concurrency/classroom-summary.json`
 
 ### 只测模型并发
 
@@ -204,7 +210,7 @@ bun run tests/e2e/run.ts full --dry-run
 - `E2E_CONCURRENCY_EXPECT_PDF_503=0`
 - `DB_CONNECTION_LIMIT=64`
 
-其中 `E2E_CONCURRENCY_EXPECT_PDF_503=0` 表示服务器压力档允许 50 个 PDF 请求全部在队列内成功，不强制要求出现 `503`。
+其中 `E2E_CONCURRENCY_EXPECT_PDF_503=0` 要求 50 个 PDF 请求首轮全部成功，出现任何 `503` 即失败。模型容量请求使用受控 hold，不代表 50 人真实训练吞吐。
 
 运行前确认 MariaDB/MySQL `max_connections >= 64`，建议至少保留额外运维连接余量。
 

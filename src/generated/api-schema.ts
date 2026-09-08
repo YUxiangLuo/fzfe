@@ -5195,6 +5195,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description 数据库容量耗尽（DATABASE_BUSY，Retry-After 为 2 秒），或提交结果未知（EXPERIMENT_COMMIT_OUTCOME_UNKNOWN，需重新读取当前实验确认） */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     deleteExperiment: {
@@ -5311,6 +5320,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExperimentRetryConflictResponse"];
+                };
+            };
+            /** @description 数据库容量耗尽（DATABASE_BUSY，Retry-After 为 2 秒），或提交结果未知（EXPERIMENT_COMMIT_OUTCOME_UNKNOWN，需重新读取当前实验确认） */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

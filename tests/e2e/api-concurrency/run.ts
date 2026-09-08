@@ -10,13 +10,14 @@ import process from "node:process";
 import type { Readable } from "node:stream";
 import { resolveE2EBackendDir } from "../helpers/backend-dir";
 import { assertSafeE2EDatabaseMutation } from "../helpers/database-safety";
+import { loadReportPreviewEvidence } from "../../../src/views/shiyan/services/reportPreviewEvidence";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FE_DIR = path.resolve(__dirname, "../../..");
 const BE_DIR = resolveE2EBackendDir(FE_DIR);
 const STARTUP_TIMEOUT_MS = 120_000;
 
-type SuiteName = "all" | "capacity" | "model" | "pdf" | "mixed";
+type SuiteName = "protocols" | "classroom" | "capacity" | "model" | "pdf" | "mixed";
 const IS_CLASSROOM = process.argv.includes("mixed");
 type OutcomeKind = "success" | "busy429" | "busy503" | "conflict409" | "unexpected";
 type GuidedConcurrencyModelType = "ma" | "es" | "weighted_avg" | "lstm";
@@ -42,7 +43,7 @@ const MODEL_CAPACITY_HOLD_MS = parsePositiveInteger(
   "E2E_CONCURRENCY_MODEL_CAPACITY_HOLD_MS",
 );
 const DB_CONNECTION_LIMIT = parsePositiveInteger(
-  process.env.DB_CONNECTION_LIMIT ?? "48",
+  process.env.DB_CONNECTION_LIMIT ?? "40",
   "DB_CONNECTION_LIMIT",
 );
 const PDF_CONCURRENCY = parsePositiveInteger(
@@ -273,14 +274,14 @@ function parseSuiteName(): SuiteName {
     ?.trim();
 
   if (!rawValue) {
-    return "all";
+    return "protocols";
   }
 
-  if (rawValue === "all" || rawValue === "capacity" || rawValue === "model" || rawValue === "pdf" || rawValue === "mixed") {
+  if (rawValue === "protocols" || rawValue === "classroom" || rawValue === "capacity" || rawValue === "model" || rawValue === "pdf" || rawValue === "mixed") {
     return rawValue;
   }
 
-  throw new Error(`Unknown concurrency suite "${rawValue}". Expected all, capacity, model, pdf, or mixed.`);
+  throw new Error(`Unknown concurrency suite "${rawValue}". Expected protocols, classroom, capacity, model, pdf, or mixed. The former all suite is named protocols; mixed load is a separate measurement.`);
 }
 
 async function runSubcommand(input: {
@@ -355,7 +356,7 @@ function expectedBackendEnv() {
     MAX_CONCURRENT_PDF_JOBS: String(PDF_CONCURRENCY),
     PDF_QUEUE_TIMEOUT_MS: String(PDF_QUEUE_TIMEOUT_MS),
     PDF_GENERATION_TIMEOUT_MS: String(PDF_GENERATION_TIMEOUT_MS),
-    DB_CONNECTION_LIMIT: process.env.DB_CONNECTION_LIMIT ?? "48",
+    DB_CONNECTION_LIMIT: String(DB_CONNECTION_LIMIT),
     PYTHON_MODEL_THREADS: process.env.PYTHON_MODEL_THREADS ?? "1",
     TF_NUM_INTEROP_THREADS: process.env.TF_NUM_INTEROP_THREADS ?? "1",
   };
@@ -1316,8 +1317,8 @@ async function runPdfQueueTest() {
     );
   } else {
     ensure(
-      initialCounts.success + initialCounts.busy503 === PDF_STUDENT_COUNT,
-      `Expected every PDF response to be success or 503, got ${JSON.stringify(initialCounts)}`,
+      initialCounts.success === PDF_STUDENT_COUNT && initialCounts.busy503 === 0,
+      `Expected every PDF to succeed on its first attempt without 503, got ${JSON.stringify(initialCounts)}`,
     );
   }
 
@@ -1339,7 +1340,7 @@ async function runPdfQueueTest() {
   ensure(retryCounts.success === retrySessions.length, `Expected all PDF retries to succeed`);
 
   return {
-    name: "pdf-queue-503-and-retry",
+    name: EXPECT_PDF_503 ? "pdf-queue-503-and-retry" : "pdf-first-attempt-success",
     counts: {
       initial: initialCounts,
       retry: retryCounts,
@@ -1349,6 +1350,79 @@ async function runPdfQueueTest() {
       retry: retryOutcomes,
     },
   };
+}
+
+async function runFiftyStudentClassroomTest() {
+  ensure(AUTO_PREPARE, "Classroom regression requires fresh students without seeded experiments");
+  await prepareParallelScenario("start-only");
+  const students = await Promise.all(Array.from({ length: 50 }, async (_, index) => {
+    const username = String(20246001 + index);
+    return { username, token: await loginStudent(username) };
+  }));
+  const created = await Promise.all(students.map(student => requestJson({
+    pathname: "/api/v1/students/me/experiment-runs", method: "POST", token: student.token, body: {},
+  })));
+  ensure(created.every(result => result.status === 201),
+    `Every student must create on the first attempt: ${JSON.stringify(created.filter(result => result.status !== 201))}`);
+  const sessions = students.map((student, index) => ({
+    ...student, experimentId: unwrapDataEnvelope<ExperimentRecord>(created[index]!.payload).experiment_id,
+  }));
+  ensure(new Set(sessions.map(session => session.experimentId)).size === 50, "Creation returned duplicate experiment IDs");
+
+  const questionSets = await Promise.all((["model", "plan"] as const).map(async kind => {
+    const response = await requestJson({ pathname: `/api/v1/quizzes/${kind}/questions`, token: students[0]!.token });
+    const questions = unwrapDataEnvelope<Array<{ question_id: number }>>(response.payload);
+    ensure(response.ok && Array.isArray(questions) && questions.length > 0, `Missing ${kind} quiz fixtures`);
+    return { kind, questions };
+  }));
+  const answers = questionSets.flatMap(set => set.questions.map(question => ({
+    question_id: question.question_id, submitted_answer: ["A"],
+  })));
+  const submitted = await Promise.all(sessions.map(session => requestJson({
+    pathname: "/api/v1/quizzes/answers", method: "POST", token: session.token,
+    body: { experiment_id: session.experimentId, answers },
+  })));
+  ensure(submitted.every(result => result.status === 201), "All 50 students must persist both quizzes before preview");
+
+  // Import the production orchestration so this test cannot drift back to a
+  // convenient request shape that bypasses the report page's actual fan-out.
+  const reads: Array<{ status: number; pathname: string }> = [];
+  const previews = await Promise.all(sessions.map(session => loadReportPreviewEvidence(
+    session.experimentId,
+    async <T>(pathname: string, options?: { timeoutMs: number }): Promise<T> => {
+      const response = await requestJson({ pathname: `/api/v1${pathname}`, token: session.token, ...options });
+      reads.push({ status: response.status, pathname });
+      ensure(response.ok, `Preview read failed: ${response.status} ${pathname}`);
+      return unwrapDataEnvelope<T>(response.payload);
+    },
+  )));
+  // Observability is optional in the UI, but degradation must fail this success
+  // regression instead of silently turning a DB capacity regression green.
+  ensure(reads.length === 150 && reads.every(read => read.status === 200), `Preview failures: ${JSON.stringify(reads.filter(read => read.status !== 200))}`);
+  for (const preview of previews) {
+    for (const { kind, questions } of questionSets) {
+      const results = preview.quizResults[kind];
+      ensure(results.length === questions.length && questions.every(question =>
+        results.some(result => result.question_id === question.question_id && result.submitted_answer.includes("A"))),
+      `Preview lost submitted ${kind} quiz evidence`);
+    }
+  }
+
+  const repeatedToken = await loginStudent("20246051");
+  const repeated = await Promise.all(Array.from({ length: 50 }, () => requestJson({
+    pathname: "/api/v1/students/me/experiment-runs", method: "POST", token: repeatedToken, body: {},
+  })));
+  ensure(repeated.filter(result => result.status === 201).length === 1
+    && repeated.filter(result => result.status === 409).length === 49,
+  "One student's 50 concurrent creates must have exactly one winner and 49 conflicts");
+  const stored = await Promise.all([...students, { token: repeatedToken }].map(student => listExperiments(student.token)));
+  ensure(stored.every(experiments => experiments.length === 1), "Every student must own exactly one experiment");
+
+  const summary = { name: "classroom-50-create-and-preview", created: 50, submittedQuizzes: 100,
+    previews: previews.length, evidenceReads: reads.length, firstAttemptReadFailures: 0,
+    sameStudentCreates: { success201: 1, conflict409: 49 }, dbConnectionLimit: DB_CONNECTION_LIMIT };
+  console.log(`[classroom] ${JSON.stringify(summary)}`);
+  return summary;
 }
 
 async function runClassroomLoadTests(backend: BackendChildProcess | null) {
@@ -1477,11 +1551,17 @@ async function main() {
     console.log(`
 Usage:
   bun run test:e2e:concurrency
+  bun run test:e2e:concurrency:protocols
+  bun run test:e2e:concurrency:classroom
   bun run test:e2e:concurrency:capacity
   bun run test:e2e:concurrency:model
   bun run test:e2e:concurrency:pdf
   bun run test:e2e:concurrency:mixed
 
+The default command runs protocols and the 50-student creation/preview regression.
+The former misleading all mode is now called protocols. It checks controlled
+rejection/recovery, not classroom capacity. classroom uses real HTTP creation,
+submitted quiz evidence and the production report preview helper, with DB=40.
 The opt-in mixed suite compares fresh isolated cohorts with concurrent MA/LSTM
 training, MA prediction and PDF work. Linux /proc and an owned backend are required.
 Mixed defaults: 6 model slots, 2 PDF slots, 60s PDF queue, 4 training / 2 prediction / 4 report students.
@@ -1509,6 +1589,7 @@ For 64-core server pressure runs, set:
   E2E_CONCURRENCY_MODEL_CAPACITY_HOLD_MS=3000
   E2E_CONCURRENCY_PDF_JOBS=12
   E2E_CONCURRENCY_PDF_STUDENTS=50
+  E2E_CONCURRENCY_PDF_QUEUE_TIMEOUT_MS=60000
   E2E_CONCURRENCY_EXPECT_PDF_503=0
   DB_CONNECTION_LIMIT=64
 `);
@@ -1534,10 +1615,11 @@ For 64-core server pressure runs, set:
 
     const results = [];
     if (suite === "mixed") results.push(...await runClassroomLoadTests(backend));
-    if (suite === "all" || suite === "model" || suite === "capacity") {
+    if (suite === "classroom") results.push(await runFiftyStudentClassroomTest());
+    if (suite === "protocols" || suite === "model" || suite === "capacity") {
       results.push(await runModelCapacityTest());
     }
-    if (suite === "all" || suite === "model") {
+    if (suite === "protocols" || suite === "model") {
       results.push(await runTrainingCapacitySaturationTest());
       results.push(await runExecutionLockConflictTest());
       results.push(await runProductionPrepareCapacitySaturationTest());
@@ -1545,7 +1627,7 @@ For 64-core server pressure runs, set:
       results.push(await runReusableBaseArtifactAdmissionTest());
       results.push(await runReusableEnsembleStillBehindCapacityTest());
     }
-    if (suite === "all" || suite === "pdf") {
+    if (suite === "protocols" || suite === "pdf") {
       results.push(await runPdfQueueTest());
     }
 

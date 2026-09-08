@@ -4,6 +4,11 @@ import { useExperiment } from '../contexts/ExperimentContext.zustand';
 import { FileText, Eye, Loader2, CheckCircle, X } from 'lucide-react';
 import { apiClient } from '../../../utils/apiClient';
 import { submitExperimentReport } from '../services/reportSubmission';
+import {
+  loadReportPreviewEvidence,
+  REPORT_OBSERVABILITY_TIMEOUT_MS,
+  type ModelObservabilityMap,
+} from '../services/reportPreviewEvidence';
 import { validateAnalyses } from '../utils/reportValidation';
 import { removeReportDraft, reportDraftKey, type ReportDraftField } from '../utils/reportDraft';
 import { useReportDraft } from '../hooks/useReportDraft';
@@ -23,11 +28,9 @@ import { PlanParameters } from './report_components/PlanParameters';
 import { PlanDecisionResults } from './report_components/PlanDecisionResults';
 import { CompletionModal, ReportPreviewModal, ValidationErrorModal } from './report_components/SubmissionModals';
 
-const REPORT_OBSERVABILITY_TIMEOUT_MS = 5_000;
 const DRAFT_SECTION_NAMES: Record<ReportDraftField, string> = {
   data: '实验概述', comparison: '模型性能对比', selection: '模型选择', params: '生产计划参数', decision: '生产计划决策',
 };
-type ModelObservabilityMap = Record<string, Record<string, unknown>>;
 
 const fetchModelObservability = async (experimentId: number): Promise<ModelObservabilityMap> => {
   const response = await apiClient.get<{ models?: ModelObservabilityMap }>(
@@ -144,21 +147,12 @@ const ExperimentReportContent: React.FC<{ draftKey: string | null }> = ({ draftK
       throw new Error('实验ID不存在，无法生成报告预览');
     }
 
-    const query = `experiment_id=${encodeURIComponent(String(state.experiment_id))}`;
-    const [model, plan, observabilityResponse] = await Promise.all([
-      apiClient.get<ReportQuizResults['model']>(`/quizzes/model/results?${query}`),
-      apiClient.get<ReportQuizResults['plan']>(`/quizzes/plan/results?${query}`),
-      fetchModelObservability(state.experiment_id)
-        .catch((error) => {
-          console.warn('读取模型可观测元数据失败，报告将使用降级说明:', error);
-          return modelObservability;
-        }),
-    ]);
-
-    return {
-      quizResults: { model, plan },
-      modelObservability: observabilityResponse,
-    };
+    return loadReportPreviewEvidence(
+      state.experiment_id,
+      apiClient.get,
+      modelObservability,
+      (error) => console.warn('读取模型可观测元数据失败，报告将使用降级说明:', error),
+    );
   };
 
   const handlePreview = async () => {
