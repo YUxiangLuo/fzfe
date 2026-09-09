@@ -392,7 +392,9 @@ const NewStep5: React.FC = () => {
       {/* 结尾引导 */}
       <div className="bg-gradient-to-r from-indigo-50 to-purple-50 border-l-4 border-indigo-500 rounded-lg p-5">
         <p className="text-sm text-gray-700 leading-relaxed">
-          ✓ 已完成第2期的投入量计算，右侧表格已同步更新。您已完成了第二个月的所有手动计算！请点击“下一步”，我们将为您生成并展示完整的生产计划表。
+          {hasCalculated
+            ? '✓ 已完成第2期的投入量计算，右侧表格已同步更新。您已完成了第二个月的所有手动计算！请点击“下一步”，我们将为您生成并展示完整的生产计划表。'
+            : '请先点击“计算投入量”，计算并更新第2期投入量后再进入下一步。'}
         </p>
       </div>
 

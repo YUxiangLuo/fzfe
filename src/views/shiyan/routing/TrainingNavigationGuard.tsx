@@ -132,6 +132,19 @@ export const TrainingNavigationGuard: React.FC<{ children: React.ReactNode }> = 
     };
   }, [initialize, navigate]);
 
+  // Resolve missing active attempts through the report projection: it distinguishes
+  // a new student from a submitted/graded report. Never mount writable steps with
+  // no experiment ID, and never make this decision before hydration finishes.
+  const entryPath = location.pathname.replace(/\/$/, '') || '/';
+  if (
+    !loading
+    && !experimentId
+    && !isTrainingLocked
+    && ![SELF_MANAGED_STATUS_PATH, '/introduction', PASSIVE_PROFILE_PATH].includes(entryPath)
+  ) {
+    return <Navigate to={SELF_MANAGED_STATUS_PATH} replace />;
+  }
+
   const redirectPath = getTrainingLockRedirectPath(ui, location.pathname);
 
   if (redirectPath) {

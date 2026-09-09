@@ -2350,7 +2350,11 @@ export interface components {
                 model_quality?: number | null;
             };
         };
-        UpdateGradeWeightsRequest: {
+        /** @description 必须携带最近读取的完整 expected_weights，且至少修改一个权重字段；服务端锁内比较快照，冲突返回409，不自动覆盖。 */
+        UpdateGradeWeightsRequest: components["schemas"]["GradeWeightValues"] & {
+            expected_weights: WithRequired<components["schemas"]["GradeWeightValues"], "exp_flow_weight" | "knowledge_test_weight" | "model_quality_weight" | "report_quality_weight" | "exp_flow_demand_data_preparation" | "exp_flow_demand_descriptive_stats" | "exp_flow_demand_model_selection" | "exp_flow_demand_generate_results" | "exp_flow_production_inventory_calc" | "exp_flow_production_service_level" | "exp_flow_production_variable_calc" | "exp_flow_production_plan_creation" | "exp_flow_report_submission">;
+        };
+        GradeWeightValues: {
             exp_flow_weight?: number;
             exp_flow_demand_data_preparation?: number;
             exp_flow_demand_descriptive_stats?: number;
@@ -5654,7 +5658,7 @@ export interface operations {
                     "application/json": components["schemas"]["DataEnvelope"];
                 };
             };
-            /** @description 权重总和无效 */
+            /** @description 缺少完整expected_weights、没有修改字段或权重总和无效 */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5674,6 +5678,15 @@ export interface operations {
             };
             /** @description 班级或权重不存在 */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 权重快照已过期，重新GET后再编辑；本次未写入 */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7359,3 +7372,6 @@ export interface operations {
         };
     };
 }
+type WithRequired<T, K extends keyof T> = T & {
+    [P in K]-?: T[P];
+};

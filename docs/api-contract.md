@@ -31,3 +31,9 @@ For non-success responses, `apiClient` accepts only the backend's documented UUI
 Migration should be incremental: replace handwritten transport DTOs when their service is modified. The experiment, report-status, guided-training, production-preparation and prediction boundaries now derive their request/response fields from generated component schemas. UI-only view models may remain local and should be produced by an explicit adapter rather than made identical to transport data accidentally.
 
 When compatibility requires accepting an older backend shape, derive the current branch from the generated schema and add the legacy branch explicitly at the transport adapter. Do not broaden the generated current contract to `any`, `Record<string, any>`, or an application-wide permissive DTO.
+
+## Grading-policy writes
+
+`PUT /classes/:classId/grading-policy` requires `expected_weights`: all 13 numeric weights from the last GET or successful PUT response. Keep this baseline separate from edits and default resets. A 409 means another editor changed the policy; block further saves until an explicit reload, rather than replaying the stale form. Discard late save responses after changing class or leaving the page.
+
+Frontend and backend must be released together for this contract change. Older pages without the snapshot receive 400 and must refresh; do not add an unconditional legacy writer. The request is checked against generated `UpdateGradeWeightsRequest` via `satisfies`.

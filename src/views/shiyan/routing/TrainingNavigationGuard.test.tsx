@@ -102,7 +102,7 @@ describe('TrainingNavigationGuard', () => {
     getStoredToken.mockReset();
     getStoredToken.mockImplementation((_portal?: string) => storedStudentToken);
     redirectToLogin.mockReset();
-    authoritativeState = buildInitialState();
+    authoritativeState = { ...buildInitialState(), experiment_id: 777 };
     initialize.mockReset();
     initialize.mockImplementation(async () => authoritativeState);
     experimentValue = {
@@ -111,7 +111,7 @@ describe('TrainingNavigationGuard', () => {
         isTrainingLocked: false,
         trainingLockPath: null,
       },
-      state: buildInitialState(),
+      state: { ...buildInitialState(), experiment_id: 777 },
       initialize,
     };
   });
@@ -122,6 +122,25 @@ describe('TrainingNavigationGuard', () => {
       view = null;
     }
     mock.clearAllMocks();
+  });
+
+  it.each(['/report', '/report/', '/industry', '/quiz', '/production/steps'])('resolves a deep link without an active experiment through report status: %s', async (pathname) => {
+    experimentValue.state = buildInitialState();
+    view = await renderGuard(pathname);
+    await waitFor(() => expect(view!.getByTestId('location-display').textContent).toBe('/'));
+  });
+
+  it.each(['/', '/introduction', '/introduction/', '/profile', '/profile/'])('keeps no-experiment entry routes accessible: %s', async (pathname) => {
+    experimentValue.state = buildInitialState();
+    view = await renderGuard(pathname);
+    expect(view.getByTestId('location-display').textContent).toBe(pathname);
+  });
+
+  it('does not redirect a deep link before initial hydration finishes', async () => {
+    experimentValue.state = buildInitialState();
+    experimentValue.ui.loading = true;
+    view = await renderGuard('/report');
+    expect(view.getByTestId('location-display').textContent).toBe('/report');
   });
 
   it('renders children and does not block beforeunload when training is unlocked', async () => {

@@ -113,7 +113,7 @@ describe('GradeWeights load-bound mutation safety', () => {
     beforeEach(() => {
         apiGet.mockReset();
         apiPut.mockReset();
-        apiPut.mockResolvedValue({});
+        apiPut.mockResolvedValue(policy(40));
         setSelectedTermId.mockReset();
     });
 
@@ -177,6 +177,57 @@ describe('GradeWeights load-bound mutation safety', () => {
         expect((view.getByLabelText('实验流程权重百分比') as HTMLInputElement).value).toBe('50');
     });
 
+    it('retains the loaded snapshot across edits/default reset and advances it after save', async () => {
+        const baseline = policy(50);
+        apiGet.mockResolvedValueOnce(baseline);
+        apiPut.mockResolvedValue(policy(40));
+        const view = render(<GradeWeights />);
+        await waitFor(() => expect(saveButton(view).disabled).toBeFalse());
+        await act(async () => { fireEvent.click(view.getByRole('button', { name: /恢复默认/ })); });
+        await act(async () => { fireEvent.click(saveButton(view)); });
+        await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+        expect(apiPut.mock.calls[0]?.[1]).toMatchObject({ exp_flow_weight: 40, expected_weights: baseline });
+        await waitFor(() => {
+            expect(saveButton(view).disabled).toBeFalse();
+            expect(saveButton(view).className).not.toContain('ant-btn-loading');
+        });
+        fireEvent.click(saveButton(view));
+        await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(2));
+        expect(apiPut.mock.calls[1]?.[1]).toMatchObject({ expected_weights: policy(40) });
+    });
+
+    it('blocks stale saves after 409 until the user explicitly reloads the latest policy', async () => {
+        apiGet.mockResolvedValueOnce(policy(40)).mockResolvedValueOnce(policy(50));
+        apiPut.mockRejectedValueOnce(Object.assign(new Error('权重冲突'), { status: 409 }));
+        const view = render(<GradeWeights />);
+        await waitFor(() => expect(saveButton(view).disabled).toBeFalse());
+        fireEvent.click(saveButton(view));
+        await view.findByText(/请点击“重新加载”/);
+        expect(saveButton(view).disabled).toBeTrue();
+        await act(async () => { fireEvent.click(view.getByRole('button', { name: '重新加载' })); });
+        await waitFor(() => {
+            expect(saveButton(view).disabled).toBeFalse();
+            expect(saveButton(view).className).not.toContain('ant-btn-loading');
+            expect((view.getByLabelText('实验流程权重百分比') as HTMLInputElement).value).toBe('50');
+        });
+        fireEvent.click(saveButton(view));
+        await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(2));
+        expect(apiPut.mock.calls[1]?.[1]).toMatchObject({ expected_weights: policy(50) });
+    });
+
+    it('does not apply an old save response to a newly selected class', async () => {
+        const save = deferred<unknown>();
+        apiGet.mockResolvedValueOnce(policy(40)).mockResolvedValueOnce(policy(50));
+        apiPut.mockImplementationOnce(async () => await save.promise);
+        const view = render(<GradeWeights />);
+        await waitFor(() => expect(saveButton(view).disabled).toBeFalse());
+        fireEvent.click(saveButton(view));
+        await chooseClass(view, '乙班');
+        await waitFor(() => expect((view.getByLabelText('实验流程权重百分比') as HTMLInputElement).value).toBe('50'));
+        await act(async () => { save.resolve(policy(40)); await save.promise; });
+        expect((view.getByLabelText('实验流程权重百分比') as HTMLInputElement).value).toBe('50');
+    });
+
     it('saves only after the selected class policy has loaded successfully', async () => {
         const loadedPolicy = policy(40);
         apiGet.mockResolvedValueOnce(loadedPolicy);
@@ -186,6 +237,6 @@ describe('GradeWeights load-bound mutation safety', () => {
         fireEvent.click(saveButton(view));
 
         await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
-        expect(apiPut).toHaveBeenCalledWith('/classes/11/grading-policy', loadedPolicy);
+        expect(apiPut).toHaveBeenCalledWith('/classes/11/grading-policy', { ...loadedPolicy, expected_weights: loadedPolicy });
     });
 });

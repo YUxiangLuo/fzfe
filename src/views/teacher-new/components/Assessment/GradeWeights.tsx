@@ -21,6 +21,7 @@ import {
 } from '@ant-design/icons';
 import { apiClient } from '../../../../utils/apiClient';
 import type { GradeWeights as GradeWeightsApi } from '../../types';
+import type { components } from '../../../../generated/api-schema';
 import { isAbortError, getErrorMessage } from '../../utils/error';
 import { useTermManagedClasses } from '../../utils/useTermManagedClasses';
 import AcademicTermSelect from '../AcademicTermSelect';
@@ -98,6 +99,8 @@ const GradeWeights: React.FC = () => {
     } = useTermManagedClasses();
     const [selectedClassId, setSelectedClassId] = useState<string>('');
     const [weights, setWeights] = useState<GradeWeightsApi | null>(null);
+    const [expectedWeights, setExpectedWeights] = useState<GradeWeightsApi | null>(null);
+    const [reloadCount, setReloadCount] = useState(0);
     const [loadedClassId, setLoadedClassId] = useState<string | null>(null);
     const [isLoadingWeights, setIsLoadingWeights] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
@@ -107,6 +110,7 @@ const GradeWeights: React.FC = () => {
     const invalidateLoadedPolicy = useCallback(() => {
         loadRequestIdRef.current += 1;
         setWeights(null);
+        setExpectedWeights(null);
         setLoadedClassId(null);
         setError(null);
     }, []);
@@ -154,6 +158,7 @@ const GradeWeights: React.FC = () => {
                 if (controller.signal.aborted || requestId !== loadRequestIdRef.current) return;
                 if (!data) throw new Error('服务器未返回成绩权重');
                 setWeights(data);
+                setExpectedWeights(data);
                 setLoadedClassId(selectedClassId);
             } catch (err: unknown) {
                 if (isAbortError(err)) return;
@@ -170,13 +175,17 @@ const GradeWeights: React.FC = () => {
         };
 
         fetchWeights();
-        return () => { controller.abort(); };
-    }, [invalidateLoadedPolicy, selectedClassId]);
+        return () => {
+            controller.abort();
+            if (loadRequestIdRef.current === requestId) loadRequestIdRef.current += 1;
+        };
+    }, [invalidateLoadedPolicy, selectedClassId, reloadCount]);
 
     const isPolicyReady = Boolean(
         selectedClassId
         && loadedClassId === selectedClassId
         && weights
+        && expectedWeights
         && !isLoadingWeights
         && !error,
     );
@@ -210,7 +219,7 @@ const GradeWeights: React.FC = () => {
 
     // Save weights
     const saveWeights = async () => {
-        if (!isPolicyReady || !weights || !loadedClassId) {
+        if (!isPolicyReady || !weights || !expectedWeights || !loadedClassId) {
             message.warning('当前班级成绩权重尚未成功加载，请刷新后重试');
             return;
         }
@@ -225,12 +234,22 @@ const GradeWeights: React.FC = () => {
             return;
         }
 
+        const requestId = loadRequestIdRef.current;
         setIsSaving(true);
         try {
             const endpoint = `/classes/${loadedClassId}/grading-policy`;
-            await apiClient.put(endpoint, weights);
+            const payload = { ...weights, expected_weights: expectedWeights } satisfies components['schemas']['UpdateGradeWeightsRequest'];
+            const updated = await apiClient.put<GradeWeightsApi>(endpoint, payload);
+            if (requestId !== loadRequestIdRef.current) return;
+            if (!updated) throw new Error('服务器未返回保存后的成绩权重，请重新加载确认');
+            setWeights(updated);
+            setExpectedWeights(updated);
             message.success('权重保存成功');
         } catch (err: unknown) {
+            if (requestId !== loadRequestIdRef.current) return;
+            if (err instanceof Error && 'status' in err && err.status === 409) {
+                setError('成绩权重已被其他操作修改。请点击“重新加载”，获取最新权重后再编辑保存。');
+            }
             message.error(getErrorMessage(err, '保存失败'));
         } finally {
             setIsSaving(false);
@@ -252,6 +271,10 @@ const GradeWeights: React.FC = () => {
             <div className="teacher-page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
                 <Title level={2} style={{ marginBottom: 0, fontSize: 24 }}>成绩权重设置</Title>
                 <Space wrap>
+                    <Button disabled={!selectedClassId || isSaving} onClick={() => {
+                        invalidateLoadedPolicy();
+                        setReloadCount(value => value + 1);
+                    }}>重新加载</Button>
                     <Button
                         icon={<ReloadOutlined />}
                         onClick={resetToDefaults}
@@ -317,7 +340,7 @@ const GradeWeights: React.FC = () => {
                                         max={100}
                                         value={weights?.[item.key]}
                                         onChange={(val) => handleTopLevelChange(item.key, val)}
-                                        disabled={!isPolicyReady}
+                                        disabled={!isPolicyReady || isSaving}
                                         suffix="%"
                                         style={{ width: '100%' }}
                                     />
@@ -363,7 +386,7 @@ const GradeWeights: React.FC = () => {
                                             max={100}
                                             value={weights?.[item.key]}
                                             onChange={(val) => handleFlowChange(item.key, val)}
-                                            disabled={!isPolicyReady}
+                                            disabled={!isPolicyReady || isSaving}
                                             suffix="%"
                                             style={{ width: 100 }}
                                         />
