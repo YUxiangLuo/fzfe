@@ -14,7 +14,7 @@ Verify without rewriting:
 API_BACKEND_DIR=../fzbe bun run api:check
 ```
 
-Frontend CI checks out the matching backend branch (falling back to backend `main`) and runs `api:check` before TypeScript compilation. Production deployment performs the same check against `E2E_BACKEND_DIR`/the sibling backend checkout before building a release.
+Local CI uses `E2E_BACKEND_DIR` (or the sibling `../fzbe` checkout) and runs `api:check` before TypeScript compilation. Production deployment performs the same check against the selected clean backend checkout before building a release.
 
 Use generated component schemas for request and response types when touching an API call, for example:
 

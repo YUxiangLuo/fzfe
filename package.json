@@ -17,6 +17,9 @@
     "api:check": "bun run scripts/generate-api-types.ts --check",
     "timeout:generate": "bun run scripts/generate-model-http-timeouts.ts",
     "timeout:check": "bun run scripts/generate-model-http-timeouts.ts --check",
+    "ci": "./scripts/ci-local.sh smoke",
+    "ci:verify": "./scripts/ci-local.sh verify",
+    "ci:full": "./scripts/ci-local.sh full",
     "test": "bun run test:check",
     "test:check": "bun run runtime:check && bun run typecheck && bun run test:list && bun run test:unit",
     "test:list": "bun run tests/inventory.ts",
@@ -70,8 +73,7 @@
     "e2e:shiyan:concurrency:server": "bun run test:e2e:concurrency:server",
     "e2e:session": "bun run tests/e2e/run.ts session",
     "e2e:session:headed": "bun run tests/e2e/run.ts session --headed",
-    "e2e:all": "bun run test:e2e:main",
-    "e2e:ci:full": "bun run test:e2e:full"
+    "e2e:all": "bun run test:e2e:main"
   },
   "dependencies": {
     "@ant-design/icons": "^6.1.0",

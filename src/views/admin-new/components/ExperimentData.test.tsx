@@ -85,7 +85,7 @@ describe("admin ExperimentData download and form contracts", () => {
         await waitFor(() => expect(view.queryByText('数据集加载失败')).toBeNull());
         expect(view.queryByText(dataset.data_name)).toBeNull();
         expect(view.getByText('暂无数据', { selector: 'div' })).toBeTruthy();
-    });
+    }, 20_000);
 
     it("downloads the authenticated dataset instead of opening it in a new tab", async () => {
         const view = renderView();

@@ -2,9 +2,8 @@
 
 ## 快速开始
 
-CI 的浏览器任务会先解析配套后端版本：手动触发时严格使用 `backend_ref`；
-push、PR 和定时任务会优先使用与前端同名的远端 `fzbe` 分支，仅在该分支不存在时明确回退到
-`fzbe/main`。跨仓库功能应先把同名后端分支推送到远端，避免契约校验运行在旧后端上。
+本地 CI 直接使用 `E2E_BACKEND_DIR` 指向的后端 checkout，未设置时使用同级
+`../fzbe`。跨仓库功能应让两个本地 checkout 保持配套，避免契约校验运行在旧后端上。
 
 所有非 `--dry-run` 的 E2E 都会写入数据库，部分套件还会清空数据库和测试
 uploads。先配置一次性数据库并显式授权；开发库名称会被入口 guard 拒绝：
@@ -81,7 +80,7 @@ bun run tests/e2e/run.ts full --dry-run
 | `bun run test:e2e:list` | 列出统一 runner 的 profile、suite 和配置 |
 | `bun run test:e2e:smoke` | 运行教师/助教/管理员/学生 smoke 测试 |
 | `bun run test:e2e:main` | 运行 auth/runtime-cleanup/teacher/assistant/admin/shiyan/session |
-| `bun run test:e2e:full` | 运行 CI 浏览器全矩阵 |
+| `bun run test:e2e:full` | 运行完整浏览器矩阵 |
 | `bun run test:e2e:concurrency` | 运行模型/PDF 拒绝协议及 50 人创建/预览回归 |
 | `bun run test:e2e:concurrency:classroom` | 50 人真实创建、提交测验、使用页面取数函数预览 |
 | `bun run test:e2e:concurrency:ui` | 运行真实浏览器并发错误与重试回归 |

@@ -14,7 +14,7 @@ TIMEOUT_BACKEND_DIR=../fzbe bun run timeout:check
 
 The generator falls back from `TIMEOUT_BACKEND_DIR` to `E2E_BACKEND_DIR`, then to sibling `../fzbe`. It validates the contract independently, rejects stale generated files, and requires nginx milliseconds to convert to whole seconds. Do not edit generated browser values or marked nginx directives manually.
 
-CI resolves one backend revision and runs `timeout:check`. Production staging runs the same check against the clean backend checkout already selected by `update.sh` before installing nginx or activating assets.
+Local CI runs `timeout:check` against `E2E_BACKEND_DIR` or the sibling backend checkout. Production staging runs the same check against the clean backend checkout already selected by `update.sh` before installing nginx or activating assets.
 
 Rollout order is directional and intentionally two-phase:
 
