@@ -2,173 +2,111 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>助教端操作手册</title>
     <style>
-      :root {
-        color-scheme: light;
-        --bg: #f5f7fb;
-        --paper: #ffffff;
-        --ink: #1f2937;
-        --muted: #64748b;
-        --line: #dbe3ef;
-        --brand: #1677ff;
-        --soft: #eef6ff;
-      }
+      :root { color-scheme: light; --bg:#f5f7fb; --paper:#fff; --ink:#1f2937; --muted:#64748b; --line:#dbe3ef; --brand:#1677ff; --soft:#eef6ff; }
       * { box-sizing: border-box; }
-      body {
-        margin: 0;
-        min-width: 1280px;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
-        color: var(--ink);
-        background: var(--bg);
-        line-height: 1.75;
-      }
-      .shell { max-width: 1120px; margin: 0 auto; padding: 32px 20px 56px; }
-      header, nav, main { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
-      header { padding: 28px 32px; margin-bottom: 20px; }
-      h1, h2, h3 { line-height: 1.35; margin: 0; }
-      h1 { font-size: 30px; }
-      h2 { font-size: 22px; margin-top: 32px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
-      h3 { font-size: 18px; margin-top: 22px; }
-      p { margin: 10px 0; }
-      a { color: var(--brand); text-decoration: none; }
-      a:hover { text-decoration: underline; }
-      .subtitle { color: var(--muted); margin-top: 8px; }
-      .meta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
-      .pill {
-        display: inline-flex;
-        border: 1px solid #b9d7ff;
-        background: var(--soft);
-        color: #0958d9;
-        border-radius: 999px;
-        padding: 3px 12px;
-        font-size: 13px;
-      }
-      .content { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 20px; align-items: start; }
-      nav { position: sticky; top: 16px; padding: 18px; }
-      nav strong { display: block; margin-bottom: 8px; }
-      nav a { display: block; padding: 7px 0; color: #334155; }
-      main { padding: 4px 32px 32px; }
-      ul, ol { padding-left: 22px; }
-      li { margin: 6px 0; }
-      table { width: 100%; border-collapse: collapse; margin: 14px 0 20px; font-size: 14px; }
-      th, td { border: 1px solid var(--line); padding: 9px 10px; text-align: left; vertical-align: top; }
-      th { background: #f8fafc; }
-      .note { border-left: 4px solid var(--brand); background: var(--soft); padding: 10px 14px; margin: 14px 0; }
-      .warning { border-left-color: #faad14; background: #fffbe6; }
-      @media print {
-        body { background: #fff; }
-        .shell { max-width: none; padding: 0; }
-        nav { display: none; }
-        .content { display: block; }
-        header, main { border: none; }
-        h2 { break-before: page; }
-      }
+      html { scroll-behavior: smooth; }
+      body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif; color:var(--ink); background:var(--bg); line-height:1.75; }
+      .shell { max-width:1120px; margin:0 auto; padding:32px 20px 56px; }
+      header, nav, main { background:var(--paper); border:1px solid var(--line); border-radius:8px; }
+      header { padding:28px 32px; margin-bottom:20px; }
+      h1,h2,h3 { line-height:1.35; margin:0; }
+      h1 { font-size:30px; } h2 { font-size:22px; margin-top:32px; padding-bottom:8px; border-bottom:1px solid var(--line); } h3 { font-size:18px; margin-top:22px; }
+      p { margin:10px 0; } a { color:var(--brand); text-decoration:none; } a:hover { text-decoration:underline; }
+      .subtitle { color:var(--muted); margin-top:8px; } .meta { display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; }
+      .pill { display:inline-flex; border:1px solid #b9d7ff; background:var(--soft); color:#0958d9; border-radius:999px; padding:3px 12px; font-size:13px; }
+      .content { display:grid; grid-template-columns:260px minmax(0,1fr); gap:20px; align-items:start; }
+      nav { position:sticky; top:16px; padding:18px; } nav strong { display:block; margin-bottom:8px; } nav a { display:block; padding:7px 0; color:#334155; }
+      main { padding:4px 32px 32px; min-width:0; } ul,ol { padding-left:22px; } li { margin:6px 0; }
+      table { width:100%; border-collapse:collapse; margin:14px 0 20px; font-size:14px; } th,td { border:1px solid var(--line); padding:9px 10px; text-align:left; vertical-align:top; } th { background:#f8fafc; }
+      .note { border-left:4px solid var(--brand); background:var(--soft); padding:10px 14px; margin:14px 0; } .warning { border-left-color:#faad14; background:#fffbe6; } .danger { border-left-color:#cf1322; background:#fff2f0; }
+      .flow strong { color:#0958d9; }
+      @media (max-width:800px) { .shell{padding:12px}.content{display:block}nav{position:static;margin-bottom:12px}header,main{padding:20px}table{display:block;overflow-x:auto} }
+      @media print { body{background:#fff}.shell{max-width:none;padding:0}nav{display:none}.content{display:block}header,main{border:none}h2{break-after:avoid}a{color:inherit} }
     </style>
   </head>
   <body>
     <div class="shell">
       <header>
         <h1>助教端操作手册</h1>
-        <p class="subtitle">适用于助教协助教师查看班级、跟踪实验、评阅报告和处理学生问题。</p>
-        <div class="meta">
-          <span class="pill">角色：助教</span>
-          <span class="pill">入口：teacher.html</span>
-          <span class="pill">更新日期：2026-07-05</span>
-        </div>
+        <p class="subtitle">按实际任务使用：只处理已授权班级，并在提交评分、驳回或修改配置前确认对象和范围。</p>
+        <div class="meta"><span class="pill">角色：助教</span><span class="pill">入口：teacher.html</span><span class="pill">更新日期：2026-09-22</span></div>
       </header>
-
       <div class="content">
         <nav aria-label="目录">
           <strong>目录</strong>
-          <a href="#overview">1. 权限概览</a>
-          <a href="#experiment">2. 实验管理</a>
-          <a href="#classes">3. 班级与学生</a>
-          <a href="#assessment">4. 考核相关入口</a>
-          <a href="#reports">5. 报告评阅建议</a>
-          <a href="#account">6. 个人信息与密码</a>
-          <a href="#faq">7. 常见问题</a>
+          <a href="#scope">1. 权限与入口</a><a href="#classes">2. 班级与学生</a><a href="#progress">3. 进度与日志</a>
+          <a href="#review">4. 报告评阅与驳回</a><a href="#assessment">5. 题库、权重与成绩</a><a href="#export">6. 导出</a><a href="#troubleshooting">7. 风险与排错</a>
         </nav>
-
         <main>
-          <section id="overview">
-            <h2>1. 权限概览</h2>
-            <p>助教端与教师端共用入口，但系统会根据助教账号权限展示可访问内容。助教只能查看和管理被教师或管理员分配的班级。</p>
-            <table>
-              <thead>
-                <tr><th>功能</th><th>助教权限</th></tr>
-              </thead>
-              <tbody>
-                <tr><td>实验进度、实验报告、实验日志</td><td>可查看授权班级。</td></tr>
-                <tr><td>班级管理、学生管理</td><td>可查看授权班级和学生。</td></tr>
-                <tr><td>助教管理</td><td>不可访问。</td></tr>
-                <tr><td>考核管理</td><td>需要拥有可管理班级后才显示相关入口。</td></tr>
-              </tbody>
-            </table>
-          </section>
-
-          <section id="experiment">
-            <h2>2. 实验管理</h2>
-            <h3>实验进度</h3>
-            <ul>
-              <li>查看学生当前所在实验步骤和完成情况。</li>
-              <li>发现学生长期卡在同一步时，记录学生姓名、班级和异常表现，反馈给教师。</li>
-              <li>结合实验日志判断是否是操作问题、数据问题或系统错误。</li>
-            </ul>
-            <h3>实验日志</h3>
-            <p>实验日志记录学生关键操作，可用于辅助答疑和定位问题。查看日志时应注意保护学生个人信息。</p>
+          <section id="scope">
+            <h2>1. 权限与入口</h2>
+            <p><strong>入口：</strong>使用助教账号从 <code>teacher.html</code> 登录。左侧包含实验管理、班级管理、学生管理、账户设置；只有账号至少获授一个班级时，才显示“考核管理”。</p>
+            <table><thead><tr><th>对象</th><th>实际权限</th><th>边界</th></tr></thead><tbody>
+              <tr><td>班级</td><td>查看被分配班级及名单</td><td>不能新建、编辑或删除班级；不能管理助教</td></tr>
+              <tr><td>学生</td><td>可在授权班新增学生、加入已有学生、移出班级、重置密码</td><td>仅限授权班/其学生；这些是写操作，不是只读</td></tr>
+              <tr><td>实验与报告</td><td>查看进度/日志，下载、评分、重新评阅、驳回报告</td><td>仅限授权班</td></tr>
+              <tr><td>题库</td><td>可查看全局题库并新增；可编辑/删除自己创建的题</td><td>不能编辑或删除他人创建的题</td></tr>
+              <tr><td>成绩权重</td><td><strong>可编辑并保存</strong>授权班权重，不是只读</td><td>顶层和流程细项各自必须合计 100%</td></tr>
+              <tr><td>成绩</td><td>查看授权班成绩与明细，导出单班成绩</td><td>没有跨越授权范围的权限</td></tr>
+            </tbody></table>
+            <div class="note warning"><strong>没有任何授权班：</strong>考核管理菜单隐藏；即使手输题库、权重或成绩地址，也会跳回“实验进度”。班级/学生/实验页面没有可选班级。若接口加载失败，前端也可能暂按“无授权班”处理，请先刷新，再联系任课教师核对分配。</div>
           </section>
 
           <section id="classes">
-            <h2>3. 班级与学生</h2>
-            <ul>
-              <li>“班级管理”显示当前助教被授权的班级。</li>
-              <li>“学生管理”用于查看授权班级内学生名单和基础信息。</li>
-              <li>如果缺少班级，请联系任课教师检查助教分配。</li>
-            </ul>
-            <div class="note warning">
-              助教不应自行承诺跨班级数据查询。没有分配权限的班级不会出现在助教端。
-            </div>
+            <h2>2. 班级与学生</h2>
+            <h3>查看班级</h3><p class="flow"><strong>入口：</strong>班级管理 → 选择学年/学期。<br><strong>步骤：</strong>在列表中核对班级代码、任课教师，点“查看学生”。<br><strong>结果：</strong>只显示该学期内分配给你的班级。<br><strong>风险：</strong>助教页面不提供新增、编辑、删除班级按钮；不要把“班级管理”理解为可改班。</p>
+            <h3>维护学生</h3><p class="flow"><strong>入口：</strong>学生管理 → 学期 → 班级。<br><strong>步骤：</strong>点“添加学生”新建账号，或点“从学生库添加”加入未归班学生；行末可重置密码或移出班级。<br><strong>结果：</strong>名单立即变化；重置密码会改变学生登录凭据，移出会改变其班级归属。<br><strong>风险：</strong>先核对学号、姓名和当前班级。移出不是删除账号；学生仅有一个当前班级，调整归属会改变实验和成绩的查询范围。操作前与任课教师确认。</p>
+          </section>
+
+          <section id="progress">
+            <h2>3. 进度与日志</h2>
+            <p class="flow"><strong>入口：</strong>实验管理 → 实验进度/实验日志。<br><strong>步骤：</strong>先选学期和班级，再按姓名或学号查找；用步骤时间线和日志定位卡点。<br><strong>结果：</strong>列表统计始终按<strong>当前班全体学生</strong>计算，搜索只筛选下方表格，不改变顶部统计。<br><strong>排错：</strong>无记录先确认学期、班级授权以及学生是否已创建实验；重做后以最新一次实验为当前进度。</p>
+            <div class="note"><strong>平均完成度口径：</strong>取全班每名学生最新实验的已完成步数（未开始按 0，单人最多 7），先求 <code>总完成步数 ÷ 7 ÷ 学生数 × 100%</code>，最后四舍五入为整数。不要先把每个学生的百分比取整再平均。</div>
+          </section>
+
+          <section id="review">
+            <h2>4. 报告评阅、重新评阅与驳回</h2>
+            <h3>评分或重新评阅</h3>
+            <ol><li><strong>入口：</strong>实验管理 → 实验报告，选择学期和班级；搜索仅过滤表格，顶部学生数、提交数、待评分数和平均分仍按全班。</li><li>点“评阅”。待评分报告可首次评分；已评分报告仍可进入并<strong>重新评阅</strong>，保存后覆盖当前有效评分。</li><li>填写报告得分 0–100；模型选择、八项实验步骤可选。只要填写实验成绩，就必须同时填写报告得分。评语可单独新增、修改或清空。</li><li>点“保存评阅结果”。报告得分填 <strong>0</strong> 是合法成绩，会成为“已评分”并计入平均分；不要用留空代替零分，也不要用清空输入框撤销已评分状态。</li></ol>
+            <p><strong>结果：</strong>评分后状态为“已评分”，成绩及报告平均分纳入正式统计。报告 PDF 缺失或预览失败时，界面仍允许评分或驳回；应先确认材料充分，必要时下载查看。</p>
+            <h3>驳回并完整重做</h3>
+            <ol><li>只有状态为<strong>待评分</strong>的报告显示驳回区；已评分报告不能直接驳回。</li><li>填写明确原因，点“驳回并要求重做”，在二次确认中核对学生。</li><li>驳回会使本次实验和报告作废，不计正式成绩；学生必须从第 1 步创建新的实验，完成全部流程并重新提交，不能只替换 PDF。</li><li>原实验、原报告、驳回原因保留为历史。重做中可“查看原报告”；新报告提交后，评阅窗口仍显示上一轮驳回要求并可打开重做前原报告。</li></ol>
+            <div class="note danger"><strong>并发冲突：</strong>两位评阅人同时打开同一报告时，后保存者可能收到“内容已被其他评阅操作更新”。系统会关闭窗口并刷新列表；不要反复提交，也不要凭旧窗口覆盖。重新打开最新报告、复核现值后再操作。权重并发修改也采用相同原则：重新加载后再编辑保存。</div>
           </section>
 
           <section id="assessment">
-            <h2>4. 考核相关入口</h2>
-            <p>当助教拥有可管理班级时，系统会显示考核管理相关入口。具体可操作范围以页面实际按钮和教师授权为准。</p>
-            <ul>
-              <li>题库管理：查看或维护课程测验题，配合教师检查题目质量。</li>
-              <li>成绩权重：了解当前成绩组成规则，避免答疑时口径不一致。</li>
-              <li>成绩总览：辅助教师核对学生成绩状态。</li>
-            </ul>
+            <h2>5. 题库、权重与成绩</h2>
+            <h3>题库管理</h3><p class="flow"><strong>入口：</strong>考核管理 → 题库管理。<br><strong>步骤：</strong>按题型/知识点筛选；新增题时填写题干、选项、正确答案和解析。可编辑或删除自己创建的题。<br><strong>结果：</strong>题目进入共享题库。<br><strong>风险：</strong>题库不是班级私有；他人创建题即使能看到也不能改删。</p>
+            <h3>成绩权重</h3><p class="flow"><strong>入口：</strong>考核管理 → 成绩权重 → 选择授权班。<br><strong>步骤：</strong>编辑顶层四项和实验流程细项；两组各自合计 100% 后保存。<br><strong>结果：</strong>该班正式成绩按新权重计算。<br><strong>风险：</strong>这是实际写入，不是预览；保存前与任课教师确认。冲突时点“重新加载”，再基于最新值修改。</p>
+            <h3>成绩总览</h3><p class="flow"><strong>入口：</strong>考核管理 → 成绩总览。<br><strong>步骤：</strong>“全部班级”查看授权班汇总；选单班查看学生明细，搜索只过滤明细表。展开行查看组成。<br><strong>结果：</strong>只有报告状态为已评分时才形成正式成绩；未评分显示“—”，合法 0 分显示为 0，不能按空值处理。<br><strong>显示口径：</strong>学生成绩明细及展开的组成值按 <strong>2 位小数</strong>展示；概览卡片可能按 1 位小数展示。</p>
           </section>
 
-          <section id="reports">
-            <h2>5. 报告评阅建议</h2>
-            <ol>
-              <li>进入“实验报告”，按班级筛选学生报告。</li>
-              <li>先查看 PDF 是否可正常打开，再阅读报告正文。</li>
-              <li>评分时关注数据分析、模型对比、最优模型选择、生产计划参数和决策结果。</li>
-              <li>若报告需要重做，反馈应具体说明缺失章节、错误指标或需要补充的分析。</li>
-            </ol>
-            <p>如果教师已制定统一评分细则，应以教师提供的标准为准。</p>
+          <section id="export">
+            <h2>6. CSV / ZIP 导出范围</h2>
+            <table><thead><tr><th>入口与文件</th><th>导出范围</th><th>注意</th></tr></thead><tbody>
+              <tr><td>实验报告 → 导出 CSV</td><td>当前选择班级的全体学生报告记录</td><td>不受姓名搜索筛选影响；包含未提交/未评分等状态记录</td></tr>
+              <tr><td>实验报告 → 导出当前有效报告（ZIP）</td><td>当前班级中状态为待评分或已评分、且服务器 PDF 可用的报告</td><td>不含已驳回/重做中历史报告；无可用 PDF 时不能导出</td></tr>
+              <tr><td>成绩总览 → 导出成绩（CSV）</td><td>当前选择的单个班级全体学生</td><td>“全部班级”下无导出按钮；不受明细搜索影响，未评分留空，正式分值保留 2 位小数</td></tr>
+            </tbody></table>
+            <div class="note warning"><strong>权限变化：</strong>生成导出及向服务器获取文件时会校验当前权限，授权撤销后可能返回 403。切换学期/班级会清除页面上的既有导出链接。已下载或已加载到浏览器的文件不会因此自动收回；不要转发临时链接，按学校要求妥善保管或删除本地文件。</div>
           </section>
 
-          <section id="account">
-            <h2>6. 个人信息与密码</h2>
-            <ul>
-              <li>进入“账户设置 / 个人信息”查看账号资料。</li>
-              <li>可在个人信息页修改密码。</li>
-              <li>公共电脑或机房环境使用完毕后，请从右上角头像菜单退出登录。</li>
-            </ul>
-          </section>
-
-          <section id="faq">
-            <h2>7. 常见问题</h2>
-            <h3>登录后没有班级</h3>
-            <p>当前账号尚未被分配班级，或所选学期下没有授权班级。请联系教师确认。</p>
-            <h3>看不到“助教管理”</h3>
-            <p>这是正常现象。助教不能管理其他助教。</p>
-            <h3>无法查看某个学生报告</h3>
-            <p>请确认该学生属于当前助教授权班级，并且学生已经提交报告。</p>
+          <section id="troubleshooting">
+            <h2>7. 风险与排错速查</h2>
+            <table><thead><tr><th>现象</th><th>处理</th></tr></thead><tbody>
+              <tr><td>看不到考核管理</td><td>确认至少有一个班级授权；刷新仍无入口，联系任课教师重新分配。</td></tr>
+              <tr><td>某班或学生消失 / 返回 403</td><td>授权可能已撤销或学期选择错误。停止写操作，核对当前学期及班级分配。</td></tr>
+              <tr><td>题目编辑/删除提示权限不足</td><td>该题不是你创建的；请联系创建者或教师处理。</td></tr>
+              <tr><td>报告显示“—”但认为是零分</td><td>先看状态：未评分是“—”；必须保存数值 0 且状态变为已评分，才是零分。</td></tr>
+              <tr><td>已评分报告没有驳回按钮</td><td>符合设计：仅待评分可驳回。已评分可重新评阅，不能转为驳回。</td></tr>
+              <tr><td>保存报告或权重提示已更新</td><td>属于并发冲突。重新加载/重新打开，核对最新内容后再改，不要用旧值覆盖。</td></tr>
+              <tr><td>导出内容与搜索结果不一致</td><td>导出按当前班级全量范围，不按页面姓名搜索；先确认班级选择。</td></tr>
+              <tr><td>ZIP 缺少某份报告</td><td>检查是否已驳回、重做中、未提交，或 PDF 在服务器缺失；ZIP 只收有效且可用的 PDF。</td></tr>
+            </tbody></table>
+            <p>账户设置 → 个人信息可查看资料并修改自己的密码。公共电脑使用后，从右上角头像菜单退出登录。</p>
           </section>
         </main>
       </div>
