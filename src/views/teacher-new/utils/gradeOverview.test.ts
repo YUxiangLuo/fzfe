@@ -57,7 +57,16 @@ describe("teacher grade overview rules", () => {
     expect(getOfficialGradeScore(88.5, grade(88.5, "submitted"))).toBeNull();
     expect(getOfficialGradeScore(88.5, grade(88.5, "redo_in_progress"))).toBeNull();
     expect(getOfficialGradeScore(0, grade(0, "graded"))).toBe(0);
-    expect(formatOfficialGradeScore(0, grade(0, "graded"))).toBe("0.0");
+    expect(formatOfficialGradeScore(0, grade(0, "graded"))).toBe("0.00");
+  });
+
+  it("preserves hundredths on both sides of every grade boundary", () => {
+    for (const [score, text] of [
+      [59.99, "59.99"], [60, "60.00"], [69.99, "69.99"], [70, "70.00"],
+      [79.99, "79.99"], [80, "80.00"], [89.99, "89.99"], [90, "90.00"], [100, "100.00"],
+    ] as const) {
+      expect(formatOfficialGradeScore(score, grade(score, "graded"))).toBe(text);
+    }
   });
 
   it("expands rows with either grading data or an explicit report state", () => {

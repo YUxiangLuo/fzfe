@@ -661,7 +661,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
       const search = page.getByPlaceholder("搜索学号或姓名");
       await search.fill("20247006");
       await expect(rows).toHaveCount(1);
-      await expect(rows.first().getByText("77.6", { exact: true })).toBeVisible();
+      await expect(rows.first().getByText("77.63", { exact: true })).toBeVisible();
       await expectStatisticNumber(page, "总人数", 5);
       await expectStatisticNumber(page, "平均分", 87.3);
       await search.fill("");
@@ -677,7 +677,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
       await expectStatisticNumber(page, "总人数", 6);
       await chooseClass(page, CLASS_NAMES.highPerforming);
       await expectStatisticNumber(page, "平均分", 87.3);
-      await expect(rows.first().getByText("94.5", { exact: true })).toBeVisible();
+      await expect(rows.first().getByText("94.53", { exact: true })).toBeVisible();
     } finally {
       const current = await getAuthedJson<Record<string, number>>(page, BACKEND_ORIGIN, policyPath);
       const response = await putAuthedJson(page, BACKEND_ORIGIN, policyPath, { ...original, expected_weights: current });
@@ -880,6 +880,77 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     }
   });
 
+  test("@statistics-audit 零分与及格边界在真实成绩统计和图表中保持一致", async ({ page }) => {
+    const original = queryE2EDatabase<{ experiment_id: number; username: string; report_quality: number | null }>(`
+      SELECT g.experiment_id,u.username,g.report_quality FROM experiment_grade g
+      JOIN experiment_status s ON s.experiment_id=g.experiment_id
+      JOIN users u ON u.user_id=s.student_id JOIN enrollments e ON e.student_id=u.user_id
+      WHERE e.class_id=8611 ORDER BY u.username`);
+    expect(original.map(row => row.username)).toEqual(["20247002", "20247003", "20247004", "20247005", "20247006"]);
+    const [policy] = queryE2EDatabase<Record<string, number>>("SELECT exp_flow_weight,knowledge_test_weight,model_quality_weight,report_quality_weight FROM grade_weights WHERE class_id=8611");
+    const scores = [0, 59.99, 60, 100, 100];
+    try {
+      runE2EDatabaseStatements([
+        { sql: "UPDATE grade_weights SET exp_flow_weight=0,knowledge_test_weight=0,model_quality_weight=0,report_quality_weight=100 WHERE class_id=8611" },
+        ...original.map((row, i) => ({ sql: "UPDATE experiment_grade SET report_quality=? WHERE experiment_id=?", params: [scores[i], row.experiment_id] })),
+      ]);
+      await loginAsTeacher(page);
+      expect((await getClassGradeRows(page, 8611)).map(row => row.final_score)).toEqual([0, 59.99, 60, null, 100]);
+      const summary = (await getTeacherGradeSummaries(page)).find(row => row.class_id === 8611)!;
+      expect(summary).toMatchObject({ total_students: 5, graded_count: 4, submitted_count: 1 });
+      expect(summary.average_score).toBeCloseTo(54.9975, 8);
+      await openGradeOverviewPage(page);
+      await openGradeOverviewClassDetail(page, CLASS_NAMES.highPerforming);
+      await expectStatisticNumber(page, "已评分", 4);
+      await expectStatisticNumber(page, "平均分", 55);
+      await expectStatisticNumber(page, "最低分", 0);
+      await expectStatisticNumber(page, "最高分", 100);
+      const gradeRows = page.locator(".ant-table-tbody > tr.ant-table-row");
+      for (const [username, score] of [["20247002", "0.00"], ["20247003", "59.99"], ["20247004", "60.00"], ["20247006", "100.00"]]) {
+        const row = gradeRows.filter({ hasText: username! });
+        await expect(row.locator("td").nth(6)).toHaveText(score!);
+      }
+      await expect(gradeRows.filter({ hasText: "20247005" }).locator("td").nth(6)).toHaveText("—");
+      const distribution = page.locator(".ant-card").filter({ has: page.getByText("成绩分布", { exact: true }) });
+      for (const [label, count] of [["≥90 优秀", "1"], ["80-89 良好", "0"], ["70-79 中等", "0"], ["60-69 及格", "1"], ["<60 不及格", "2"]]) {
+        await expect(distribution.getByText(label!, { exact: true }).locator("..").locator("span").last()).toHaveText(count!);
+      }
+      const dots = getChartWrapper(page, 0).locator(".recharts-line .recharts-dot");
+      await expect(dots).toHaveCount(4);
+      for (const [index, score] of ["100.00", "60.00", "59.99", "0.00"].entries()) {
+        await expect(async () => {
+          await hoverLocatorCenter(page, dots.nth(index));
+          await expect(getChartWrapper(page, 0).locator(".recharts-tooltip-wrapper"))
+            .toContainText(`总分 : ${score}`, { timeout: 500 });
+        }).toPass({ timeout: 10_000 });
+      }
+      const histogram = page.getByRole("region", { name: "总分区间分布图" });
+      const bars = histogram.locator(".recharts-bar-rectangle");
+      await expect(bars).toHaveCount(10);
+      await expect(async () => {
+        const nonEmpty: number[] = [];
+        for (let i = 0; i < 10; i++) {
+          const box = await bars.nth(i).boundingBox();
+          if (box && box.width > 0 && box.height > 0) nonEmpty.push(i);
+        }
+        expect(nonEmpty).toEqual([0, 5, 6, 9]);
+      }).toPass({ timeout: 10_000 });
+      for (const [index, label] of [[0, "0-10"], [5, "50-60"], [6, "60-70"], [9, "90-100"]] as const) {
+        await bars.nth(index).scrollIntoViewIfNeeded();
+        await hoverLocatorCenter(page, bars.nth(index));
+        const tooltip = histogram.locator(".recharts-tooltip-wrapper");
+        await expect(tooltip).toContainText(label);
+        await expect(tooltip).toContainText("人数 : 1 人");
+      }
+    } finally {
+      runE2EDatabaseStatements([
+        ...original.map(row => ({ sql: "UPDATE experiment_grade SET report_quality=? WHERE experiment_id=?", params: [row.report_quality, row.experiment_id] })),
+        { sql: "UPDATE grade_weights SET exp_flow_weight=?,knowledge_test_weight=?,model_quality_weight=?,report_quality_weight=? WHERE class_id=8611",
+          params: [policy!.exp_flow_weight, policy!.knowledge_test_weight, policy!.model_quality_weight, policy!.report_quality_weight] },
+      ]);
+    }
+  });
+
   test("@statistics-audit 四页切入无班级学期再返回不残留旧统计", async ({ page }) => {
     const [inserted] = runE2EDatabaseStatements<[{ insertId: number }]>([{
       sql: "INSERT INTO academic_terms (academic_year, semester, is_active) VALUES ('2098-2099', 1, 0)",
@@ -1021,7 +1092,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
       await expect(row).toContainText(expected.fullName);
       await expect(row).toContainText(expected.statusText);
       if (apiRow?.final_score !== null && apiRow?.final_score !== undefined) {
-        await expect(row).toContainText(apiRow.final_score.toFixed(1));
+        await expect(row).toContainText(apiRow.final_score.toFixed(2));
       }
     }
 
@@ -1203,7 +1274,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     await expect(reviewedGradeOverviewRow).toContainText("高分班学生丁");
     await expect(reviewedGradeOverviewRow).toContainText("已评分");
     await expect(reviewedGradeOverviewRow).toContainText(
-      reviewedGradeRow!.final_score!.toFixed(1),
+      reviewedGradeRow!.final_score!.toFixed(2),
     );
   });
 
@@ -1395,7 +1466,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     await expect(reviewedGradeOverviewRow).toContainText("联动班学生戊");
     await expect(reviewedGradeOverviewRow).toContainText("已评分");
     await expect(reviewedGradeOverviewRow).toContainText(
-      reviewedGradeRow!.final_score!.toFixed(1),
+      reviewedGradeRow!.final_score!.toFixed(2),
     );
   });
 
@@ -1589,7 +1660,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     const regradedOverviewRow = await expectSearchResultRow(page, "20247002");
     await expect(regradedOverviewRow).toContainText("高分班学生甲");
     await expect(regradedOverviewRow).toContainText("已评分");
-    await expect(regradedOverviewRow).toContainText(afterGradeRow!.final_score!.toFixed(1));
+    await expect(regradedOverviewRow).toContainText(afterGradeRow!.final_score!.toFixed(2));
 
     const renderedTrendTooltips: string[] = [];
     const trendDots = getChartWrapper(page, 0).locator(".recharts-line .recharts-dot");
@@ -2010,7 +2081,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     const recoveredOverviewRow = await expectSearchResultRow(page, "20247009");
     await expect(recoveredOverviewRow).toContainText("混合班学生丙");
     await expect(recoveredOverviewRow).toContainText("已评分");
-    await expect(recoveredOverviewRow).toContainText(recoveredGradeRow!.final_score!.toFixed(1));
+    await expect(recoveredOverviewRow).toContainText(recoveredGradeRow!.final_score!.toFixed(2));
 
     await page.getByRole(GradeOverviewSelectors.exportBtn.role, {
       name: GradeOverviewSelectors.exportBtn.name,
@@ -2109,7 +2180,7 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     await expect(recoveredOverviewRow).toContainText("混合班学生己");
     await expect(recoveredOverviewRow).toContainText("已评分");
     await expect(recoveredOverviewRow).toContainText(
-      recoveredGradeRow!.final_score!.toFixed(1),
+      recoveredGradeRow!.final_score!.toFixed(2),
     );
 
     const renderedTrendTooltips: string[] = [];

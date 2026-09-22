@@ -70,7 +70,7 @@ export const getOfficialGradeScore = (
 ): number | null => record.report_status === "graded" ? score : null;
 
 export const formatGradeScore = (score: number | null): string =>
-  score === null ? "—" : score.toFixed(1);
+  score === null ? "—" : score.toFixed(2);
 
 export const formatOfficialGradeScore = (
   score: number | null,
