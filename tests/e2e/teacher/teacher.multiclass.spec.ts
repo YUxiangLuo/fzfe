@@ -95,6 +95,7 @@ interface ExperimentReportRow {
   pdf_file_path?: string | null;
   pdf_file_available?: boolean;
   grade: number | null;
+  review_revision?: string;
   feedback?: string | null;
   rejected_report?: {
     report_id: number;
@@ -946,6 +947,57 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
         { sql: "UPDATE grade_weights SET exp_flow_weight=?,knowledge_test_weight=?,model_quality_weight=?,report_quality_weight=? WHERE class_id=8611",
           params: [policy!.exp_flow_weight, policy!.knowledge_test_weight, policy!.model_quality_weight, policy!.report_quality_weight] },
       ]);
+    }
+  });
+
+  test("@statistics-audit 重新评为零分后报告均分与最终成绩同步且切班不丢零分", async ({ page }) => {
+    await loginAsTeacher(page);
+    const original = (await getClassReports(page, 8611)).find(row => row.username === "20247002")!;
+    const [stored] = queryE2EDatabase<{ model_quality: number }>("SELECT model_quality FROM experiment_grade WHERE experiment_id=?", [original.experiment_id]);
+    const otherBefore = await getClassGradeRows(page, 8612);
+    try {
+      await openExperimentReportsPage(page);
+      await chooseClass(page, CLASS_NAMES.highPerforming);
+      const row = await expectSearchResultRow(page, "20247002");
+      const modal = await openReportReviewModal(row);
+      await fillReportReviewForm(modal, { reportScore: "0", modelScore: "0" });
+      await modal.getByRole(ExperimentReportSelectors.saveReviewBtn.role, { name: ExperimentReportSelectors.saveReviewBtn.name }).click();
+      await expectSuccessMessage(page, "评阅结果保存成功");
+      // Four graded reports remain in the denominator: (0 + 92 + 88 + 80) / 4.
+      await expectStatisticNumber(page, "报告平均得分", 65);
+      await expectStatisticNumber(page, "当前有效提交", 5);
+      await expectStatisticNumber(page, "待评分", 1);
+      expect((await getClassReports(page, 8611)).find(row => row.username === "20247002"))
+        .toMatchObject({ grade: 0, status: "graded" });
+      const persisted = queryE2EDatabase<{ grade: number; report_quality: number; model_quality: number }>(`
+        SELECT r.grade,g.report_quality,g.model_quality FROM experiment_reports r
+        JOIN experiment_grade g ON g.experiment_id=r.experiment_id WHERE r.report_id=?`, [original.report_id]);
+      expect(persisted).toEqual([{ grade: 0, report_quality: 0, model_quality: 0 }]);
+      expect((await getClassGradeRows(page, 8611)).map(row => row.final_score))
+        .toEqual([57.06, 91.46, 87.46, null, 78.66]);
+      expect((await getTeacherGradeSummaries(page)).find(row => row.class_id === 8611)?.average_score).toBeCloseTo(78.66, 8);
+      expect(await getClassGradeRows(page, 8612)).toEqual(otherBefore);
+      await chooseClass(page, CLASS_NAMES.mixedState);
+      await expectStatisticNumber(page, "学生总数", 6);
+      await chooseClass(page, CLASS_NAMES.highPerforming);
+      await expectStatisticNumber(page, "报告平均得分", 65);
+      const returnedRow = await expectSearchResultRow(page, "20247002");
+      const returnedModal = await openReportReviewModal(returnedRow);
+      await expect(returnedModal.getByPlaceholder(ExperimentReportSelectors.reportScoreInput.placeholder)).toHaveValue("0");
+      await expect(returnedModal.getByPlaceholder(ExperimentReportSelectors.modelScoreInput.placeholder)).toHaveValue("0");
+      await returnedModal.getByRole("button", { name: /取\s*消/ }).click();
+      await openGradeOverviewPage(page);
+      await openGradeOverviewClassDetail(page, CLASS_NAMES.highPerforming);
+      await expectStatisticNumber(page, "已评分", 4);
+      await expectStatisticNumber(page, "平均分", 78.7);
+      await expect((await expectSearchResultRow(page, "20247002")).locator("td").nth(6)).toHaveText("57.06");
+    } finally {
+      const current = (await getClassReports(page, 8611)).find(row => row.report_id === original.report_id)!;
+      const response = await putAuthedJson(page, BACKEND_ORIGIN, `/api/v1/reports/${original.report_id}`, {
+        expected_status: "graded", expected_review_revision: current.review_revision,
+        grade: original.grade, experiment_grade: { model_quality: stored!.model_quality },
+      });
+      expect(response.ok()).toBeTruthy();
     }
   });
 
