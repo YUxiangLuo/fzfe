@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Locator, type Page, type Route } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -26,7 +26,7 @@ import {
   selectTopFilterOption,
   type GradeSummaryRow,
 } from "../helpers";
-import { queryE2EDatabase } from "../helpers/database-oracle";
+import { queryE2EDatabase, runE2EDatabaseStatements } from "../helpers/database-oracle";
 import { createStudentApiClient, loginStudentViaApi } from "../shiyan/support/backend";
 import { completeWeightedFlowToReportStage } from "../shiyan/support/slow-flow";
 import { StudentApp } from "../shiyan/support/student-app";
@@ -582,6 +582,130 @@ async function runRejectedStudentResubmissionFlow(
 }
 
 test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
+  test("@statistics-audit 原始数据库、成绩接口与平均分图提示独立对账", async ({ page }) => {
+    await loginAsTeacher(page);
+    // This fixture has 40/20/20/20 weights and four official grades. Compute
+    // from persisted components, not from the API or the production scorer.
+    const persisted = queryE2EDatabase<{ username: string; score: number | null }>(`
+      SELECT u.username, CASE WHEN r.status = 'graded' THEN ROUND(
+        (g.exp_flow_demand_data_preparation*5 + g.exp_flow_demand_descriptive_stats*5
+         + g.exp_flow_demand_model_selection*10 + g.exp_flow_demand_generate_results*10
+         + g.exp_flow_production_inventory_calc*10 + g.exp_flow_production_service_level*5
+         + g.exp_flow_production_variable_calc*5 + g.exp_flow_production_plan_creation*15
+         + g.exp_flow_report_submission*35)/100*0.4
+        + g.knowledge_test*0.2 + g.model_quality*0.2 + g.report_quality*0.2, 2)
+        ELSE NULL END AS score
+      FROM enrollments e JOIN users u ON u.user_id=e.student_id
+      JOIN experiment_status s ON s.student_id=u.user_id
+      JOIN experiment_grade g ON g.experiment_id=s.experiment_id
+      JOIN experiment_reports r ON r.experiment_id=s.experiment_id
+      WHERE e.class_id=8611 ORDER BY u.username`);
+    const expected = [95.46, 91.46, 87.46, null, 78.66];
+    expect(persisted.map(row => row.score === null ? null : Number(row.score))).toEqual(expected);
+    const apiRows = await getClassGradeRows(page, 8611);
+    expect(apiRows.map(row => row.username)).toEqual(persisted.map(row => row.username));
+    expect(apiRows.map(row => row.final_score)).toEqual(expected);
+    const summary = (await getTeacherGradeSummaries(page)).find(row => row.class_id === 8611)!;
+    expect(summary).toMatchObject({ total_students: 5, graded_count: 4, submitted_count: 1 });
+    expect(summary.average_score).toBeCloseTo(88.26, 8);
+
+    await openGradeOverviewPage(page);
+    const chart = page.getByRole("region", { name: "各班级平均分对比图" });
+    await expect(chart.locator(".recharts-bar-rectangle")).toHaveCount(3);
+    // Bars exist before their layout/entrance animation settles. Recompute
+    // the hover position rather than retaining an initial zero-width position.
+    await expect(async () => {
+      await hoverLocatorCenter(page, chart.locator(".recharts-bar-rectangle").first());
+      await expect(chart.locator(".recharts-tooltip-wrapper")).toContainText("88.26 分", { timeout: 500 });
+    }).toPass({ timeout: 10_000 });
+  });
+
+  test("@statistics-audit 真实接口延迟时四页 A→B→C→A 不混入旧班数据", async ({ page }) => {
+    await loginAsTeacher(page);
+    const pages = [
+      { path: "experiment-reports", endpoint: "reports", stat: "学生总数" },
+      { path: "experiment-progress", endpoint: "experiment-events", stat: "学生总数" },
+      { path: "experiment-logs", endpoint: "experiment-runs", stat: "总学生数" },
+      { path: "assessment-grades", endpoint: "grade-summaries", stat: "总人数" },
+    ];
+    for (const item of pages) {
+      await page.goto(`/teacher.html#/${item.path}`);
+      await chooseClass(page, CLASS_NAMES.highPerforming);
+      await expectStatisticNumber(page, item.stat, 5);
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      let fetched = false;
+      let delivered = false;
+      const pattern = `**/api/v1/classes/8612/${item.endpoint}`;
+      const handler = async (route: Route) => {
+        const response = await route.fetch();
+        fetched = true;
+        await gate;
+        await route.fulfill({ response });
+        delivered = true;
+      };
+      await page.route(pattern, handler);
+      try {
+        await chooseClass(page, CLASS_NAMES.mixedState);
+        await expect.poll(() => fetched).toBe(true);
+        await expect(page.locator(CommonSelectors.tableRow).filter({ hasText: "20247002" })).toHaveCount(0);
+        const values = page.locator(".ant-statistic-content-value");
+        if (item.path === "assessment-grades") {
+          await expect(values).toHaveCount(0);
+        } else {
+          await expect(values.first()).toHaveText("—");
+        }
+        await chooseClass(page, CLASS_NAMES.linkedFlow);
+        await expectStatisticNumber(page, item.stat, 6);
+        await expect(page.locator(CommonSelectors.tableRow).filter({ hasText: "20247012" })).toBeVisible();
+        await chooseClass(page, CLASS_NAMES.highPerforming);
+        await expectStatisticNumber(page, item.stat, 5);
+        release();
+        await expect.poll(() => delivered).toBe(true);
+        await expectStatisticNumber(page, item.stat, 5);
+        const displayedStudents = await page.locator(".ant-table-tbody > tr.ant-table-row").allTextContents();
+        expect(displayedStudents).toHaveLength(5);
+        expect(displayedStudents.join(" ")).toContain("20247002");
+        expect(displayedStudents.join(" ")).not.toContain("20247007");
+        expect(displayedStudents.join(" ")).not.toContain("20247012");
+      } finally {
+        release();
+        await page.unroute(pattern, handler);
+      }
+    }
+  });
+
+  test("@statistics-audit 四页切入无班级学期再返回不残留旧统计", async ({ page }) => {
+    const [inserted] = runE2EDatabaseStatements<[{ insertId: number }]>([{
+      sql: "INSERT INTO academic_terms (academic_year, semester, is_active) VALUES ('2098-2099', 1, 0)",
+    }]);
+    const selectTerm = async (label: string) => {
+      await page.locator(".teacher-academic-term-select .ant-select").click();
+      await page.locator(".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option")
+        .filter({ hasText: label }).click();
+    };
+    try {
+      await loginAsTeacher(page);
+      for (const path of ["experiment-reports", "experiment-progress", "experiment-logs", "assessment-grades"]) {
+        await page.goto(`/teacher.html#/${path}`);
+        await chooseClass(page, CLASS_NAMES.highPerforming);
+        await expect(page.locator(".ant-statistic-content-value").first()).toHaveText("5");
+        await selectTerm("2098-2099 第1学期");
+        await expect(page.getByRole("heading", { level: 2 })).toBeVisible();
+        await expect(page.locator(".ant-table-tbody > tr.ant-table-row")).toHaveCount(0);
+        await expect(page.locator(".recharts-wrapper")).toHaveCount(0);
+        expect(await page.locator(".ant-statistic-content-value").allTextContents())
+          .not.toContain("5");
+        await selectTerm("2025-2026 第2学期");
+        await chooseClass(page, CLASS_NAMES.highPerforming);
+        await expect(page.locator(".ant-statistic-content-value").first()).toHaveText("5");
+        await expect(page.locator(".ant-table-tbody > tr.ant-table-row")).toHaveCount(5);
+      }
+    } finally {
+      runE2EDatabaseStatements([{ sql: "DELETE FROM academic_terms WHERE term_id = ?", params: [inserted.insertId] }]);
+    }
+  });
+
   test("成绩总览支持多班级卡片、明细表格和图表", async ({ page }) => {
     await loginAsTeacher(page);
 

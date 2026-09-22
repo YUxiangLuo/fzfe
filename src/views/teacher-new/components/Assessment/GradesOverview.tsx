@@ -452,7 +452,7 @@ const GradesOverview: React.FC = () => {
             .filter(s => s.average_score !== null)
             .map(s => ({
                 name: s.class_name,
-                avg: parseFloat(s.average_score!.toFixed(1)),
+                avg: s.average_score!,
             }));
         const stackData = readySummaries.map(s => ({
             name: s.class_name,

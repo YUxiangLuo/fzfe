@@ -36,6 +36,18 @@ const { default: GradesOverview } = await import('./GradesOverview');
 describe('class summary partial failures', () => {
     beforeEach(() => { summaries.mockReset(); apiGet.mockReset(); });
     afterEach(cleanup);
+    it('preserves average precision for chart geometry and two-decimal tooltips', async () => {
+        summaries.mockResolvedValue([
+            { ...ready(1), average_score: 83.18 },
+            { ...ready(2), average_score: 0 },
+            { ...ready(3), average_score: null },
+        ]);
+        const view = render(<GradesOverview />);
+        await waitFor(() => expect(view.queryByTestId('average-chart') !== null).toBeTrue());
+        expect(JSON.parse(view.getByTestId('average-chart').textContent!)).toEqual([
+            { name: '班级1', avg: 83.18 }, { name: '班级2', avg: 0 },
+        ]);
+    });
     it('keeps successful summaries, excludes failures from charts, and retries', async () => {
         summaries.mockResolvedValueOnce([ready(1), unavailable(2), unavailable(3, true)])
             .mockResolvedValueOnce([ready(1), ready(2), ready(3)]);
