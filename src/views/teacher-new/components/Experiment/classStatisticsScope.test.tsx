@@ -89,6 +89,17 @@ describe('class-scoped statistics and rows', () => {
             .toEqual(['3', '1', '1', '1', '48']);
     });
 
+    it('progress: rounds only the final class average, including unstarted students', async () => {
+        apiGet.mockResolvedValue(rows('进度', 5).map((row, i) => ({
+            ...row, highest_completed_step: [0, 0, 0, 2, 2][i],
+        })));
+        const view = render(<ExperimentProgress />);
+        await waitFor(() => expect(studentCount(view)).toBe('5'));
+        // Four completed steps out of 35 possible: 11.428…%, not
+        // the 12% obtained by averaging rounded 0/0/0/29/29 percentages.
+        expect(view.container.querySelectorAll('.ant-statistic-content-value')[4]?.textContent).toBe('11');
+    });
+
     it('logs: divides duration by experiment count, not student count', async () => {
         apiGet.mockResolvedValue(rows('日志', 3).map((row, i) => ({
             ...row, experiments: i === 0 ? [60, 180].map((duration, index) => ({

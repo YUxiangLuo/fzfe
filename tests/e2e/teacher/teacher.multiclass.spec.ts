@@ -116,6 +116,7 @@ interface ExperimentProgressRow {
   full_name: string;
   experiment_id: number | null;
   status: "Completed" | "In Progress" | "Not Started" | null;
+  highest_completed_step: number | null;
   steps: ExperimentStepSummary[];
 }
 
@@ -231,10 +232,7 @@ function computeProgressStats(rows: ExperimentProgressRow[]) {
   const notStarted = total - completed - inProgress;
   const averageCompletion = total
     ? Math.round(
-        rows.reduce((sum, row) => {
-          const completedSteps = (row.steps ?? []).filter((step) => step.completed_at).length;
-          return sum + Math.round((completedSteps / 7) * 100);
-        }, 0) / total,
+        100 * rows.reduce((sum, row) => sum + (row.highest_completed_step ?? 0), 0) / (7 * total),
       )
     : 0;
 

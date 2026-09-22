@@ -164,9 +164,9 @@ const ExperimentProgress: React.FC = () => {
         // experiment_step_events are only used below to show available timestamps.
         let averageCompletion = 0;
         if (total > 0) {
-            const completionPercents = progressData.map(p => getCompletionMeta(p).completionPercent);
+            const completedSteps = progressData.reduce((sum, p) => sum + clampCompletedStepCount(p.highest_completed_step), 0);
             averageCompletion = Math.round(
-                completionPercents.reduce((acc, val) => acc + val, 0) / completionPercents.length
+                (completedSteps / (total * TOTAL_STEPS)) * 100
             );
         }
 
