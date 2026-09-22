@@ -675,6 +675,47 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     }
   });
 
+  test("@statistics-audit 61人大班四页分页后切回小班，统计和报告序号正确", async ({ page }) => {
+    const names = Array.from({ length: 56 }, (_, i) => `pagination-audit-${i.toString().padStart(2, "0")}`);
+    const placeholders = names.map(() => "?").join(",");
+    runE2EDatabaseStatements([{
+      sql: `INSERT INTO users (username, password_hash, full_name, email, role) VALUES ${names.map(() => "(?, 'disabled-test-account', ?, ?, 'Student')").join(",")}`,
+      params: names.flatMap(name => [name, name, `${name}@example.invalid`]),
+    }]);
+    try {
+      runE2EDatabaseStatements([{
+        sql: `INSERT INTO enrollments (student_id, class_id) SELECT user_id, 8611 FROM users WHERE username IN (${placeholders})`,
+        params: names,
+      }]);
+      await loginAsTeacher(page);
+      for (const item of [
+        { path: "experiment-reports", stat: "学生总数", initial: 10, size: 20 },
+        { path: "experiment-progress", stat: "学生总数", initial: 10, size: 20 },
+        { path: "experiment-logs", stat: "总学生数", initial: 10, size: 20 },
+        { path: "assessment-grades", stat: "总人数", initial: 15, size: 30 },
+      ]) {
+        await page.goto(`/teacher.html#/${item.path}`);
+        await chooseClass(page, CLASS_NAMES.highPerforming);
+        await expectStatisticNumber(page, item.stat, 61);
+        const rows = page.locator(".ant-table-tbody > tr.ant-table-row");
+        await expect(rows).toHaveCount(item.initial);
+        await page.locator(".ant-pagination-options .ant-select").click();
+        await page.locator(".ant-select-item-option-content").getByText(`${item.size} 条/页`, { exact: true }).click();
+        await expect(rows).toHaveCount(item.size);
+        await page.locator(".ant-pagination-next").click();
+        await expect(rows).toHaveCount(item.size);
+        await expectStatisticNumber(page, item.stat, 61);
+        if (item.path === "experiment-reports") await expect(rows.first().locator("td").first()).toHaveText("21");
+        await chooseClass(page, CLASS_NAMES.mixedState);
+        await expectStatisticNumber(page, item.stat, 6);
+        await expect(rows).toHaveCount(6);
+        await expect(rows.filter({ hasText: "pagination-audit" })).toHaveCount(0);
+      }
+    } finally {
+      runE2EDatabaseStatements([{ sql: `DELETE FROM users WHERE username IN (${placeholders})`, params: names }]);
+    }
+  });
+
   test("@statistics-audit 四页切入无班级学期再返回不残留旧统计", async ({ page }) => {
     const [inserted] = runE2EDatabaseStatements<[{ insertId: number }]>([{
       sql: "INSERT INTO academic_terms (academic_year, semester, is_active) VALUES ('2098-2099', 1, 0)",

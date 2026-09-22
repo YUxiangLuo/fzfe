@@ -906,7 +906,7 @@ const GradesOverview: React.FC = () => {
                             columns={columns}
                             rowKey="student_id"
                             pagination={{
-                                pageSize: 15,
+                                defaultPageSize: 15,
                                 showTotal: (total) => `共 ${total} 名学生`,
                                 showSizeChanger: true,
                                 pageSizeOptions: ['15', '30', '50']

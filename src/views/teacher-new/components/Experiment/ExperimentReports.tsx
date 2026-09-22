@@ -87,7 +87,7 @@ const ExperimentReports: React.FC = () => {
 
     // Pagination state
     const [currentPage, setCurrentPage] = useState(1);
-    const pageSize = 10;
+    const [pageSize, setPageSize] = useState(10);
 
     // Review modal state
     const [reviewModalOpen, setReviewModalOpen] = useState(false);
@@ -203,7 +203,7 @@ const ExperimentReports: React.FC = () => {
         if (currentPage > maxPage) {
             setCurrentPage(maxPage);
         }
-    }, [filteredReports.length, currentPage]);
+    }, [filteredReports.length, currentPage, pageSize]);
 
     // Get report status
     const getReportStatus = (report: ExperimentReport): string => {
@@ -625,7 +625,12 @@ const ExperimentReports: React.FC = () => {
                     columns={columns}
                     rowKey={(record) => `${record.user_id}-${record.report_id || 'no-report'}`}
                     loading={isLoadingReports}
-                    pagination={{ current: currentPage, pageSize, onChange: (page) => setCurrentPage(page), showTotal: (total) => `共 ${total} 份报告` }}
+                    pagination={{
+                        current: currentPage,
+                        pageSize,
+                        onChange: (page, size) => { setCurrentPage(page); setPageSize(size); },
+                        showTotal: (total) => `共 ${total} 份报告`,
+                    }}
                     locale={{ emptyText: selectedClassId ? '暂无数据' : '请先选择班级' }}
                 />
             </Card>

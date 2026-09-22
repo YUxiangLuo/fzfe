@@ -105,6 +105,28 @@ describe('class-scoped statistics and rows', () => {
     for (const [name, Component] of [
         ['reports', ExperimentReports], ['progress', ExperimentProgress], ['logs', ExperimentLogs],
     ] as const) {
+        it(`${name}: changes page size without changing class statistics and resets for a smaller class`, async () => {
+            apiGet.mockResolvedValueOnce(rows('甲', 61)).mockResolvedValueOnce(rows('乙', 2));
+            const view = render(<Component />);
+            const visibleRows = () => view.container.querySelectorAll('.ant-table-tbody > tr.ant-table-row');
+            await waitFor(() => expect(studentCount(view)).toBe('61'));
+            expect(visibleRows().length).toBe(10);
+            await act(async () => {
+                fireEvent.mouseDown(view.container.querySelector('.ant-pagination-options [role="combobox"]')!);
+            });
+            const option = await view.findByText('20 / page', { selector: '.ant-select-item-option-content' });
+            await act(async () => { fireEvent.click(option); });
+            await waitFor(() => expect(visibleRows().length).toBe(20));
+            await act(async () => { fireEvent.click(view.container.querySelector('.ant-pagination-next')!); });
+            expect(visibleRows()[0]?.textContent).toContain('甲学生20');
+            if (name === 'reports') expect(visibleRows()[0]?.querySelector('td')?.textContent).toBe('21');
+            expect(studentCount(view)).toBe('61');
+            await chooseClass(view, '乙班');
+            await waitFor(() => expect(studentCount(view)).toBe('2'));
+            expect(visibleRows().length).toBe(2);
+            expect(visibleRows()[0]?.textContent).toContain('乙学生0');
+        });
+
         it(`${name}: hides old statistics and rows during A → B → A and ignores late B`, async () => {
             const b = deferred();
             const secondA = deferred();

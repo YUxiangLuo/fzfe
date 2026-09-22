@@ -36,6 +36,28 @@ const { default: GradesOverview } = await import('./GradesOverview');
 describe('class summary partial failures', () => {
     beforeEach(() => { summaries.mockReset(); apiGet.mockReset(); });
     afterEach(cleanup);
+    it('shows 30 rows after changing page size and keeps full-class totals on page two', async () => {
+        summaries.mockResolvedValue([{ ...ready(1), total_students: 61 }]);
+        apiGet.mockResolvedValue(Array.from({ length: 61 }, (_, i) => ({
+            student_id: i + 1, username: `student${i}`, full_name: `学生${i}`,
+            report_status: null, final_score: null,
+        })));
+        const view = render(<GradesOverview />);
+        const card = await view.findByRole('button', { name: '查看班级1成绩详情' });
+        await act(async () => { fireEvent.click(card); });
+        const visibleRows = () => view.container.querySelectorAll('.ant-table-tbody > tr.ant-table-row');
+        await waitFor(() => expect(visibleRows().length).toBe(15));
+        await act(async () => {
+            fireEvent.mouseDown(view.container.querySelector('.ant-pagination-options [role="combobox"]')!);
+        });
+        const option = await view.findByText('30 / page', { selector: '.ant-select-item-option-content' });
+        await act(async () => { fireEvent.click(option); });
+        await waitFor(() => expect(visibleRows().length).toBe(30));
+        await act(async () => { fireEvent.click(view.container.querySelector('.ant-pagination-next')!); });
+        expect(visibleRows()[0]?.textContent).toContain('学生30');
+        expect(view.container.querySelector('.ant-statistic-content-value')?.textContent).toBe('61');
+    });
+
     it('preserves average precision for chart geometry and two-decimal tooltips', async () => {
         summaries.mockResolvedValue([
             { ...ready(1), average_score: 83.18 },

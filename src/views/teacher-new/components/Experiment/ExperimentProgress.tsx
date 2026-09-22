@@ -516,7 +516,7 @@ const ExperimentProgress: React.FC = () => {
                         expandedRowRender,
                         rowExpandable: () => true,
                     }}
-                    pagination={{ pageSize: 10, showTotal: (total) => `共 ${total} 名学生` }}
+                    pagination={{ defaultPageSize: 10, showTotal: (total) => `共 ${total} 名学生` }}
                     locale={{ emptyText: selectedClassId ? '暂无数据' : '请先选择班级' }}
                 />
             </Card>
