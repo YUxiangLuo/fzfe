@@ -23,6 +23,7 @@ import {
   openGradeOverviewClassDetail,
   openGradeOverviewPage,
   openReportReviewModal,
+  putAuthedJson,
   selectTopFilterOption,
   type GradeSummaryRow,
 } from "../helpers";
@@ -618,6 +619,70 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
       await hoverLocatorCenter(page, chart.locator(".recharts-bar-rectangle").first());
       await expect(chart.locator(".recharts-tooltip-wrapper")).toContainText("88.26 分", { timeout: 500 });
     }).toPass({ timeout: 10_000 });
+  });
+
+  test("@statistics-audit 保存不同班级权重后重新计算，搜索排序不改变全班统计", async ({ page }) => {
+    await loginAsTeacher(page);
+    const policyPath = "/api/v1/classes/8611/grading-policy";
+    const original = await getAuthedJson<Record<string, number>>(page, BACKEND_ORIGIN, policyPath);
+    const otherBefore = await getClassGradeRows(page, 8612);
+    const otherSummary = (await getTeacherGradeSummaries(page)).find(row => row.class_id === 8612);
+    await openGradeOverviewPage(page);
+    await chooseClass(page, CLASS_NAMES.highPerforming);
+    await expectStatisticNumber(page, "平均分", 88.3);
+    try {
+      // Use SPA navigation, not a reload, to detect stale data after returning.
+      await page.evaluate(() => { location.hash = "/assessment-weights"; });
+      await expect(page.getByRole("heading", { name: "成绩权重设置", exact: true })).toBeVisible();
+      await chooseClass(page, CLASS_NAMES.highPerforming);
+      for (const [label, value] of [["实验流程", "20"], ["知识点测试", "50"], ["模型选择", "20"], ["实验报告", "10"]] as const) {
+        const input = page.getByRole("spinbutton", { name: `${label}权重百分比`, exact: true });
+        await expect(input).toBeEnabled();
+        await input.fill(value);
+        await input.blur();
+      }
+      await page.getByRole("button", { name: "保存设置" }).click();
+      await expectSuccessMessage(page, "权重保存成功");
+      const saved = await getAuthedJson<Record<string, number>>(page, BACKEND_ORIGIN, policyPath);
+      expect(saved).toMatchObject({ exp_flow_weight: 20, knowledge_test_weight: 50, model_quality_weight: 20, report_quality_weight: 10 });
+      // Independently derived from fixture components: flow 96.15/92.15/88.15/79.15,
+      // knowledge 93/89/85/76, model 96/92/88/79, report 96/92/88/80.
+      expect((await getClassGradeRows(page, 8611)).map(row => row.final_score))
+        .toEqual([94.53, 90.53, 86.53, null, 77.63]);
+      const summaries = await getTeacherGradeSummaries(page);
+      expect(summaries.find(row => row.class_id === 8611)?.average_score).toBeCloseTo(87.305, 8);
+      expect(summaries.find(row => row.class_id === 8612)).toEqual(otherSummary);
+      expect(await getClassGradeRows(page, 8612)).toEqual(otherBefore);
+
+      await page.evaluate(() => { location.hash = "/assessment-grades"; });
+      await page.getByRole("button", { name: `查看${CLASS_NAMES.highPerforming}成绩详情` }).click();
+      await expectStatisticNumber(page, "平均分", 87.3);
+      const rows = page.locator(".ant-table-tbody > tr.ant-table-row");
+      const search = page.getByPlaceholder("搜索学号或姓名");
+      await search.fill("20247006");
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first().getByText("77.6", { exact: true })).toBeVisible();
+      await expectStatisticNumber(page, "总人数", 5);
+      await expectStatisticNumber(page, "平均分", 87.3);
+      await search.fill("");
+      const scoreHeader = page.getByRole("columnheader", { name: /最终成绩/ });
+      await scoreHeader.click();
+      await expect(rows.first()).toContainText("20247006");
+      await expect(rows.last()).toContainText("20247005");
+      await scoreHeader.click();
+      await expect(rows.first()).toContainText("20247002");
+      await expect(rows.last()).toContainText("20247005");
+      await expectStatisticNumber(page, "平均分", 87.3);
+      await chooseClass(page, CLASS_NAMES.mixedState);
+      await expectStatisticNumber(page, "总人数", 6);
+      await chooseClass(page, CLASS_NAMES.highPerforming);
+      await expectStatisticNumber(page, "平均分", 87.3);
+      await expect(rows.first().getByText("94.5", { exact: true })).toBeVisible();
+    } finally {
+      const current = await getAuthedJson<Record<string, number>>(page, BACKEND_ORIGIN, policyPath);
+      const response = await putAuthedJson(page, BACKEND_ORIGIN, policyPath, { ...original, expected_weights: current });
+      expect(response.ok()).toBeTruthy();
+    }
   });
 
   test("@statistics-audit 真实接口延迟时四页 A→B→C→A 不混入旧班数据", async ({ page }) => {
