@@ -824,6 +824,62 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     }
   });
 
+  test("@statistics-audit 旧班导出延迟成功或失败不覆盖新班CSV", async ({ page }) => {
+    await loginAsTeacher(page);
+    for (const item of [
+      { path: "experiment-reports", endpoint: "report-export.csv", button: "导出 CSV" },
+      { path: "assessment-grades", endpoint: "grade-export.csv", button: "导出成绩" },
+    ]) {
+      for (const lateFailure of [false, true]) {
+        await page.goto(`/teacher.html#/${item.path}`);
+        await chooseClass(page, CLASS_NAMES.highPerforming);
+        await expect(page.locator(".ant-statistic-content-value").first()).toHaveText("5");
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        let fetched = false;
+        let delivered = false;
+        const pattern = `**/api/v1/classes/8611/${item.endpoint}`;
+        const handler = async (route: Route) => {
+          const response = await route.fetch();
+          expect(response.ok()).toBeTruthy();
+          fetched = true;
+          await gate;
+          if (lateFailure) {
+            await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "旧班导出延迟失败" }) });
+          } else {
+            await route.fulfill({ response });
+          }
+          delivered = true;
+        };
+        await page.route(pattern, handler);
+        try {
+          await page.getByRole("button", { name: item.button }).click();
+          await expect.poll(() => fetched).toBe(true);
+          await chooseClass(page, CLASS_NAMES.mixedState);
+          await expect(page.locator(".ant-statistic-content-value").first()).toHaveText("6");
+          await expect(page.locator('a[download$=".csv"]')).toHaveCount(0);
+          await page.getByRole("button", { name: item.button }).click();
+          const download = page.locator('a[download$=".csv"]').first();
+          await expect(download).toBeVisible();
+          const currentUrl = await download.getAttribute("href");
+          release();
+          await expect.poll(() => delivered).toBe(true);
+          await expect(download).toHaveAttribute("href", currentUrl!);
+          const csv = parseCsv((await readBlobBytes(page, download)).toString("utf8"));
+          const usernameColumn = csv[0]!.indexOf("学号");
+          expect(usernameColumn).toBeGreaterThanOrEqual(0);
+          expect(csv.slice(1).map(row => row[usernameColumn]).sort()).toEqual([
+            "20247007", "20247008", "20247009", "20247010", "20247011", "20247017",
+          ]);
+          await expect(page.getByText("旧班导出延迟失败", { exact: true })).toHaveCount(0);
+        } finally {
+          release();
+          await page.unroute(pattern, handler);
+        }
+      }
+    }
+  });
+
   test("@statistics-audit 四页切入无班级学期再返回不残留旧统计", async ({ page }) => {
     const [inserted] = runE2EDatabaseStatements<[{ insertId: number }]>([{
       sql: "INSERT INTO academic_terms (academic_year, semester, is_active) VALUES ('2098-2099', 1, 0)",
