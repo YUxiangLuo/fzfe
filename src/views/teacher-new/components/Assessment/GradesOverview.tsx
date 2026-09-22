@@ -211,7 +211,7 @@ const GradesOverview: React.FC = () => {
     // Filter by search (only for single class view)
     const filteredGrades = useMemo(() => {
         if (!searchTerm.trim()) return grades;
-        const query = searchTerm.toLowerCase();
+        const query = searchTerm.trim().toLowerCase();
         return grades.filter(g =>
             g.username.toLowerCase().includes(query) ||
             g.full_name.toLowerCase().includes(query)

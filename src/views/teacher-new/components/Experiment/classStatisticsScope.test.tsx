@@ -69,9 +69,10 @@ describe('class-scoped statistics and rows', () => {
         await act(async () => {
             const input = view.getByPlaceholderText('学号或姓名');
             fireEvent.focusIn(input);
-            fireEvent.input(input, { target: { value: '报告0' } });
+            fireEvent.input(input, { target: { value: ' 报告0 ' } });
             fireEvent.keyUp(input, { key: '0' });
         });
+        expect(view.queryByText('报告学生0') !== null).toBeTrue();
         expect(view.queryByText('报告学生1') === null).toBeTrue();
         // Search filters rows, not the whole-class statistics.
         expect(studentCount(view)).toBe('4');

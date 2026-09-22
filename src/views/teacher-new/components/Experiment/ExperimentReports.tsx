@@ -178,7 +178,7 @@ const ExperimentReports: React.FC = () => {
     // Filter reports
     const filteredReports = useMemo(() => {
         if (!searchTerm.trim()) return reports;
-        const query = searchTerm.toLowerCase();
+        const query = searchTerm.trim().toLowerCase();
         return reports.filter(r =>
             r.username.toLowerCase().includes(query) ||
             r.full_name.toLowerCase().includes(query)

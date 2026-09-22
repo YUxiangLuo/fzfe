@@ -56,6 +56,15 @@ describe('class summary partial failures', () => {
         await act(async () => { fireEvent.click(view.container.querySelector('.ant-pagination-next')!); });
         expect(visibleRows()[0]?.textContent).toContain('学生30');
         expect(view.container.querySelector('.ant-statistic-content-value')?.textContent).toBe('61');
+        await act(async () => {
+            const input = view.getByPlaceholderText('搜索学号或姓名');
+            fireEvent.focusIn(input);
+            fireEvent.input(input, { target: { value: ' STUDENT30 ' } });
+            fireEvent.keyUp(input, { key: ' ' });
+        });
+        expect(visibleRows().length).toBe(1);
+        expect(visibleRows()[0]?.textContent).toContain('学生30');
+        expect(view.container.querySelector('.ant-statistic-content-value')?.textContent).toBe('61');
     });
 
     it('preserves average precision for chart geometry and two-decimal tooltips', async () => {

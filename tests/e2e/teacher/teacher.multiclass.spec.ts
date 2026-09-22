@@ -781,6 +781,49 @@ test.describe.serial("@teacher 多班级表格统计与学生联动", () => {
     }
   });
 
+  test("@statistics-audit 带空格搜索与切班保持统计和整班CSV范围一致", async ({ page }) => {
+    await loginAsTeacher(page);
+    for (const item of [
+      { path: "experiment-reports", placeholder: "学号或姓名", exportLabel: "导出 CSV" },
+      { path: "experiment-progress", placeholder: "学号或姓名", exportLabel: null },
+      { path: "experiment-logs", placeholder: "学号或姓名", exportLabel: null },
+      { path: "assessment-grades", placeholder: "搜索学号或姓名", exportLabel: "导出成绩" },
+    ]) {
+      await page.goto(`/teacher.html#/${item.path}`);
+      await chooseClass(page, CLASS_NAMES.highPerforming);
+      const rows = page.locator(".ant-table-tbody > tr.ant-table-row");
+      const total = page.locator(".ant-statistic-content-value").first();
+      await expect(total).toHaveText("5");
+      const search = page.getByPlaceholder(item.placeholder);
+      await search.fill(" 20247002 ");
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first()).toContainText("20247002");
+      await expect(total).toHaveText("5");
+      if (item.exportLabel) {
+        await page.getByRole("button", { name: item.exportLabel }).click();
+        const download = page.locator('a[download$=".csv"]').first();
+        await expect(download).toBeVisible();
+        const csv = parseCsv((await readBlobBytes(page, download)).toString("utf8"));
+        const usernameColumn = csv[0]!.indexOf("学号");
+        expect(usernameColumn).toBeGreaterThanOrEqual(0);
+        expect(csv.slice(1).map(row => row[usernameColumn]).sort()).toEqual([
+          "20247002", "20247003", "20247004", "20247005", "20247006",
+        ]);
+      }
+      await chooseClass(page, CLASS_NAMES.mixedState);
+      await expect(total).toHaveText("6");
+      // The visible search is deliberately retained across class changes.
+      await expect(search).toHaveValue(" 20247002 ");
+      await expect(rows).toHaveCount(0);
+      await expect(page.locator('a[download$=".csv"]')).toHaveCount(0);
+      await search.fill("  ");
+      await expect(rows).toHaveCount(6);
+      await chooseClass(page, CLASS_NAMES.highPerforming);
+      await expect(total).toHaveText("5");
+      await expect(rows).toHaveCount(5);
+    }
+  });
+
   test("@statistics-audit 四页切入无班级学期再返回不残留旧统计", async ({ page }) => {
     const [inserted] = runE2EDatabaseStatements<[{ insertId: number }]>([{
       sql: "INSERT INTO academic_terms (academic_year, semester, is_active) VALUES ('2098-2099', 1, 0)",
