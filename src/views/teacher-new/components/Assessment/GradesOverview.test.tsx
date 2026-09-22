@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { resolve } from 'node:path';
-import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import type { components } from '../../../../generated/api-schema';
 
@@ -14,6 +14,8 @@ const unavailable = (id: number, policyMissing = false): Summary => ({ ...identi
     graded_count: null, submitted_count: null, rejected_count: null, not_submitted_count: null, average_score: null });
 const classes = [1, 2, 3].map(id => ({ ...identity(id), class_code: String(id), teacher_id: 7 }));
 const summaries = mock(async (): Promise<Summary[]> => []);
+const apiGet = mock(async (): Promise<unknown[]> => []);
+mock.module(resolve(import.meta.dir, '../../../../utils/apiClient.ts'), () => ({ apiClient: { get: apiGet } }));
 mock.module(resolve(import.meta.dir, '../../utils/portalApi.ts'), () => ({ listManagedClassGradeSummaries: summaries }));
 mock.module(resolve(import.meta.dir, '../../utils/useTermManagedClasses.ts'), () => ({
     formatAcademicTermLabel: (term: { term_label: string }) => term.term_label,
@@ -32,7 +34,7 @@ mock.module(resolve(import.meta.dir, './ClassAverageScoreChart.tsx'), () => ({
 const { default: GradesOverview } = await import('./GradesOverview');
 
 describe('class summary partial failures', () => {
-    beforeEach(() => summaries.mockReset());
+    beforeEach(() => { summaries.mockReset(); apiGet.mockReset(); });
     afterEach(cleanup);
     it('keeps successful summaries, excludes failures from charts, and retries', async () => {
         summaries.mockResolvedValueOnce([ready(1), unavailable(2), unavailable(3, true)])
@@ -70,5 +72,37 @@ describe('class summary partial failures', () => {
         const view = render(<GradesOverview />);
         await waitFor(() => expect(view.getByTestId('completion-chart').textContent).toContain('班级1'));
         expect(view.queryByRole('alert')).toBeNull();
+    });
+
+    it('does not present a failed single-class request as an empty class', async () => {
+        summaries.mockResolvedValue([ready(1)]);
+        apiGet.mockRejectedValue(new Error('单班成绩读取失败'));
+        const view = render(<GradesOverview />);
+        const card = await view.findByRole('button', { name: '查看班级1成绩详情' });
+        await act(async () => { fireEvent.click(card); });
+        await view.findByText('单班成绩读取失败');
+        expect(view.queryByText('总人数')).toBeNull();
+        expect(view.queryByText('暂无成绩图表')).toBeNull();
+    });
+
+    it('keeps the newest all-class chart data when a previous single-class request fails late', async () => {
+        let rejectOld!: (error: Error) => void;
+        apiGet.mockReturnValue(new Promise((_, reject) => { rejectOld = reject; }));
+        summaries.mockResolvedValueOnce([ready(1)])
+            .mockResolvedValueOnce([{ ...ready(2), average_score: 42, graded_count: 2 }]);
+        const view = render(<GradesOverview />);
+        const card = await view.findByRole('button', { name: '查看班级1成绩详情' });
+        await act(async () => { fireEvent.click(card); });
+        expect(view.queryByTestId('average-chart')).toBeNull();
+        await act(async () => { fireEvent.mouseDown(view.getByRole('combobox', { name: '选择班级' })); });
+        const all = await view.findByText('全部班级', { selector: '.ant-select-item-option-content' });
+        await act(async () => { fireEvent.click(all); });
+        await waitFor(() => expect(view.getByTestId('average-chart').textContent).toContain('班级2'));
+        await act(async () => { rejectOld(new Error('旧班级失败')); });
+        expect(JSON.parse(view.getByTestId('average-chart').textContent!)).toEqual([{ name: '班级2', avg: 42 }]);
+        expect(JSON.parse(view.getByTestId('completion-chart').textContent!)).toEqual([
+            { name: '班级2', graded: 2, submitted: 2, rejected: 0, notSubmitted: 1 },
+        ]);
+        expect(view.queryByText('旧班级失败')).toBeNull();
     });
 });

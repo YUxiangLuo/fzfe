@@ -833,7 +833,7 @@ const GradesOverview: React.FC = () => {
                         <div style={{ padding: 50 }} />
                     </Spin>
                 </div>
-            ) : selectedClassId === ALL_CLASSES ? (
+            ) : error ? null : selectedClassId === ALL_CLASSES ? (
                 renderAllClassesView()
             ) : (
                 <>

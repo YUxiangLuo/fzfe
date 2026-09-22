@@ -73,12 +73,17 @@ const ExperimentReports: React.FC = () => {
         isLoadingTerms,
         error: classLoadError,
     } = useTermManagedClasses();
-    const [reports, setReports] = useState<ExperimentReport[]>([]);
+    const [reportRows, setReports] = useState<ExperimentReport[]>([]);
+    const [loadedScope, setLoadedScope] = useState('');
     const [selectedClassId, setSelectedClassId] = useState<string>('');
     const [searchTerm, setSearchTerm] = useState('');
     const [isLoadingReports, setIsLoadingReports] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [reportsRefreshVersion, setReportsRefreshVersion] = useState(0);
+    const scope = `${selectedTermId}:${selectedClassId}`;
+    const hasSelectedClass = classes.some(c => c.term_id === selectedTermId && String(c.class_id) === selectedClassId);
+    const hasCurrentData = hasSelectedClass && loadedScope === scope && !isLoadingReports && !isLoadingClasses && !error;
+    const reports = useMemo(() => hasCurrentData ? reportRows : [], [hasCurrentData, reportRows]);
 
     // Pagination state
     const [currentPage, setCurrentPage] = useState(1);
@@ -135,8 +140,11 @@ const ExperimentReports: React.FC = () => {
 
     // Fetch reports
     useEffect(() => {
-        if (!selectedClassId) {
+        if (!hasSelectedClass) {
             setReports([]);
+            setLoadedScope('');
+            setIsLoadingReports(false);
+            setError(null);
             return;
         }
 
@@ -149,6 +157,7 @@ const ExperimentReports: React.FC = () => {
                 const data = await apiClient.get<ExperimentReport[]>(`/classes/${selectedClassId}/reports`, { signal: controller.signal });
                 if (controller.signal.aborted) return;
                 setReports(data || []);
+                setLoadedScope(scope);
             } catch (err: unknown) {
                 if (isAbortError(err)) return;
                 if (!controller.signal.aborted) {
@@ -164,7 +173,7 @@ const ExperimentReports: React.FC = () => {
 
         fetchReports();
         return () => { controller.abort(); };
-    }, [selectedClassId, reportsRefreshVersion]);
+    }, [selectedClassId, scope, hasSelectedClass, reportsRefreshVersion]);
 
     // Filter reports
     const filteredReports = useMemo(() => {
@@ -477,7 +486,7 @@ const ExperimentReports: React.FC = () => {
                     <Card>
                         <Statistic
                             title="学生总数"
-                            value={stats.total}
+                            value={hasCurrentData ? stats.total : '—'}
                             prefix={<FileTextOutlined />}
                             suffix={<Text type="secondary" style={{ fontSize: 12 }}>当前班级</Text>}
                         />
@@ -487,7 +496,7 @@ const ExperimentReports: React.FC = () => {
                     <Card>
                         <Statistic
                             title="当前有效提交"
-                            value={stats.submitted}
+                            value={hasCurrentData ? stats.submitted : '—'}
                             valueStyle={{ color: '#237804' }}
                             prefix={<CheckCircleOutlined />}
                             suffix={
@@ -504,7 +513,7 @@ const ExperimentReports: React.FC = () => {
                     <Card>
                         <Statistic
                             title="待评分"
-                            value={stats.pendingReview}
+                            value={hasCurrentData ? stats.pendingReview : '—'}
                             valueStyle={{ color: '#0958d9' }}
                             prefix={<SyncOutlined />}
                             suffix={<Text type="secondary" style={{ fontSize: 12 }}>待评阅</Text>}
@@ -515,7 +524,7 @@ const ExperimentReports: React.FC = () => {
                     <Card>
                         <Statistic
                             title="报告平均得分"
-                            value={stats.averageGrade}
+                            value={hasCurrentData ? stats.averageGrade : '—'}
                             valueStyle={{ color: '#531dab' }}
                             prefix={<FileTextOutlined />}
                             suffix={<Text type="secondary" style={{ fontSize: 12 }}>分</Text>}

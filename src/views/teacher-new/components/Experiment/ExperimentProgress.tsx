@@ -76,12 +76,17 @@ const ExperimentProgress: React.FC = () => {
         isLoadingTerms,
         error: classLoadError,
     } = useTermManagedClasses();
-    const [progressData, setProgressData] = useState<ProgressType[]>([]);
+    const [progressRows, setProgressData] = useState<ProgressType[]>([]);
+    const [loadedScope, setLoadedScope] = useState('');
     const [selectedClassId, setSelectedClassId] = useState<string>('');
     const [searchTerm, setSearchTerm] = useState('');
     const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
     const [isLoadingProgress, setIsLoadingProgress] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const scope = `${selectedTermId}:${selectedClassId}`;
+    const hasSelectedClass = classes.some(c => c.term_id === selectedTermId && String(c.class_id) === selectedClassId);
+    const hasCurrentData = hasSelectedClass && loadedScope === scope && !isLoadingProgress && !isLoadingClasses && !error;
+    const progressData = useMemo(() => hasCurrentData ? progressRows : [], [hasCurrentData, progressRows]);
 
     // Debounced search
     useEffect(() => {
@@ -102,8 +107,11 @@ const ExperimentProgress: React.FC = () => {
 
     // Fetch progress data
     useEffect(() => {
-        if (!selectedClassId) {
+        if (!hasSelectedClass) {
             setProgressData([]);
+            setLoadedScope('');
+            setIsLoadingProgress(false);
+            setError(null);
             return;
         }
 
@@ -116,6 +124,7 @@ const ExperimentProgress: React.FC = () => {
                 const data = await apiClient.get<ProgressType[]>(`/classes/${selectedClassId}/experiment-events`, { signal: controller.signal });
                 if (controller.signal.aborted) return;
                 setProgressData(data || []);
+                setLoadedScope(scope);
             } catch (err: unknown) {
                 if (isAbortError(err)) return;
                 if (!controller.signal.aborted) {
@@ -131,7 +140,7 @@ const ExperimentProgress: React.FC = () => {
 
         fetchProgress();
         return () => { controller.abort(); };
-    }, [selectedClassId]);
+    }, [selectedClassId, scope, hasSelectedClass]);
 
     // Filter students by search (using debounced value)
     const filteredProgress = useMemo(() => {
@@ -407,7 +416,7 @@ const ExperimentProgress: React.FC = () => {
                     <Card>
                         <Statistic
                             title="学生总数"
-                            value={stats.total}
+                            value={hasCurrentData ? stats.total : '—'}
                             prefix={<TeamOutlined />}
                             suffix={<Text type="secondary" style={{ fontSize: 12 }}>当前班级</Text>}
                         />
@@ -417,7 +426,7 @@ const ExperimentProgress: React.FC = () => {
                     <Card>
                         <Statistic
                             title="已完成7个实验步骤"
-                            value={stats.completed}
+                            value={hasCurrentData ? stats.completed : '—'}
                             styles={{ content: { color: '#237804' } }}
                             prefix={<CheckCircleOutlined />}
                         />
@@ -427,7 +436,7 @@ const ExperimentProgress: React.FC = () => {
                     <Card>
                         <Statistic
                             title="进行中"
-                            value={stats.inProgress}
+                            value={hasCurrentData ? stats.inProgress : '—'}
                             styles={{ content: { color: '#0958d9' } }}
                             prefix={<SyncOutlined />}
                             suffix={<Text type="secondary" style={{ fontSize: 12 }}>实验流程</Text>}
@@ -438,7 +447,7 @@ const ExperimentProgress: React.FC = () => {
                     <Card>
                         <Statistic
                             title="未开始"
-                            value={stats.notStarted}
+                            value={hasCurrentData ? stats.notStarted : '—'}
                             styles={{ content: { color: '#595959' } }}
                             prefix={<ClockCircleOutlined />}
                         />
@@ -448,9 +457,9 @@ const ExperimentProgress: React.FC = () => {
                     <Card>
                         <Statistic
                             title="平均完成度"
-                            value={stats.averageCompletion}
+                            value={hasCurrentData ? stats.averageCompletion : '—'}
                             styles={{ content: { color: '#531dab' } }}
-                            suffix="%"
+                            suffix={hasCurrentData ? '%' : undefined}
                         />
                     </Card>
                 </Col>

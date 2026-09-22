@@ -67,12 +67,17 @@ const ExperimentLogs: React.FC = () => {
         isLoadingTerms,
         error: classLoadError,
     } = useTermManagedClasses();
-    const [logs, setLogs] = useState<StudentExperimentLog[]>([]);
+    const [logRows, setLogs] = useState<StudentExperimentLog[]>([]);
+    const [loadedScope, setLoadedScope] = useState('');
     const [selectedClassId, setSelectedClassId] = useState<string>('');
     const [searchTerm, setSearchTerm] = useState('');
     const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
     const [isLoadingLogs, setIsLoadingLogs] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const scope = `${selectedTermId}:${selectedClassId}`;
+    const hasSelectedClass = classes.some(c => c.term_id === selectedTermId && String(c.class_id) === selectedClassId);
+    const hasCurrentData = hasSelectedClass && loadedScope === scope && !isLoadingLogs && !isLoadingClasses && !error;
+    const logs = useMemo(() => hasCurrentData ? logRows : [], [hasCurrentData, logRows]);
 
     // Debounced search
     useEffect(() => {
@@ -93,8 +98,11 @@ const ExperimentLogs: React.FC = () => {
 
     // Fetch logs
     useEffect(() => {
-        if (!selectedClassId) {
+        if (!hasSelectedClass) {
             setLogs([]);
+            setLoadedScope('');
+            setIsLoadingLogs(false);
+            setError(null);
             return;
         }
 
@@ -107,6 +115,7 @@ const ExperimentLogs: React.FC = () => {
                 const data = await apiClient.get<StudentExperimentLog[]>(`/classes/${selectedClassId}/experiment-runs`, { signal: controller.signal });
                 if (controller.signal.aborted) return;
                 setLogs(data || []);
+                setLoadedScope(scope);
             } catch (err: unknown) {
                 if (isAbortError(err)) return;
                 if (!controller.signal.aborted) {
@@ -122,7 +131,7 @@ const ExperimentLogs: React.FC = () => {
 
         fetchLogs();
         return () => { controller.abort(); };
-    }, [selectedClassId]);
+    }, [selectedClassId, scope, hasSelectedClass]);
 
     // Transform logs to summary format
     const summaries = useMemo((): StudentExperimentSummary[] => {
@@ -330,7 +339,7 @@ const ExperimentLogs: React.FC = () => {
                     <Card>
                         <Statistic
                             title="总学生数"
-                            value={totalStudents}
+                            value={hasCurrentData ? totalStudents : '—'}
                             prefix={<TeamOutlined />}
                             suffix={<Text type="secondary" style={{ fontSize: 12 }}>当前班级</Text>}
                         />
@@ -340,7 +349,7 @@ const ExperimentLogs: React.FC = () => {
                     <Card>
                         <Statistic
                             title="总实验次数"
-                            value={totalExperiments}
+                            value={hasCurrentData ? totalExperiments : '—'}
                             styles={{ content: { color: '#237804' } }}
                             prefix={<ExperimentOutlined />}
                         />
@@ -350,7 +359,7 @@ const ExperimentLogs: React.FC = () => {
                     <Card>
                         <Statistic
                             title="总时长"
-                            value={formatDuration(totalDurationSeconds)}
+                            value={hasCurrentData ? formatDuration(totalDurationSeconds) : '—'}
                             styles={{ content: { color: '#0958d9' } }}
                             prefix={<ClockCircleOutlined />}
                         />
@@ -360,7 +369,7 @@ const ExperimentLogs: React.FC = () => {
                     <Card>
                         <Statistic
                             title="平均每次实验时长"
-                            value={formatDuration(averageDurationPerExperiment)}
+                            value={hasCurrentData ? formatDuration(averageDurationPerExperiment) : '—'}
                             styles={{ content: { color: '#ad6800' } }}
                             prefix={<FieldTimeOutlined />}
                         />
