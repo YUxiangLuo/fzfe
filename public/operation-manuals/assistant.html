@@ -2,13 +2,12 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>助教端操作手册</title>
     <style>
       :root { color-scheme: light; --bg:#f5f7fb; --paper:#fff; --ink:#1f2937; --muted:#64748b; --line:#dbe3ef; --brand:#1677ff; --soft:#eef6ff; }
       * { box-sizing: border-box; }
       html { scroll-behavior: smooth; }
-      body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif; color:var(--ink); background:var(--bg); line-height:1.75; }
+      body { margin:0; min-width: 1280px; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif; color:var(--ink); background:var(--bg); line-height:1.75; }
       .shell { max-width:1120px; margin:0 auto; padding:32px 20px 56px; }
       header, nav, main { background:var(--paper); border:1px solid var(--line); border-radius:8px; }
       header { padding:28px 32px; margin-bottom:20px; }
@@ -23,8 +22,7 @@
       table { width:100%; border-collapse:collapse; margin:14px 0 20px; font-size:14px; } th,td { border:1px solid var(--line); padding:9px 10px; text-align:left; vertical-align:top; } th { background:#f8fafc; }
       .note { border-left:4px solid var(--brand); background:var(--soft); padding:10px 14px; margin:14px 0; } .warning { border-left-color:#faad14; background:#fffbe6; } .danger { border-left-color:#cf1322; background:#fff2f0; }
       .flow strong { color:#0958d9; }
-      @media (max-width:800px) { .shell{padding:12px}.content{display:block}nav{position:static;margin-bottom:12px}header,main{padding:20px}table{display:block;overflow-x:auto} }
-      @media print { body{background:#fff}.shell{max-width:none;padding:0}nav{display:none}.content{display:block}header,main{border:none}h2{break-after:avoid}a{color:inherit} }
+      @media print { body{min-width:0;background:#fff}.shell{max-width:none;padding:0}nav{display:none}.content{display:block}header,main{border:none}h2{break-after:avoid}a{color:inherit} }
     </style>
   </head>
   <body>

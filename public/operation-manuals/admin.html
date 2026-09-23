@@ -2,7 +2,6 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>管理员端操作手册</title>
     <style>
       :root {
@@ -18,6 +17,7 @@
       * { box-sizing: border-box; }
       body {
         margin: 0;
+        min-width: 1280px;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
         color: var(--ink);
         background: var(--bg);
@@ -107,16 +107,8 @@
         border-left-color: #faad14;
         background: #fffbe6;
       }
-      @media (max-width: 800px) {
-        .shell { padding: 16px 12px 36px; }
-        header { padding: 22px 20px; }
-        .content { display: block; }
-        nav { position: static; margin-bottom: 16px; }
-        main { padding: 4px 20px 24px; }
-        table { display: block; overflow-x: auto; }
-      }
       @media print {
-        body { background: #fff; }
+        body { min-width: 0; background: #fff; }
         .shell { max-width: none; padding: 0; }
         nav { display: none; }
         .content { display: block; }
