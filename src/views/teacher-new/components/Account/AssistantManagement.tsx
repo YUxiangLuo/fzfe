@@ -410,6 +410,7 @@ const AssistantManagement: React.FC = () => {
                             aria-label="创建助教并分配到班级"
                             mode="multiple"
                             placeholder="选择要分配的班级"
+                            optionFilterProp="label"
                             options={managedClasses.map(c => ({ value: c.class_id, label: c.class_name }))}
                         />
                     </Form.Item>
@@ -454,6 +455,7 @@ const AssistantManagement: React.FC = () => {
                             aria-label="将已有助教分配到班级"
                             mode="multiple"
                             placeholder="选择要分配的班级"
+                            optionFilterProp="label"
                             options={managedClasses.map(c => ({ value: c.class_id, label: c.class_name }))}
                         />
                     </Form.Item>
@@ -480,6 +482,7 @@ const AssistantManagement: React.FC = () => {
                             aria-label="重新分配助教班级"
                             mode="multiple"
                             placeholder="选择要分配的班级（留空则解绑）"
+                            optionFilterProp="label"
                             options={managedClasses.map(c => ({ value: c.class_id, label: c.class_name }))}
                         />
                     </Form.Item>
