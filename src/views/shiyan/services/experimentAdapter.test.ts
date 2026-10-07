@@ -190,6 +190,7 @@ describe("experimentAdapter", () => {
           period_label: "期 1",
           demand_forecast: 100,
           safety_stock: 0,
+          forecast_quantity: 100,
           planned_production: 100,
           beginning_inventory: 0,
           production_output: 100,
@@ -202,6 +203,7 @@ describe("experimentAdapter", () => {
           period_label: "期 2",
           demand_forecast: 110,
           safety_stock: 17,
+          forecast_quantity: 127,
           planned_production: 127,
           beginning_inventory: 0,
           production_output: 100,
@@ -264,6 +266,7 @@ describe("experimentAdapter", () => {
     period_label: `期 ${period}`,
     demand_forecast: period === 1 ? 100 : 110,
     safety_stock: period === 1 ? 0 : 17,
+    forecast_quantity: period === 1 ? 100 : 127,
     planned_production: period === 1 ? 100 : 127,
     beginning_inventory: 0,
     production_output: 100,
@@ -345,7 +348,10 @@ describe("experimentAdapter", () => {
 
     expect(state.production_plan_completed).toBeTrue();
     expect(state.production_forecast_results).toHaveLength(6);
-    expect(state.production_mps_table).toHaveLength(6);
+    // Rows written before the 预测量 (forecast_quantity) column have no
+    // render-safe shape under the current contract and are withheld from the
+    // table; the record itself still counts as complete.
+    expect(state.production_mps_table).toHaveLength(0);
   });
 
   it("canonicalizes model selections and removes only server-managed fields from update payloads", () => {

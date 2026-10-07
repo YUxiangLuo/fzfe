@@ -3,6 +3,11 @@ import type { MPSTableRow, PeriodData, Period2Data, ProductionPlanState } from '
 import { calculateSafetyStock } from './utils/productionCapacityHelper';
 import { requireExactPredictionHorizon } from './utils/predictionHorizon';
 
+const forecastQuantityOf = (period: PeriodData): number | null =>
+  period.demandForecast === null || period.safetyStock === null
+    ? null
+    : period.demandForecast + period.safetyStock;
+
 type MpsCalculationState = Pick<ProductionPlanState,
   'forecastPeriods' | 'productionCapacity' | 'targetServiceLevel' | 'safetyStockZScore' | 'period1Data' | 'period2Data'>;
 
@@ -62,6 +67,7 @@ export const calculateFullMpsTable = (
     period_label: '期 1',
     demand_forecast: state.period1Data.demandForecast,
     safety_stock: state.period1Data.safetyStock,
+    forecast_quantity: forecastQuantityOf(state.period1Data),
     planned_production: state.period1Data.plannedProduction,
     beginning_inventory: state.period1Data.beginningInventory,
     production_output: state.period1Data.productionOutput,
@@ -75,6 +81,7 @@ export const calculateFullMpsTable = (
     period_label: '期 2',
     demand_forecast: state.period2Data.demandForecast,
     safety_stock: state.period2Data.safetyStock,
+    forecast_quantity: forecastQuantityOf(state.period2Data),
     planned_production: state.period2Data.plannedProduction,
     beginning_inventory: state.period2Data.beginningInventory,
     production_output: state.period2Data.productionOutput,
@@ -85,54 +92,50 @@ export const calculateFullMpsTable = (
 
   const generatedTable: MPSTableRow[] = [period1Row, period2Row];
 
-  // 从期3开始生成，使用期2的结果作为初始状态
+  // 从期3开始生成，使用期2的结果作为初始状态。
+  // 余额 = 库存量 - 缺货量（缺货为欠交，由下期产出优先补发），与后端
+  // buildCanonicalProductionMps 完全一致，见 fzbe/docs/production-plan-mps.md。
   let previousPlannedProduction = state.period2Data.plannedProduction ?? 0;
-  let previousEndingInventory = state.period2Data.endingInventory ?? 0;
-  let previousStockout = state.period2Data.stockout ?? 0;
+  let previousBalance = (state.period2Data.endingInventory ?? 0) - (state.period2Data.stockout ?? 0);
 
   // 从期3开始循环（i=2对应期3）
   for (let i = 2; i < totalPeriods; i++) {
     const prediction = predictions[i];
     if (!prediction) continue;
 
-    // 1. 产出量 = min(上期投入量, 产能)
+    // 1. 产出量 = min(上月投入量, 产能)
     const productionOutput = Math.max(0, Math.min(previousPlannedProduction, state.productionCapacity));
 
-    // 2. 计算本期库存、缺货、服务水平
-    const beginningInventory = previousEndingInventory;
-    const availableInventory = beginningInventory + productionOutput;
+    // 2. 需求量 = round(预测结果)
     let demandForecast = Math.round(prediction.prediction);
     if (!Number.isFinite(demandForecast) || demandForecast < 0) {
       reportWarning(`⚠️ 期 ${i + 1} 需求预测值异常(${prediction.prediction})，已修正为0`);
       demandForecast = 0;
     }
-    // 库存计算仅基于本期需求；上期缺货通过投入量公式中的 +previousStockout 补偿
-    let endingInventory = availableInventory - demandForecast;
-    let stockout = 0;
-    if (endingInventory < 0) {
-      stockout = Math.abs(endingInventory);
-      endingInventory = 0;
-    }
+
+    // 3. 余额 = 上月余额 + 产出量 - 需求量；库存量、缺货量为余额的正负部分
+    const beginningInventory = Math.max(0, previousBalance);
+    const balance = previousBalance + productionOutput - demandForecast;
+    const endingInventory = Math.max(0, balance);
+    const stockout = Math.max(0, -balance);
     const serviceLevel = demandForecast > 0 ? Math.max(0, 1 - (stockout / demandForecast)) : 1.0;
 
-
-    // 3. 本实验提前期固定为 1 个月：安全库存 = Z × std_dev。
+    // 4. 安全库存 = Z × σ（提前期固定 1 个月），预测量 = 需求预测结果 + 安全库存
     const safetyStock = calculateSafetyStock(
       prediction.std_dev,
       state.safetyStockZScore,
     );
+    const forecastQuantity = demandForecast + safetyStock;
 
-    // 计划生产量 = 预测需求 + 安全库存 + 上期缺货 - 期初库存
-    const plannedProduction = Math.max(
-      0,
-      demandForecast + safetyStock + previousStockout - beginningInventory
-    );
+    // 5. 投入量 = 预测量 - 上月库存量 + 上月缺货量 = 预测量 - 上月余额
+    const plannedProduction = Math.max(0, forecastQuantity - previousBalance);
 
     const row: MPSTableRow = {
       period: i + 1,
       period_label: `期 ${i + 1}`,
       demand_forecast: demandForecast,
       safety_stock: safetyStock,
+      forecast_quantity: forecastQuantity,
       planned_production: plannedProduction,
       beginning_inventory: beginningInventory,
       production_output: productionOutput,
@@ -143,10 +146,9 @@ export const calculateFullMpsTable = (
 
     generatedTable.push(row);
 
-    // 4. 更新循环变量
+    // 6. 更新循环变量
     previousPlannedProduction = plannedProduction;
-    previousEndingInventory = endingInventory;
-    previousStockout = stockout;
+    previousBalance = balance;
   }
 
   return generatedTable;

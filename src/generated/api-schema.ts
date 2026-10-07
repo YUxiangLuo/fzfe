@@ -1966,6 +1966,8 @@ export interface components {
             period_label: string;
             demand_forecast: number;
             safety_stock: number;
+            /** @description 预测量 = 需求预测结果 + 安全库存。 */
+            forecast_quantity: number;
             planned_production: number;
             beginning_inventory: number;
             production_output: number;
@@ -2211,7 +2213,7 @@ export interface components {
             production_initial_inventory?: number | null;
             production_target_service_level?: number | null;
             production_safety_stock_z_score?: number | null;
-            /** @description 当前 v2 计划返回严格 MPS 行；已完成的 v1 历史快照可能返回旧版对象行。 */
+            /** @description 当前计划返回带 forecast_quantity（预测量）的严格 MPS 行；已完成的 v1 历史快照可能返回旧版对象行。 */
             production_mps_table?: (components["schemas"]["ProductionMpsRow"][] | null) | ({
                 [key: string]: unknown;
             }[] | null);

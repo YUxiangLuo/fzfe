@@ -703,7 +703,7 @@ ${summary
 | 需求预测 | ${period1.demand_forecast?.toLocaleString()} | ${period2.demand_forecast?.toLocaleString()} |
 | 期初库存 | ${period1.beginning_inventory?.toLocaleString()} | ${period2.beginning_inventory?.toLocaleString()} |
 | 安全库存 | ${period1.safety_stock?.toLocaleString()} | ${period2.safety_stock?.toLocaleString()} |
-| 预测量 | ${((period1.demand_forecast ?? 0) + (period1.safety_stock ?? 0)).toLocaleString()} | ${((period2.demand_forecast ?? 0) + (period2.safety_stock ?? 0)).toLocaleString()} |
+| 预测量 | ${period1.forecast_quantity?.toLocaleString()} | ${period2.forecast_quantity?.toLocaleString()} |
 | **生产与产出** | | |
 | 计划生产 (投入量) | ${period1.planned_production?.toLocaleString()} | ${period2.planned_production?.toLocaleString()} |
 | 产出量 | ${period1.production_output?.toLocaleString()} | ${period2.production_output?.toLocaleString()} |
@@ -714,11 +714,11 @@ ${summary
 `;
 
   const mpsTableSection = state.production_mps_table.length > 0
-    ? `| 周期 | 预测需求 | 安全库存 | 计划生产 | 期初库存 | 产出量 | 期末库存 | 计划内模拟缺货量 | 计划内模拟服务水平 |
-|------|----------|----------|----------|----------|--------|----------|--------|----------|
+    ? `| 周期 | 预测需求 | 安全库存 | 预测量 | 计划生产 (投入量) | 期初库存 | 产出量 | 期末库存 | 计划内模拟缺货量 | 计划内模拟服务水平 |
+|------|----------|----------|--------|----------|----------|--------|----------|--------|----------|
 ${state.production_mps_table
   .map(
-    (row) => `| ${row.period_label} | ${row.demand_forecast} | ${row.safety_stock} | ${row.planned_production} | ${row.beginning_inventory} | ${row.production_output} | ${row.ending_inventory} | ${row.stockout} | ${((row.service_level ?? 0) * 100).toFixed(1)}% |`,
+    (row) => `| ${row.period_label} | ${row.demand_forecast} | ${row.safety_stock} | ${row.forecast_quantity} | ${row.planned_production} | ${row.beginning_inventory} | ${row.production_output} | ${row.ending_inventory} | ${row.stockout} | ${((row.service_level ?? 0) * 100).toFixed(1)}% |`,
   )
   .join("\n")}`
     : "**📝 说明：生产计划数据未保存**";

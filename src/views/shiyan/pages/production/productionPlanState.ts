@@ -18,6 +18,9 @@ export const convertToGlobalMPSTable = (localTable: MPSTableRow[]): GlobalMPSTab
     period_label: row.period_label,
     demand_forecast: row.demand_forecast ?? 0,
     safety_stock: row.safety_stock ?? 0,
+    // 仅为类型兜底：正常保存路径先经 normalizeProductionMpsTable，缺少预测量的行已被拒绝。
+    forecast_quantity: row.forecast_quantity
+      ?? ((row.demand_forecast ?? 0) + (row.safety_stock ?? 0)),
     planned_production: row.planned_production ?? 0,
     beginning_inventory: row.beginning_inventory ?? 0,
     production_output: row.production_output ?? 0,

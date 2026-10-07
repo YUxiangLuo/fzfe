@@ -1016,6 +1016,7 @@ function assertReportReadyExperimentShape(input: {
       "period",
       "demand_forecast",
       "safety_stock",
+      "forecast_quantity",
       "planned_production",
       "beginning_inventory",
       "production_output",

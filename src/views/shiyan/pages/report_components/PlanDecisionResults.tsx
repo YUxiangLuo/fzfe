@@ -60,7 +60,7 @@ export const PlanDecisionResults: React.FC<PlanDecisionResultsProps> = ({
             <table className="w-full text-sm text-left">
               <thead className="bg-gray-100 text-gray-600 text-xs">
                 <tr>
-                  {['周期', '预测需求', '安全库存', '计划生产', '期初库存', '产出量', '期末库存', '模拟缺货量', '计划内模拟服务水平'].map(h => <th key={h} className="p-2 font-semibold">{h}</th>)}
+                  {['周期', '预测需求', '安全库存', '预测量', '计划生产 (投入量)', '期初库存', '产出量', '期末库存', '模拟缺货量', '计划内模拟服务水平'].map(h => <th key={h} className="p-2 font-semibold">{h}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -69,6 +69,7 @@ export const PlanDecisionResults: React.FC<PlanDecisionResultsProps> = ({
                     <td className="p-2 font-medium">{row.period_label}</td>
                     <td className="p-2">{row.demand_forecast.toLocaleString()}</td>
                     <td className="p-2">{row.safety_stock.toLocaleString()}</td>
+                    <td className="p-2">{row.forecast_quantity.toLocaleString()}</td>
                     <td className="p-2 font-medium">{row.planned_production.toLocaleString()}</td>
                     <td className="p-2">{row.beginning_inventory.toLocaleString()}</td>
                     <td className="p-2">{row.production_output.toLocaleString()}</td>

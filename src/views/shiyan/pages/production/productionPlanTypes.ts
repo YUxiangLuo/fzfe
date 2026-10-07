@@ -8,6 +8,7 @@ export interface MPSTableRow {
   period_label: string;
   demand_forecast: number | null;
   safety_stock: number | null;
+  forecast_quantity: number | null;  // 预测量 = 需求预测结果 + 安全库存
   planned_production: number | null;
   beginning_inventory: number | null;
   production_output: number | null;

@@ -53,6 +53,7 @@ export const buildValidProductionPlan = (): PlanSnapshot => ({
       period_label: '期 1',
       demand_forecast: 100,
       safety_stock: 0,
+      forecast_quantity: 100,
       planned_production: 100,
       beginning_inventory: 0,
       production_output: 100,
@@ -65,6 +66,7 @@ export const buildValidProductionPlan = (): PlanSnapshot => ({
       period_label: '期 2',
       demand_forecast: 110,
       safety_stock: 17,
+      forecast_quantity: 127,
       planned_production: 127,
       beginning_inventory: 0,
       production_output: 100,
@@ -177,6 +179,7 @@ export const PRODUCTION_PLAN_PARITY_CASES: ProductionPlanParityCase[] = [
       const rows = (plan.production_mps_table as Record<string, unknown>[])
         .map((row) => ({ ...row }));
       rows[1]!.safety_stock = 13;
+      rows[1]!.forecast_quantity = 123;
       rows[1]!.planned_production = 123;
       plan.production_mps_table = rows;
       // Loads are now 100 and 123; JavaScript/server Math.round(111.5) = 112.

@@ -236,7 +236,9 @@ const NewStep1: React.FC = () => {
       fillPeriod1Data({
         demandForecast: period1Demand, // 计划需求 = 模型预测值
         safetyStock: 0, // 第1期标准化处理：安全库存固定为0
-        plannedProduction: period1Demand, // 投入量 = 预测量（第一月预测量=需求预测，不含安全库存）
+        // 投入量 = 预测量 - 上月库存量 + 上月缺货量；第一月预测量 = 需求预测（不含安全库存），
+        // 上月库存量即期初库存（标准化为 0 时投入量 = 预测量）
+        plannedProduction: Math.max(0, period1Demand - INITIAL_INVENTORY),
         beginningInventory: INITIAL_INVENTORY, // 期初库存 = 0（标准化基准）
         productionOutput: period1Demand, // 产出量 = 计划需求（标准化假设）
         endingInventory: INITIAL_INVENTORY, // 期末库存 = 0（标准化：产出=计划需求）

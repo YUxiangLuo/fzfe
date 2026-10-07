@@ -26,6 +26,7 @@ const MPS_ROW_FIELDS = new Set([
   'period_label',
   'demand_forecast',
   'safety_stock',
+  'forecast_quantity',
   'planned_production',
   'beginning_inventory',
   'production_output',
@@ -269,6 +270,7 @@ export const isProductionMpsRow = (value: unknown): value is MPSTableRow => {
     && [
       row.demand_forecast,
       row.safety_stock,
+      row.forecast_quantity,
       row.planned_production,
       row.beginning_inventory,
       row.production_output,
@@ -451,6 +453,9 @@ export const getCompletedProductionPlanError = (
     return '自定义产能必须是正整数并与生产产能一致';
   }
 
+  // 与后端 buildCanonicalProductionMps 逐格一致（fzbe/docs/production-plan-mps.md）：
+  // 余额 = 上月余额 + 产出量 - 需求量；投入量 = 预测量 - 上月库存量 + 上月缺货量。
+  let previousBalance = initialInventory;
   for (let index = 0; index < periods; index += 1) {
     const row = mpsTable[index]!;
     const forecast = forecasts[index]!;
@@ -459,20 +464,20 @@ export const getCompletedProductionPlanError = (
     const safetyStock = index === 0
       ? 0
       : Math.max(0, Math.round(servicePair.zScore * forecast.std_dev));
-    const beginningInventory = previous?.ending_inventory ?? initialInventory;
+    const forecastQuantity = demand + safetyStock;
+    const beginningInventory = Math.max(0, previousBalance);
     const productionOutput = previous
       ? Math.max(0, Math.min(previous.planned_production, capacity))
       : demand;
-    const availableInventory = beginningInventory + productionOutput;
-    const endingInventory = Math.max(0, availableInventory - demand);
-    const stockout = Math.max(0, demand - availableInventory);
+    const balance = previousBalance + productionOutput - demand;
+    const endingInventory = Math.max(0, balance);
+    const stockout = Math.max(0, -balance);
     const serviceLevel = demand > 0 ? Math.max(0, 1 - stockout / demand) : 1;
-    const plannedProduction = previous
-      ? Math.max(0, demand + safetyStock + previous.stockout - beginningInventory)
-      : demand;
+    const plannedProduction = Math.max(0, forecastQuantity - previousBalance);
     const expectedValues = {
       demand_forecast: demand,
       safety_stock: safetyStock,
+      forecast_quantity: forecastQuantity,
       planned_production: plannedProduction,
       beginning_inventory: beginningInventory,
       production_output: productionOutput,
@@ -486,6 +491,7 @@ export const getCompletedProductionPlanError = (
         return `MPS 第 ${index + 1} 行的 ${field} 与生产计划公式不一致`;
       }
     }
+    previousBalance = balance;
   }
 
   return null;

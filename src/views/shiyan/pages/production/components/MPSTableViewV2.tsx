@@ -271,7 +271,7 @@ const MPSTableViewV2: React.FC = () => {
                 )}
                 {isColumnVisible('forecast_quantity') && (
                   <td className="py-3 px-4 text-right text-gray-800">
-                    {formatValue(calculateForecastQuantity(row.demand_forecast, row.safety_stock))}
+                    {formatValue(row.forecast_quantity ?? calculateForecastQuantity(row.demand_forecast, row.safety_stock))}
                   </td>
                 )}
                 {isColumnVisible('planned_production') && (

@@ -57,6 +57,7 @@ describe("reportBuilder", () => {
           period_label: "P1",
           demand_forecast: 100,
           safety_stock: 10,
+          forecast_quantity: 110,
           planned_production: 110,
           beginning_inventory: 20,
           production_output: 105,
@@ -69,6 +70,7 @@ describe("reportBuilder", () => {
           period_label: "P2",
           demand_forecast: 90,
           safety_stock: 8,
+          forecast_quantity: 98,
           planned_production: 95,
           beginning_inventory: 15,
           production_output: 95,
@@ -114,6 +116,7 @@ describe("reportBuilder", () => {
           period_label: "P1",
           demand_forecast: 100,
           safety_stock: 10,
+          forecast_quantity: 110,
           planned_production: 110,
           beginning_inventory: 20,
           production_output: 105,
@@ -126,6 +129,7 @@ describe("reportBuilder", () => {
           period_label: "P2",
           demand_forecast: 90,
           safety_stock: 8,
+          forecast_quantity: 98,
           planned_production: 95,
           beginning_inventory: 15,
           production_output: 95,
@@ -436,6 +440,7 @@ describe("reportBuilder", () => {
           period_label: "P1",
           demand_forecast: 100,
           safety_stock: 5,
+          forecast_quantity: 105,
           planned_production: 105,
           beginning_inventory: 0,
           production_output: 105,
@@ -456,7 +461,7 @@ describe("reportBuilder", () => {
     expect(markdown).toContain("1 期历史预测记录未保存预测区间字段");
     expect(markdown).toContain("点预测和误差标准差仍可用于当前安全库存与主生产计划计算");
     expect(markdown).toContain("| 预测范围类型 | 不可用 |");
-    expect(markdown).toContain("| P1 | 100 | 5 | 105 | 0 | 105 | 5 | 0 | 100.0% |");
+    expect(markdown).toContain("| P1 | 100 | 5 | 105 | 105 | 0 | 105 | 5 | 0 | 100.0% |");
     expect(markdown).not.toContain("95% 预测区间");
   });
 

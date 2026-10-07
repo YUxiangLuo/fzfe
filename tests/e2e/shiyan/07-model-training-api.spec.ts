@@ -103,32 +103,30 @@ const buildCanonicalProductionPlan = (forecasts: ProductionForecastPoint[]) => {
   );
   const rows: Array<Record<string, string | number>> = [];
 
+  let previousBalance = 0;
   forecasts.forEach((forecast, index) => {
     const previous = rows[index - 1];
     const demand = Math.max(0, Math.round(forecast.prediction));
     const safetyStock = index === 0
       ? 0
       : Math.max(0, Math.round(zScore * forecast.std_dev));
-    const beginningInventory = previous ? Number(previous.ending_inventory) : 0;
+    const forecastQuantity = demand + safetyStock;
+    const beginningInventory = Math.max(0, previousBalance);
     const productionOutput = previous
       ? Math.max(0, Math.min(Number(previous.planned_production), capacity))
       : demand;
-    const availableInventory = beginningInventory + productionOutput;
-    const endingInventory = Math.max(0, availableInventory - demand);
-    const stockout = Math.max(0, demand - availableInventory);
+    const balance = previousBalance + productionOutput - demand;
+    const endingInventory = Math.max(0, balance);
+    const stockout = Math.max(0, -balance);
     const serviceLevel = demand > 0 ? Math.max(0, 1 - (stockout / demand)) : 1;
-    const plannedProduction = previous
-      ? Math.max(
-        0,
-        demand + safetyStock + Number(previous.stockout) - beginningInventory,
-      )
-      : demand;
+    const plannedProduction = Math.max(0, forecastQuantity - previousBalance);
 
     rows.push({
       period: index + 1,
       period_label: `期 ${index + 1}`,
       demand_forecast: demand,
       safety_stock: safetyStock,
+      forecast_quantity: forecastQuantity,
       planned_production: plannedProduction,
       beginning_inventory: beginningInventory,
       production_output: productionOutput,
@@ -136,6 +134,7 @@ const buildCanonicalProductionPlan = (forecasts: ProductionForecastPoint[]) => {
       stockout,
       service_level: serviceLevel,
     });
+    previousBalance = balance;
   });
 
   return {
