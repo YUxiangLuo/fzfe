@@ -44,6 +44,7 @@ export interface ReportModelSummary {
 
 export interface ReportPlanSummary {
   avgServiceLevel: number;
+  /** Sum of monthly ending backlogs, in unit-months, not distinct unmet units. */
   totalStockout: number;
   avgInventory: number;
   periodsWithStockout: number;
@@ -727,9 +728,13 @@ ${state.production_mps_table
     ? `| 指标 | 结果 |
 |------|------|
 | 平均计划内模拟服务水平 | ${(viewModel.planSummary.avgServiceLevel * 100).toFixed(1)}% |
-| 计划内模拟总缺货量 | ${viewModel.planSummary.totalStockout.toLocaleString()} 件 |
+| 累计模拟欠交 | ${viewModel.planSummary.totalStockout.toLocaleString()} 件·月 |
 | 平均期末库存 | ${Math.round(viewModel.planSummary.avgInventory).toLocaleString()} 件 |
-| 计划内模拟缺货周期数 | ${viewModel.planSummary.periodsWithStockout} / ${viewModel.planSummary.totalPeriods} |`
+| 计划内模拟缺货周期数 | ${viewModel.planSummary.periodsWithStockout} / ${viewModel.planSummary.totalPeriods} |
+
+累计模拟欠交为各月期末欠交之和；同一欠交跨月持续时重复计入，不代表不同需求的缺货件数。
+
+平均计划内模拟服务水平是各期数量指标的算术平均，与选择 Z 值时使用的周期服务水平（不缺货概率）口径不同，不能据此判断概率目标是否达成。`
     : "**📝 说明：无汇总数据**";
 
   const quizResultsSection = `${buildQuizResultSection("预测模型知识测验", quizResults?.model)}

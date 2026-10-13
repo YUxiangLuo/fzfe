@@ -536,13 +536,7 @@ const CompletePlanView: React.FC = () => {
           <div className="bg-amber-50 border-l-4 border-amber-500 rounded-lg p-4">
             <h4 className="font-semibold text-amber-900 mb-2">💡 从计划中获得的洞察</h4>
             <ul className="text-sm text-amber-800 space-y-1">
-              {state.targetServiceLevel != null && summary.avgServiceLevel >= state.targetServiceLevel ? (
-                <li>✅ <strong>计划内模拟值达到目标</strong>：平均计划内模拟服务水平为 {(summary.avgServiceLevel * 100).toFixed(1)}%，达到所选规划目标 {(state.targetServiceLevel * 100).toFixed(0)}%</li>
-              ) : state.targetServiceLevel != null && summary.avgServiceLevel >= Math.max(0, state.targetServiceLevel - 0.05) ? (
-                <li>⚠️ <strong>计划内模拟值接近目标</strong>：平均计划内模拟服务水平为 {(summary.avgServiceLevel * 100).toFixed(1)}%，离所选规划目标 {(state.targetServiceLevel * 100).toFixed(0)}% 仍有差距，可复核产能</li>
-              ) : (
-                <li>❌ <strong>计划内模拟服务水平低于规划目标</strong>：可比较更高产能或其他投入策略</li>
-              )}
+              <li>• <strong>平均计划内模拟服务水平</strong>：{(summary.avgServiceLevel * 100).toFixed(1)}%。这是各期数量指标的算术平均，与选择 Z 值时使用的周期服务水平（不缺货概率）口径不同，不能据此判断概率目标是否达成。</li>
               {summary.periodsWithStockout > 0 ? (
                 <li>• <strong>{summary.periodsWithStockout} 期存在模拟缺口</strong>：这些时期的预测需求超过计划可供量</li>
               ) : (

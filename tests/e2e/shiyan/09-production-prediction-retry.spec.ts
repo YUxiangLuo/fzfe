@@ -56,6 +56,7 @@ const buildPredictions = () =>
       uncertainty_source: "model",
       calibration_mean_error: 0.8,
       calibration_count: 6,
+      calibration_source: "training_residuals",
       interval_lower: prediction - stdDev * 1.96,
       interval_upper: prediction + stdDev * 1.96,
       interval_level: 0.95,
@@ -87,7 +88,7 @@ test.describe("@shiyan production prediction manual retries", () => {
     await studentApp.expectHash("/model/moving-average/results");
   });
 
-  test("production step shows a busy toast and succeeds after a manual retry", async ({
+  test("production step recovers from busy prediction and reload with an unchanged signed forecast", async ({
     page,
     studentApi,
     studentApp,
@@ -148,6 +149,16 @@ test.describe("@shiyan production prediction manual retries", () => {
       timeout: 30_000,
     });
     expect(predictAttempts).toBe(2);
+
+    // Reload hydrates the saved forecast with the server's property order.
+    // Repeating the same prediction must preserve its unchanged signature.
+    await page.reload();
+    await studentApp.clickEnabledButton(/预测第一期需求/);
+    await expect(page.getByText("第一期数据生成成功")).toBeVisible({ timeout: 30_000 });
+    await studentApp.clickEnabledButton(/95%.*点击选择/);
+    await studentApp.clickEnabledButton(/选择产能正常/);
+    await studentApp.clickEnabledButton(/进入下一步/);
+    await expect(page.getByRole("button", { name: /预测第二期需求|获取第二期需求量/ })).toBeVisible();
   });
 
   test("production step reruns predict after a manual retry", async ({
@@ -331,12 +342,17 @@ test.describe("@shiyan production prediction manual retries", () => {
     await expect(
       page.getByText("第2期计划内模拟服务水平", { exact: true }),
     ).toBeVisible();
+    await expect(page.getByText("当前情景存在模拟缺口", { exact: true })).toBeVisible();
+    await expect(page.getByText(/不能据此判断概率目标是否达成/)).toBeVisible();
+    await expect(page.getByText("达到目标", { exact: true })).toHaveCount(0);
     await studentApp.clickEnabledButton("下一步");
 
     await studentApp.clickEnabledButton(/计算安全库存和预测量/);
     await expect(page.getByText("总预测量")).toBeVisible();
     await studentApp.clickEnabledButton("下一步");
 
+    await expect(page.getByText("1200 - 100 + 0 = 1100 单位", { exact: true })).toBeVisible();
+    await expect(page.getByText("1200 - 0 + 50 = 1250 单位", { exact: true })).toBeVisible();
     await studentApp.clickEnabledButton(/计算投入量/);
     await expect(page.getByText("第2期需要投入")).toBeVisible();
     await studentApp.clickEnabledButton("下一步");

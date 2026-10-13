@@ -19,8 +19,6 @@ const NewStep3: React.FC = () => {
 
   const period2Demand = state.period2Data.demandForecast ?? 0;
   const period2Stockout = state.period2Data.stockout ?? 0;
-  const targetServiceLevel = state.targetServiceLevel ?? 0.95;
-  const nearTargetThreshold = Math.max(0, targetServiceLevel - 0.05);
 
   // 计算服务水平
   const calculateServiceLevel = (): number => {
@@ -318,13 +316,7 @@ const NewStep3: React.FC = () => {
                   </div>
                   <div className="w-full bg-gray-200 rounded-full h-8 overflow-hidden shadow-inner">
                     <div
-                      className={`h-full flex items-center justify-center text-sm font-bold text-white transition-all duration-500 ${
-                        serviceLevel >= targetServiceLevel
-                          ? 'bg-gradient-to-r from-green-500 to-emerald-600'
-                          : serviceLevel >= nearTargetThreshold
-                          ? 'bg-gradient-to-r from-yellow-500 to-amber-600'
-                          : 'bg-gradient-to-r from-red-500 to-rose-600'
-                      }`}
+                      className="h-full flex items-center justify-center text-sm font-bold text-white transition-all duration-500 bg-gradient-to-r from-purple-500 to-indigo-600"
                       style={{ width: `${serviceLevel * 100}%` }}
                     >
                       {serviceLevel > 0.15 && `${(serviceLevel * 100).toFixed(1)}%`}
@@ -333,30 +325,17 @@ const NewStep3: React.FC = () => {
                 </div>
 
                 {/* 评估 */}
-                <div className="mt-4 p-4 rounded-lg border-2" style={{
-                  backgroundColor: serviceLevel >= targetServiceLevel ? '#f0fdf4' : serviceLevel >= nearTargetThreshold ? '#fffbeb' : '#fef2f2',
-                  borderColor: serviceLevel >= targetServiceLevel ? '#86efac' : serviceLevel >= nearTargetThreshold ? '#fde047' : '#fca5a5',
-                }}>
+                <div className="mt-4 p-4 rounded-lg border-2 border-purple-200 bg-purple-50">
                   <div className="flex items-center space-x-3">
                     <div className="text-3xl">
-                      {serviceLevel >= targetServiceLevel ? '✅' : serviceLevel >= nearTargetThreshold ? '⚠️' : '❌'}
+                      {period2Stockout > 0 ? '⚠️' : '✅'}
                     </div>
                     <div className="flex-1">
-                      <div className="font-semibold text-lg" style={{
-                        color: serviceLevel >= targetServiceLevel ? '#166534' : serviceLevel >= nearTargetThreshold ? '#92400e' : '#991b1b',
-                      }}>
-                        {serviceLevel >= targetServiceLevel ? '达到目标' : serviceLevel >= nearTargetThreshold ? '接近目标' : '需要改进'}
+                      <div className="font-semibold text-lg text-purple-900">
+                        {period2Stockout > 0 ? '当前情景存在模拟缺口' : '当前情景无模拟缺口'}
                       </div>
-                      <div className="text-sm mt-1" style={{
-                        color: serviceLevel >= targetServiceLevel ? '#15803d' : serviceLevel >= nearTargetThreshold ? '#a16207' : '#b91c1c',
-                      }}>
-                        {serviceLevel >= 1
-                          ? '当前预测情景下未出现模拟缺口。'
-                          : serviceLevel >= targetServiceLevel
-                          ? `本期计划内模拟服务水平达到所选目标（≥${(targetServiceLevel * 100).toFixed(0)}%）。`
-                          : serviceLevel >= nearTargetThreshold
-                          ? `本期计划内模拟服务水平接近目标 ${(targetServiceLevel * 100).toFixed(0)}%，但仍有差距。`
-                          : `本期计划内模拟服务水平低于目标 ${(targetServiceLevel * 100).toFixed(0)}%，可复核产能与投入策略。`}
+                      <div className="text-sm mt-1 text-purple-800">
+                        该数量指标与选择 Z 值时使用的周期服务水平（不缺货概率）口径不同，不能据此判断概率目标是否达成。
                       </div>
                     </div>
                   </div>

@@ -203,17 +203,19 @@ const NewStep5: React.FC = () => {
           <div className="bg-amber-50 border-l-4 border-amber-400 rounded-lg p-4">
             <h5 className="font-semibold text-amber-900 mb-3">📚 实例讲解：</h5>
             <p className="text-sm text-amber-800 mb-3">
-              例如，假设<strong>第二个月</strong>预测量为 <strong>1200</strong> 单位，上月计划库存为 <strong>100</strong> 单位、模拟缺货量为 <strong>50</strong> 单位，则：
+              假设<strong>第三个月</strong>预测量为 <strong>1200</strong> 单位，分别考虑以下两个独立情景。当前单产品模型中，上月期末库存和欠交不能同时为正。
             </p>
             <div className="bg-white rounded-lg p-4 border border-amber-300">
               <div className="font-mono text-sm text-gray-800 space-y-1">
                 <div>投入量 = 预测量 - 上月计划库存量 + 上月模拟缺货量</div>
-                <div className="ml-4">= 1200 - 100 + 50</div>
-                <div className="ml-4 font-bold text-amber-900">= 1150 单位</div>
+                <div>情景一：上月库存 100、欠交 0</div>
+                <div className="ml-4 font-bold text-amber-900">1200 - 100 + 0 = 1100 单位</div>
+                <div>情景二：上月库存 0、欠交 50</div>
+                <div className="ml-4 font-bold text-amber-900">1200 - 0 + 50 = 1250 单位</div>
               </div>
             </div>
             <p className="text-sm text-amber-800 mt-3">
-              这表示按当前公式得到的第二个月建议投入量为 <strong>1150</strong> 单位；它不构成未来需求一定得到满足的保证。
+              库存抵减建议投入量，欠交增加建议投入量；这些计划值不构成未来需求一定得到满足的保证。第一个月按标准化规则库存、欠交均为 0，不适用上述上月情景。
             </p>
           </div>
 

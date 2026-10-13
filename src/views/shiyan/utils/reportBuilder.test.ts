@@ -33,6 +33,27 @@ const createMonthlySales = (count: number): ProductSalesData["monthlySales"] =>
   });
 
 describe("reportBuilder", () => {
+  it("reports carried backlog in unit-months rather than distinct shortage units", () => {
+    const state = {
+      ...buildInitialState(),
+      production_mps_table: [
+        { period: 1, period_label: "期 1", demand_forecast: 100, safety_stock: 0, forecast_quantity: 100, planned_production: 100, beginning_inventory: 0, production_output: 100, ending_inventory: 0, stockout: 0, service_level: 1 },
+        { period: 2, period_label: "期 2", demand_forecast: 110, safety_stock: 0, forecast_quantity: 110, planned_production: 110, beginning_inventory: 0, production_output: 100, ending_inventory: 0, stockout: 10, service_level: 100 / 110 },
+        { period: 3, period_label: "期 3", demand_forecast: 120, safety_stock: 0, forecast_quantity: 120, planned_production: 130, beginning_inventory: 0, production_output: 100, ending_inventory: 0, stockout: 30, service_level: 0.75 },
+      ],
+    };
+    const markdown = buildExperimentReportMarkdown({
+      state,
+      userInfo: null,
+      analyses: { data: "", comparison: "", selection: "", params: "", decision: "" },
+      viewModel: buildReportViewModel(state, null),
+    });
+    expect(markdown).toContain("| 累计模拟欠交 | 40 件·月 |");
+    expect(markdown).toContain("同一欠交跨月持续时重复计入");
+    expect(markdown).not.toContain("总缺货量");
+    expect(markdown).toContain("不能据此判断概率目标是否达成");
+  });
+
   it("builds a report view model from selected ranges and completed models", () => {
     const state = {
       ...buildInitialState(),

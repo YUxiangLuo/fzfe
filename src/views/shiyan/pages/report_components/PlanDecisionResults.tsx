@@ -99,15 +99,17 @@ export const PlanDecisionResults: React.FC<PlanDecisionResultsProps> = ({
               <div className="grid grid-cols-4 gap-4">
                 <div className="bg-gray-50 p-4 rounded-lg">
                   <div className="text-xs text-gray-500">平均计划内模拟服务水平</div>
-                  <div className={`text-2xl font-bold ${planSummary.avgServiceLevel >= 0.99 ? 'text-green-600' : 'text-orange-600'}`}>
+                  <div className="text-2xl font-bold text-indigo-600">
                     {(planSummary.avgServiceLevel * 100).toFixed(1)}%
                   </div>
+                  <p className="text-xs text-gray-500 mt-1">各期数量指标的算术平均，不代表周期服务水平概率目标已达成。</p>
                 </div>
                 <div className="bg-gray-50 p-4 rounded-lg">
-                  <div className="text-xs text-gray-500">模拟总缺货量</div>
+                  <div className="text-xs text-gray-500">累计模拟欠交（件·月）</div>
                   <div className={`text-2xl font-bold ${planSummary.totalStockout > 0 ? 'text-red-600' : 'text-green-600'}`}>
                     {planSummary.totalStockout.toLocaleString()}
                   </div>
+                  <p className="text-xs text-gray-500 mt-1">各月期末欠交之和；同一欠交跨月持续时重复计入，不代表不同需求的缺货件数。</p>
                 </div>
                 <div className="bg-gray-50 p-4 rounded-lg">
                   <div className="text-xs text-gray-500">平均期末库存</div>

@@ -214,7 +214,14 @@ const NewStep1: React.FC = () => {
           ? { production_forecast_evidence: forecastEvidence }
           : {}),
         production_mps_table: [],
-      }, { forceSync: true, throwOnSyncError: true });
+      }, {
+        forceSync: true,
+        throwOnSyncError: true,
+        includeUnchangedFields: [
+          'production_forecast_results',
+          ...(forecastEvidence ? ['production_forecast_evidence' as const] : []),
+        ],
+      });
 
       if (!isMountedRef.current) {
         return;
