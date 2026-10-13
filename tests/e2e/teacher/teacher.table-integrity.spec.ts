@@ -61,7 +61,7 @@ interface ReportRow extends Record<string, unknown> {
   experiment_id: number;
   status: "submitted" | "graded" | "rejected" | "redo_in_progress";
   submitted_at: string | null;
-  submitted_at_text: string | null;
+  submitted_at_epoch: number | string | null;
   grade: NullableDatabaseValue;
   feedback: string | null;
   grader_name: string | null;
@@ -124,7 +124,7 @@ const CLASS_STATEMENTS: E2EDatabaseStatement[] = [
   {
     sql: `SELECT er.report_id, er.student_id, er.experiment_id, er.status,
                  er.submitted_at,
-                 DATE_FORMAT(er.submitted_at, '%Y-%m-%d %H:%i:%s') AS submitted_at_text,
+                 UNIX_TIMESTAMP(er.submitted_at) AS submitted_at_epoch,
                  er.grade, er.feedback,
                  grader.full_name AS grader_name
             FROM experiment_reports er
@@ -288,7 +288,7 @@ function loadClassDatabaseTruth(): ClassDatabaseTruth {
             experiment_id: latestStatus.experiment_id,
             status: "redo_in_progress" as const,
             submitted_at: null,
-            submitted_at_text: null,
+            submitted_at_epoch: null,
             grade: null,
           }
         : undefined
@@ -420,7 +420,7 @@ function expectedReportCsvRow(gradeTruth: GradeTruth): string[] {
     gradeTruth.experimentId === null ? "" : String(gradeTruth.experimentId),
     report?.report_id === null || report?.report_id === undefined ? "" : String(report.report_id),
     reportStatusLabel(report?.status ?? null),
-    report?.submitted_at_text ?? "",
+    report?.submitted_at_epoch == null ? "" : new Date(Number(report.submitted_at_epoch) * 1000).toISOString(),
     report?.status === "graded" ? formatNumeric(report.grade) : "",
     expectedSpreadsheetText(report?.grader_name),
     expectedSpreadsheetText(report?.feedback),
@@ -613,11 +613,11 @@ test.describe("@teacher @table-integrity 教师端统计与表格正确性专项
     const gradedRow = tableRowByText(page, graded!.student.username);
     await expect(gradedRow).toBeVisible();
     const gradedCells = gradedRow.locator(":scope > td");
-    await expect(gradedCells.nth(2)).toHaveText(graded!.expFlowScore!.toFixed(1));
-    await expect(gradedCells.nth(3)).toHaveText(numberOrNull(graded!.grade?.model_quality)!.toFixed(1));
-    await expect(gradedCells.nth(4)).toHaveText(numberOrNull(graded!.grade?.knowledge_test)!.toFixed(1));
-    await expect(gradedCells.nth(5)).toHaveText(numberOrNull(graded!.grade?.report_quality)!.toFixed(1));
-    await expect(gradedCells.nth(6)).toHaveText(graded!.finalScore!.toFixed(1));
+    await expect(gradedCells.nth(2)).toHaveText(graded!.expFlowScore!.toFixed(2));
+    await expect(gradedCells.nth(3)).toHaveText(numberOrNull(graded!.grade?.model_quality)!.toFixed(2));
+    await expect(gradedCells.nth(4)).toHaveText(numberOrNull(graded!.grade?.knowledge_test)!.toFixed(2));
+    await expect(gradedCells.nth(5)).toHaveText(numberOrNull(graded!.grade?.report_quality)!.toFixed(2));
+    await expect(gradedCells.nth(6)).toHaveText(graded!.finalScore!.toFixed(2));
 
     await gradedRow.getByRole("button", { name: "详情" }).click();
     const gradedExpandedRow = gradedRow.locator(
@@ -742,7 +742,7 @@ test.describe("@teacher @table-integrity 教师端统计与表格正确性专项
       await expect(row).toBeVisible();
       const cells = row.locator(":scope > td");
       for (const cellIndex of [2, 3, 4, 5, 6]) {
-        await expect(cells.nth(cellIndex)).toHaveText("0.0");
+        await expect(cells.nth(cellIndex)).toHaveText("0.00");
       }
       await expect(cells.nth(7)).toContainText("已评分");
 

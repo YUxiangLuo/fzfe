@@ -152,19 +152,22 @@ function formatNumeric(value: unknown): string {
 
 interface ReportSubmissionTimeRow extends Record<string, unknown> {
   report_id: number;
-  submitted_at_text: string | null;
+  submitted_at_epoch: number | string | null;
 }
 
 function loadReportSubmissionTimes(): Map<number, string | null> {
   const rows = queryE2EDatabase<ReportSubmissionTimeRow>(
     `SELECT er.report_id,
-            DATE_FORMAT(er.submitted_at, '%Y-%m-%d %H:%i:%s') AS submitted_at_text
+            UNIX_TIMESTAMP(er.submitted_at) AS submitted_at_epoch
        FROM experiment_reports er
        JOIN enrollments e ON e.student_id = er.student_id
       WHERE e.class_id = ?`,
     [TEST_DATA.teacherClassId],
   );
-  return new Map(rows.map((row) => [row.report_id, row.submitted_at_text]));
+  return new Map(rows.map((row) => [
+    row.report_id,
+    row.submitted_at_epoch === null ? null : new Date(Number(row.submitted_at_epoch) * 1000).toISOString(),
+  ]));
 }
 
 function reportStatusLabel(status: ExperimentReport["status"] | null | undefined): string {

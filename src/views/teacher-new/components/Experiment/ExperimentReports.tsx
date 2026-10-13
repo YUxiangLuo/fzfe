@@ -631,7 +631,7 @@ const ExperimentReports: React.FC = () => {
                         onChange: (page, size) => { setCurrentPage(page); setPageSize(size); },
                         showTotal: (total) => `共 ${total} 份报告`,
                     }}
-                    locale={{ emptyText: selectedClassId ? '暂无数据' : '请先选择班级' }}
+                    locale={{ emptyText: classLoadError ? '班级加载失败，请重试' : classes.length === 0 ? '当前学期暂无可管理的班级，请联系教师或管理员' : selectedClassId ? '暂无数据' : '请先选择班级' }}
                 />
             </Card>
 

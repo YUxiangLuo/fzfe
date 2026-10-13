@@ -731,8 +731,10 @@ test.describe("@assistant 实验进度", () => {
     const searchInput = page.getByPlaceholder(ExperimentProgressSelectors.searchInput.placeholder);
     await searchInput.fill(TEST_DATA.students.pendingReview1);
 
-    // Find and expand the row
-    await expandFirstTableRow(page);
+    // Wait for the searched student instead of clicking a stale first row.
+    const studentRow = tableRowByText(page, TEST_DATA.students.pendingReview1);
+    await expect(studentRow).toBeVisible();
+    await studentRow.locator(".ant-table-row-expand-icon").click();
 
     // Verify expanded content
     await expect(page.getByText(ExperimentProgressSelectors.stepCompletionText)).toBeVisible();

@@ -11,13 +11,14 @@ const classes: Class[] = [11, 12].map((id) => ({
 }));
 let selectedTermId = 1;
 let termClasses = classes;
+let classLoadError: string | null = null;
 const apiGet = mock(async (_path: string, _options?: RequestInit): Promise<unknown[]> => []);
 mock.module(resolve(import.meta.dir, '../../../../utils/apiClient.ts'), () => ({ apiClient: { get: apiGet } }));
 mock.module(resolve(import.meta.dir, '../../utils/useTermManagedClasses.ts'), () => ({
     formatAcademicTermLabel: () => '第一学期',
     useTermManagedClasses: () => ({
         terms: [], selectedTermId, setSelectedTermId: () => {}, classes: termClasses,
-        isLoading: false, isLoadingTerms: false, error: null,
+        isLoading: false, isLoadingTerms: false, error: classLoadError,
     }),
 }));
 const { default: ExperimentReports } = await import('./ExperimentReports');
@@ -53,6 +54,7 @@ describe('class-scoped statistics and rows', () => {
         apiGet.mockReset();
         selectedTermId = 1;
         termClasses = classes;
+        classLoadError = null;
     });
     afterEach(cleanup);
 
@@ -117,6 +119,23 @@ describe('class-scoped statistics and rows', () => {
     for (const [name, Component] of [
         ['reports', ExperimentReports], ['progress', ExperimentProgress], ['logs', ExperimentLogs],
     ] as const) {
+        it(`${name}: distinguishes no managed classes from a class-list failure and an empty class`, async () => {
+            termClasses = [];
+            const view = render(<Component />);
+            await view.findByText('当前学期暂无可管理的班级，请联系教师或管理员');
+            expect(view.queryByText('请先选择班级')).toBeNull();
+            classLoadError = '网络错误';
+            view.rerender(<Component />);
+            await view.findByText('班级加载失败，请重试');
+            expect(view.queryByText('当前学期暂无可管理的班级，请联系教师或管理员')).toBeNull();
+            classLoadError = null;
+            termClasses = classes;
+            apiGet.mockResolvedValue([]);
+            view.rerender(<Component />);
+            await waitFor(() => expect(studentCount(view)).toBe('0'));
+            await view.findByText('暂无数据');
+        });
+
         it(`${name}: changes page size without changing class statistics and resets for a smaller class`, async () => {
             apiGet.mockResolvedValueOnce(rows('甲', 61)).mockResolvedValueOnce(rows('乙', 2));
             const view = render(<Component />);
