@@ -111,13 +111,13 @@ const Header: React.FC = () => {
   } as const;
 
   const navLinkClass = isTrainingLocked
-    ? "rounded-lg bg-gray-100 px-4 py-2 font-medium text-gray-400 transition-colors cursor-not-allowed"
-    : "rounded-lg px-4 py-2 font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900";
+    ? "shrink-0 whitespace-nowrap rounded-lg bg-gray-100 px-2 min-[640px]:px-4 py-2 font-medium text-gray-400 transition-colors cursor-not-allowed"
+    : "shrink-0 whitespace-nowrap rounded-lg px-2 min-[640px]:px-4 py-2 font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900";
 
   return (
-    <header className="fixed inset-x-0 top-0 z-50 h-20 w-full min-w-[1280px] border-b border-gray-200 bg-white shadow-sm">
-      <div className="flex h-full min-w-0 items-center justify-between gap-2 px-6">
-        <div className="min-w-0 flex-shrink">
+    <header className="fixed inset-x-0 top-0 z-50 h-20 w-full border-b border-gray-200 bg-white shadow-sm">
+      <div className="flex h-full min-w-0 items-center justify-between gap-2 px-3 min-[640px]:px-6">
+        <div className="sr-only min-[1280px]:not-sr-only min-[1280px]:min-w-0 min-[1280px]:shrink">
           <h1
             className="truncate text-xl font-bold text-gray-900"
           >
@@ -125,7 +125,7 @@ const Header: React.FC = () => {
           </h1>
         </div>
 
-        <div className="flex min-w-0 flex-shrink-0 items-center gap-4">
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-1 min-[640px]:gap-4 min-[1280px]:flex-none">
           <Link
             to={ROUTES.INTRODUCTION}
             state={introductionState}
@@ -151,7 +151,8 @@ const Header: React.FC = () => {
               to={ROUTES.PROFILE}
               state={profileState}
               {...guardedProps}
-              className={`flex items-center space-x-2 rounded-lg border px-3 py-2 transition-colors ${
+              aria-label="请尽快修改初始密码"
+              className={`flex shrink-0 items-center min-[768px]:space-x-2 rounded-lg border px-2 min-[768px]:px-3 py-2 transition-colors ${
                 isTrainingLocked
                   ? "bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed"
                   : "bg-amber-50 border-amber-200 hover:bg-amber-100"
@@ -161,21 +162,21 @@ const Header: React.FC = () => {
                 size={16}
                 className={`flex-shrink-0 ${isTrainingLocked ? "text-gray-400" : "text-amber-600"}`}
               />
-              <span className={`text-sm font-medium ${isTrainingLocked ? "text-gray-400" : "text-amber-800"}`}>
+              <span className={`hidden min-[768px]:inline text-sm font-medium ${isTrainingLocked ? "text-gray-400" : "text-amber-800"}`}>
                 请尽快修改初始密码
               </span>
             </Link>
           )}
 
-          <div className="flex min-w-0 items-center gap-3 border-l pl-4">
+          <div className="flex min-w-0 items-center gap-1 min-[640px]:gap-3 border-l pl-2 min-[640px]:pl-4">
             <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-purple-600">
+              <div className="hidden min-[640px]:flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-purple-600">
                 <span className="text-white text-sm font-semibold">
                   {loading ? "?" : getAvatarInitial()}
                 </span>
               </div>
               <div className="block min-w-0 text-sm">
-                <p className="max-w-32 truncate font-medium text-gray-900">
+                <p className="max-w-24 min-[640px]:max-w-32 truncate font-medium text-gray-900">
                   {loading ? "正在加载..." : displayName}
                 </p>
                 <p className="truncate text-gray-500">
@@ -202,7 +203,7 @@ const Header: React.FC = () => {
               disabled={isTrainingLocked}
               title={isTrainingLocked ? TRAINING_LOCK_MESSAGE : undefined}
               aria-label="退出登录"
-              className={`p-2 rounded-lg transition-colors ${
+              className={`shrink-0 p-2 rounded-lg transition-colors ${
                 isTrainingLocked
                   ? "text-gray-400 bg-gray-100 cursor-not-allowed"
                   : "text-gray-600 hover:text-gray-900 hover:bg-gray-100"

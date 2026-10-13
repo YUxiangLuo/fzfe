@@ -10,6 +10,31 @@ const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const FE_DIR = path.resolve(CURRENT_DIR, "../../..");
 const BE_DIR = resolveE2EBackendDir(FE_DIR);
 
+test("@shiyan header actions remain reachable at narrow and desktop widths", async ({ page, studentApp }) => {
+  await studentApp.open("/introduction");
+  await studentApp.startNewExperimentFromIntroduction();
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.evaluate(() => window.scrollTo(2000, 0));
+    const header = page.locator('header');
+    for (const name of ['实验介绍', '个人信息', '退出登录']) {
+      const action = header.getByLabel(name, { exact: true });
+      await expect(action).toBeInViewport({ ratio: 1 });
+    }
+    await header.getByRole('link', { name: '实验介绍', exact: true }).click();
+    await studentApp.expectHash('/introduction');
+    await page.goBack();
+    await studentApp.expectHash('/industry');
+    await header.getByRole('link', { name: '个人信息', exact: true }).click();
+    await studentApp.expectHash('/profile');
+    await page.goBack();
+    await studentApp.expectHash('/industry');
+    await header.getByRole('button', { name: '退出登录' }).click();
+    await expect(page.getByRole('heading', { name: '确认退出' })).toBeVisible();
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+  }
+});
+
 test("@shiyan profile page shows real user info and supports password rotation", async ({
   studentApp,
 }) => {

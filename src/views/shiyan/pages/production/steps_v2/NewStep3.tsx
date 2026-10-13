@@ -295,15 +295,17 @@ const NewStep3: React.FC = () => {
 
                 <div className="bg-white border-2 border-purple-300 rounded-lg p-4 space-y-3">
                   <div className="font-mono text-sm text-gray-800 space-y-1">
-                    <div>计划内模拟服务水平 = 1 - (模拟缺货量 / 预测需求量)</div>
-                    <div className="ml-4">= 1 - ({period2Stockout} / {period2Demand})</div>
-                    {period2Demand > 0 && (
+                    {period2Demand > 0 ? (
                       <>
+                        <div>计划内模拟服务水平 = 1 - (模拟缺货量 / 预测需求量)</div>
+                        <div className="ml-4">= 1 - ({period2Stockout} / {period2Demand})</div>
                         <div className="ml-4">= 1 - {(period2Stockout / period2Demand).toFixed(4)}</div>
                         <div className="ml-4 font-bold text-purple-900 text-lg">
                           = {serviceLevel.toFixed(4)} = {(serviceLevel * 100).toFixed(1)}%
                         </div>
                       </>
+                    ) : (
+                      <p>本期预测需求为 0，比例公式不适用。本实验约定此时计划内模拟服务水平为 100%，不通过除法计算。</p>
                     )}
                   </div>
                 </div>
