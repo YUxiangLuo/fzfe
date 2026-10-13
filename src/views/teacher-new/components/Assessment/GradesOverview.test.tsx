@@ -36,6 +36,19 @@ const { default: GradesOverview } = await import('./GradesOverview');
 describe('class summary partial failures', () => {
     beforeEach(() => { summaries.mockReset(); apiGet.mockReset(); });
     afterEach(cleanup);
+    it('lists complete class names and student counts, including zero, beside the distribution chart', async () => {
+        const name = '智能制造与人工智能交叉学科联合实验超长班级名称';
+        summaries.mockResolvedValue([
+            { ...ready(1), class_name: name, total_students: 8 },
+            { ...ready(2), total_students: 0 },
+        ]);
+        const view = render(<GradesOverview />);
+        const legend = await view.findByRole('list', { name: '各班级人数' });
+        expect(within(legend).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+            `${name}：8人`, '班级2：0人',
+        ]);
+    });
+
     it('shows 30 rows after changing page size and keeps full-class totals on page two', async () => {
         summaries.mockResolvedValue([{ ...ready(1), total_students: 61 }]);
         apiGet.mockResolvedValue(Array.from({ length: 61 }, (_, i) => ({

@@ -269,7 +269,7 @@ const StudentManagement: React.FC = () => {
     // Filter students in modal by search term
     const filteredUnassignedStudents = useMemo(() => {
         if (!searchInModal.trim()) return allUnassignedStudents;
-        const query = searchInModal.toLowerCase();
+        const query = searchInModal.trim().toLowerCase();
         return allUnassignedStudents.filter(s =>
             s.username.toLowerCase().includes(query) ||
             s.full_name.toLowerCase().includes(query)

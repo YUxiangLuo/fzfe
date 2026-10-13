@@ -586,11 +586,12 @@ const GradesOverview: React.FC = () => {
                     {/* Pie Chart - Student Distribution */}
                     <Col span={12}>
                         <Card title={<><TeamOutlined className="mr-2" />各班级人数分布</>} bordered={false}>
-                            <div className="h-[300px] w-full">
+                            <div className="w-full">
                                 {studentCountPieData.length === 0 ? (
-                                    <div className="flex items-center justify-center h-full text-gray-600">暂无数据</div>
+                                    <div className="flex items-center justify-center h-[300px] text-gray-600">暂无数据</div>
                                 ) : (
-                                    <ResponsiveContainer width="100%" height="100%">
+                                    <>
+                                    <ResponsiveContainer width="100%" height={240}>
                                         <PieChart>
                                             <RechartsTooltip
                                                 contentStyle={{ borderRadius: 8, border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
@@ -602,9 +603,7 @@ const GradesOverview: React.FC = () => {
                                                 nameKey="name"
                                                 cx="50%"
                                                 cy="50%"
-                                                outerRadius={100}
-                                                label={(entry) => `${entry.name}: ${entry.value}人`}
-                                                labelLine={{ stroke: '#595959', strokeWidth: 1 }}
+                                                outerRadius="80%"
                                             >
                                                 {studentCountPieData.map((_entry, index) => (
                                                     <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
@@ -612,6 +611,15 @@ const GradesOverview: React.FC = () => {
                                             </Pie>
                                         </PieChart>
                                     </ResponsiveContainer>
+                                    <ul aria-label="各班级人数" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                                        {studentCountPieData.map((entry, index) => (
+                                            <li key={index} style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 8 }}>
+                                                <span aria-hidden="true" style={{ backgroundColor: entry.color, width: 10, height: 10, flexShrink: 0 }} />
+                                                <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{entry.name}：{entry.value}人</span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                    </>
                                 )}
                             </div>
                         </Card>

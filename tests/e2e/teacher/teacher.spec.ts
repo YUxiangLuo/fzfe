@@ -522,7 +522,10 @@ test.describe("@teacher 学生管理", () => {
 
     // Add back from library
     const selectModal = await openStudentLibrarySelectionModal(page);
-    await selectModal.locator("input[placeholder='按学号或姓名搜索']").fill(studentNo);
+    const librarySearch = selectModal.getByPlaceholder("按学号或姓名搜索");
+    await librarySearch.fill(` ${studentName.toUpperCase()} `);
+    await expect(selectModal.getByText(studentName)).toBeVisible();
+    await librarySearch.fill(` ${studentNo} `);
     await expect(selectModal.getByText(studentName)).toBeVisible({ timeout: 10_000 });
     await selectModal.getByRole("button", { name: "添加到班级" }).click();
     await expectSuccessMessage(page, "添加成功");
