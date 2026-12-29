@@ -77,7 +77,9 @@ describe('desktop-only frontend contract', () => {
       join(PROJECT_ROOT, 'src/views/login/components/ParticleBackground.tsx'),
       'utf8',
     );
-    expect(header).toContain('min-w-[1280px]');
+    expect(header).toContain('fixed inset-x-0 top-0');
+    expect(header).toContain('min-[1280px]:not-sr-only');
+    expect(header).toContain('min-[1280px]:flex-none');
     expect(particleBackground).toContain('Math.max(window.innerWidth, DESKTOP_MIN_WIDTH)');
     expect(particleBackground).toContain('Math.max(window.innerHeight, DESKTOP_MIN_HEIGHT)');
   });
